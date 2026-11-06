@@ -1,0 +1,78 @@
+@theme {
+  --font-serif: 'Libre Caslon Text', Georgia, serif;
+  --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Color names */
+  --color-white: #ffffff;
+  --color-off-white: #fafafa;
+  --color-warm-white: #fafaf9;
+  --color-sand: #f5f5f4;
+  --color-soft-gray: #f2f2f0;
+  --color-light-gray: #efefed;
+  --color-pebble: #e9e9e6;
+  --color-border-gray: #e4e4e2;
+  --color-silver: #d9d9d6;
+  --color-smoke: #bdbdb9;
+  --color-stone-gray: #6b6b68;
+  --color-medium-gray: #555555;
+  --color-graphite: #4a4a48;
+  --color-dark-charcoal: #3a3a38;
+  --color-charcoal: #2a2a28;
+  --color-black: #1c1c1c;
+
+  /* Stone scale */
+  --color-stone-50: #fafaf9;
+  --color-stone-100: #f5f5f4;
+  --color-stone-150: #f2f2f0;
+  --color-stone-200: #efefed;
+  --color-stone-250: #e9e9e6;
+  --color-stone-300: #e4e4e2;
+  --color-stone-400: #d9d9d6;
+  --color-stone-500: #bdbdb9;
+  --color-stone-600: #6b6b68;
+  --color-stone-700: #4a4a48;
+  --color-stone-800: #3a3a38;
+  --color-stone-900: #2a2a28;
+  --color-stone-950: #1c1c1c;
+}
+
+:root {
+  /* Font Stacks */
+  --font-serif: 'Libre Caslon Text', Georgia, serif;
+  --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Colors by Name */
+  --white: #ffffff;
+  --off-white: #fafafa;
+  --warm-white: #fafaf9;
+  --sand: #f5f5f4;
+  --soft-gray: #f2f2f0;
+  --light-gray: #efefed;
+  --pebble: #e9e9e6;
+  --border-gray: #e4e4e2;
+  --silver: #d9d9d6;
+  --smoke: #bdbdb9;
+  --stone-gray: #6b6b68;
+  --medium-gray: #555555;
+  --graphite: #4a4a48;
+  --dark-charcoal: #3a3a38;
+  --charcoal: #2a2a28;
+  --black: #1c1c1c;
+
+  /* Stone scale */
+  --stone-50: #fafaf9;
+  --stone-100: #f5f5f4;
+  --stone-150: #f2f2f0;
+  --stone-200: #efefed;
+  --stone-250: #e9e9e6;
+  --stone-300: #e4e4e2;
+  --stone-400: #d9d9d6;
+  --stone-500: #bdbdb9;
+  --stone-600: #6b6b68;
+  --stone-700: #4a4a48;
+  --stone-800: #3a3a38;
+  --stone-900: #2a2a28;
+  --stone-950: #1c1c1c;
+}
