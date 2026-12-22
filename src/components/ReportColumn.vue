@@ -116,6 +116,19 @@ const displayReportTitle = computed<string>(() =>
 const isRefreshingColumn = computed<boolean>(() => Boolean(props.executingPlaybookId))
 
 const openExportMenuKey = ref<string | null>(null)
+const copiedExportKey = ref<string | null>(null)
+let copiedExportTimer: ReturnType<typeof setTimeout> | null = null
+
+const markExportCopied = (token: string) => {
+  copiedExportKey.value = token
+  if (copiedExportTimer) clearTimeout(copiedExportTimer)
+  copiedExportTimer = setTimeout(() => {
+    if (copiedExportKey.value === token) {
+      copiedExportKey.value = null
+    }
+  }, 1500)
+}
+
 const toggleExportMenu = (key: string) => {
   openExportMenuKey.value = openExportMenuKey.value === key ? null : key
 }
@@ -846,9 +859,7 @@ const escapeCsvCell = (raw: string): string => {
   return raw
 }
 
-const exportChartCsv = (rawChart: ChartPayload, idx: number) => {
-  const horizon = getChartHorizon(rawChart, idx)
-  const rebased = isChartRebased(rawChart, idx)
+const buildChartCsvText = (rawChart: ChartPayload, idx: number): string => {
   const activeSet = new Set(getActiveLayerIds(rawChart, idx))
   const chart = getPreparedChart(rawChart, idx)
 
@@ -902,7 +913,13 @@ const exportChartCsv = (rawChart: ChartPayload, idx: number) => {
     }
   }
 
-  const csvBody = `\uFEFF${rows.join('\n')}\n`
+  return `${rows.join('\n')}\n`
+}
+
+const exportChartCsv = (rawChart: ChartPayload, idx: number) => {
+  const horizon = getChartHorizon(rawChart, idx)
+  const rebased = isChartRebased(rawChart, idx)
+  const csvBody = `\uFEFF${buildChartCsvText(rawChart, idx)}`
   const blob = new Blob([csvBody], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
   const slug = (rawChart.id || rawChart.title || `fig_${idx + 1}`)
@@ -917,6 +934,57 @@ const exportChartCsv = (rawChart: ChartPayload, idx: number) => {
   a.click()
   document.body.removeChild(a)
   URL.revokeObjectURL(url)
+}
+
+const copyChartPng = async (chart: ChartPayload, idx: number) => {
+  const key = chartDomKey(chart, idx)
+  const inst = chartInstancesByKey.get(key)
+  if (!inst || typeof navigator === 'undefined' || !navigator.clipboard) return
+  try {
+    const dataUrl = inst.getDataURL({
+      type: 'png',
+      pixelRatio: 2,
+      backgroundColor: '#ffffff',
+    })
+    const res = await fetch(dataUrl)
+    const blob = await res.blob()
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      markExportCopied(`${key}:png`)
+    }
+  } catch {
+    // Clipboard image write denied or unsupported by browser
+  }
+}
+
+const copyChartSvg = async (rawChart: ChartPayload, idx: number) => {
+  if (!isObservablePlotCompatible(rawChart) || typeof navigator === 'undefined' || !navigator.clipboard) {
+    return
+  }
+  try {
+    const prepared = getPreparedChart(rawChart, idx)
+    const { buildObservablePlotSvgMarkup } = await import('@/components/ObservablePlotChart.vue')
+    const svgMarkup = buildObservablePlotSvgMarkup(prepared, {
+      activeLayerIds: getActiveLayerIds(rawChart, idx),
+      spreadFill: isChartSpreadFill(rawChart, idx),
+    })
+    if (!svgMarkup) return
+    await navigator.clipboard.writeText(svgMarkup)
+    markExportCopied(`${chartDomKey(rawChart, idx)}:svg`)
+  } catch {
+    // Clipboard write denied
+  }
+}
+
+const copyChartCsv = async (rawChart: ChartPayload, idx: number) => {
+  if (typeof navigator === 'undefined' || !navigator.clipboard) return
+  try {
+    const csvText = buildChartCsvText(rawChart, idx)
+    await navigator.clipboard.writeText(csvText)
+    markExportCopied(`${chartDomKey(rawChart, idx)}:csv`)
+  } catch {
+    // Clipboard write denied
+  }
 }
 
 const handleDownloadCsv = async (filename: string) => {
@@ -1055,6 +1123,10 @@ onBeforeUnmount(() => {
   if (highlightTimer) {
     clearTimeout(highlightTimer)
     highlightTimer = null
+  }
+  if (copiedExportTimer) {
+    clearTimeout(copiedExportTimer)
+    copiedExportTimer = null
   }
   disposeCharts()
 })
@@ -1644,52 +1716,193 @@ onBeforeUnmount(() => {
                       <div
                         v-if="openExportMenuKey === chartDomKey(chart, origIdx)"
                         role="menu"
-                        class="absolute right-0 top-full mt-1 z-30 min-w-[120px] rounded-lg border border-border-gray bg-white py-1 shadow-md flex flex-col"
+                        class="absolute right-0 top-full mt-1 z-30 min-w-[158px] rounded-lg border border-border-gray bg-white py-1 shadow-md flex flex-col"
                       >
-                        <button
+                        <div
                           v-if="getChartEngine(chart, origIdx) === 'echarts'"
-                          type="button"
-                          role="menuitem"
-                          @click="
-                            () => {
-                              exportChartPng(chart, origIdx)
-                              closeExportMenu()
-                            }
-                          "
-                          class="w-full px-3 py-1.5 text-left font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition cursor-pointer bg-transparent border-none flex items-center justify-between gap-2"
+                          class="flex items-center hover:bg-warm-white transition"
                         >
-                          <span>PNG</span>
-                          <span class="text-[9.5px] text-stone-gray">2×</span>
-                        </button>
-                        <button
+                          <button
+                            type="button"
+                            role="menuitem"
+                            @click="
+                              () => {
+                                exportChartPng(chart, origIdx)
+                                closeExportMenu()
+                              }
+                            "
+                            class="flex-1 px-3 py-1.5 text-left font-mono text-[11px] text-charcoal hover:text-black transition cursor-pointer bg-transparent border-none flex items-center justify-between gap-2"
+                          >
+                            <span>PNG</span>
+                            <span class="text-[9.5px] text-stone-gray">2×</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            aria-label="Copy PNG to clipboard"
+                            title="Copy PNG to clipboard"
+                            @click.stop="copyChartPng(chart, origIdx)"
+                            :class="[
+                              'w-7 h-7 mr-1 shrink-0 inline-flex items-center justify-center rounded bg-transparent border-none transition cursor-pointer',
+                              copiedExportKey === `${chartDomKey(chart, origIdx)}:png`
+                                ? 'text-chart-emerald'
+                                : 'text-stone-gray hover:text-black hover:bg-sand/70',
+                            ]"
+                          >
+                            <svg
+                              v-if="copiedExportKey === `${chartDomKey(chart, origIdx)}:png`"
+                              aria-hidden="true"
+                              width="12"
+                              height="12"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            >
+                              <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                            </svg>
+                            <svg
+                              v-else
+                              aria-hidden="true"
+                              width="12"
+                              height="12"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.5"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            >
+                              <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+                              <path d="M10.5 5.5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8" />
+                            </svg>
+                          </button>
+                        </div>
+
+                        <div
                           v-if="isObservablePlotCompatible(chart)"
-                          type="button"
-                          role="menuitem"
-                          @click="
-                            () => {
-                              exportChartSvg(chart, origIdx)
-                              closeExportMenu()
-                            }
-                          "
-                          class="w-full px-3 py-1.5 text-left font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition cursor-pointer bg-transparent border-none flex items-center justify-between gap-2"
+                          class="flex items-center hover:bg-warm-white transition"
                         >
-                          <span>SVG</span>
-                          <span class="text-[9.5px] text-stone-gray">Vector</span>
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          @click="
-                            () => {
-                              exportChartCsv(chart, origIdx)
-                              closeExportMenu()
-                            }
-                          "
-                          class="w-full px-3 py-1.5 text-left font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition cursor-pointer bg-transparent border-none flex items-center justify-between gap-2"
-                        >
-                          <span>CSV</span>
-                          <span class="text-[9.5px] text-stone-gray">Data</span>
-                        </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            @click="
+                              () => {
+                                exportChartSvg(chart, origIdx)
+                                closeExportMenu()
+                              }
+                            "
+                            class="flex-1 px-3 py-1.5 text-left font-mono text-[11px] text-charcoal hover:text-black transition cursor-pointer bg-transparent border-none flex items-center justify-between gap-2"
+                          >
+                            <span>SVG</span>
+                            <span class="text-[9.5px] text-stone-gray">Vector</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            aria-label="Copy SVG to clipboard"
+                            title="Copy SVG markup to clipboard"
+                            @click.stop="copyChartSvg(chart, origIdx)"
+                            :class="[
+                              'w-7 h-7 mr-1 shrink-0 inline-flex items-center justify-center rounded bg-transparent border-none transition cursor-pointer',
+                              copiedExportKey === `${chartDomKey(chart, origIdx)}:svg`
+                                ? 'text-chart-emerald'
+                                : 'text-stone-gray hover:text-black hover:bg-sand/70',
+                            ]"
+                          >
+                            <svg
+                              v-if="copiedExportKey === `${chartDomKey(chart, origIdx)}:svg`"
+                              aria-hidden="true"
+                              width="12"
+                              height="12"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            >
+                              <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                            </svg>
+                            <svg
+                              v-else
+                              aria-hidden="true"
+                              width="12"
+                              height="12"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.5"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            >
+                              <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+                              <path d="M10.5 5.5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8" />
+                            </svg>
+                          </button>
+                        </div>
+
+                        <div class="flex items-center hover:bg-warm-white transition">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            @click="
+                              () => {
+                                exportChartCsv(chart, origIdx)
+                                closeExportMenu()
+                              }
+                            "
+                            class="flex-1 px-3 py-1.5 text-left font-mono text-[11px] text-charcoal hover:text-black transition cursor-pointer bg-transparent border-none flex items-center justify-between gap-2"
+                          >
+                            <span>CSV</span>
+                            <span class="text-[9.5px] text-stone-gray">Data</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            aria-label="Copy CSV to clipboard"
+                            title="Copy CSV data to clipboard"
+                            @click.stop="copyChartCsv(chart, origIdx)"
+                            :class="[
+                              'w-7 h-7 mr-1 shrink-0 inline-flex items-center justify-center rounded bg-transparent border-none transition cursor-pointer',
+                              copiedExportKey === `${chartDomKey(chart, origIdx)}:csv`
+                                ? 'text-chart-emerald'
+                                : 'text-stone-gray hover:text-black hover:bg-sand/70',
+                            ]"
+                          >
+                            <svg
+                              v-if="copiedExportKey === `${chartDomKey(chart, origIdx)}:csv`"
+                              aria-hidden="true"
+                              width="12"
+                              height="12"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            >
+                              <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                            </svg>
+                            <svg
+                              v-else
+                              aria-hidden="true"
+                              width="12"
+                              height="12"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.5"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            >
+                              <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+                              <path d="M10.5 5.5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8" />
+                            </svg>
+                          </button>
+                        </div>
                       </div>
                     </div>
 

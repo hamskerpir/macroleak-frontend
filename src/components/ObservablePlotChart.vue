@@ -1130,11 +1130,11 @@ export function serializePlotNodeToStandaloneSvg(
   return `<?xml version="1.0" encoding="UTF-8"?>\n${xml}`
 }
 
-export function downloadObservablePlotSvg(
+export function buildObservablePlotSvgMarkup(
   chart: ChartPayload,
-  opts: Partial<BuildObservablePlotOptions> & { filenameSuffix?: string } = {},
-): void {
-  if (typeof document === 'undefined') return
+  opts: Partial<BuildObservablePlotOptions> = {},
+): string {
+  if (typeof document === 'undefined') return ''
   const node = createObservablePlotNode(chart, {
     width: opts.width ?? 1040,
     height: opts.height ?? 540,
@@ -1143,7 +1143,15 @@ export function downloadObservablePlotSvg(
     isLightbox: true,
     modeOverride: opts.modeOverride,
   })
-  const svgMarkup = serializePlotNodeToStandaloneSvg(node, chart)
+  return serializePlotNodeToStandaloneSvg(node, chart)
+}
+
+export function downloadObservablePlotSvg(
+  chart: ChartPayload,
+  opts: Partial<BuildObservablePlotOptions> & { filenameSuffix?: string } = {},
+): void {
+  if (typeof document === 'undefined') return
+  const svgMarkup = buildObservablePlotSvgMarkup(chart, opts)
   if (!svgMarkup) return
 
   const blob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' })
