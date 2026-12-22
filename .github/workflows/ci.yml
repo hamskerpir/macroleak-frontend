@@ -52,5 +52,9 @@ jobs:
             echo "DOKPLOY_WEBHOOK_URL secret is not configured yet — skipping auto-deploy trigger."
             exit 0
           fi
-          curl -fsSL -X POST "$DOKPLOY_WEBHOOK_URL"
+          curl -fsSL -X POST \
+            -H "X-GitHub-Event: push" \
+            -H "Content-Type: application/json" \
+            -d '{"ref":"refs/heads/main"}' \
+            "$DOKPLOY_WEBHOOK_URL"
           echo "Dokploy deploy triggered."
