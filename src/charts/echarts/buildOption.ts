@@ -322,6 +322,9 @@ export function prepareChartForView(
   }
 }
 
+const INTL_TICK_INT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const INTL_TICK_DEC = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+
 export function formatTickNumber(val: number): string {
   if (!Number.isFinite(val)) return ''
   const abs = Math.abs(val)
@@ -329,9 +332,9 @@ export function formatTickNumber(val: number): string {
     return `${+(val / 1_000_000).toFixed(2)}M`
   }
   if (abs >= 10_000) {
-    return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(val)
+    return INTL_TICK_INT.format(val)
   }
-  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(val)
+  return INTL_TICK_DEC.format(val)
 }
 
 export function formatAxisValueWithUnit(val: number, rawUnit: string): string {
@@ -645,7 +648,7 @@ export function buildChartOption(
             ? rawCellNote.split('|').slice(1).join('|').trim()
             : rawCellNote
 
-          const headerHtml = `<div style="font-weight:600;margin-bottom:5px;color:#1c1c1c">${escapeHtml(indicatorName)} <span style="color:#8c8c88">·</span> <span style="font-family:'IBM Plex Mono',monospace">${escapeHtml(colName)}</span></div>`
+          const headerHtml = `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-weight:600;margin-bottom:5px;color:#1c1c1c"><span>${escapeHtml(indicatorName)}</span><span style="font-family:'IBM Plex Mono',monospace">${escapeHtml(colName)}</span></div>`
 
           if (!Number.isFinite(rawZ)) {
             return (
@@ -1065,11 +1068,11 @@ export function buildChartOption(
           const role = typeof tuple[3] === 'string' ? tuple[3] : ''
           const roleTag =
             role === 'latest'
-              ? ' · Latest'
+              ? ' (Latest)'
               : role === 'start'
-                ? ' · Start'
+                ? ' (Start)'
                 : role === 'peak'
-                  ? ' · Peak'
+                  ? ' (Peak)'
                   : ''
 
           const xText = Number.isFinite(xv) ? formatAxisValueWithUnit(xv, xUnitTrimmed) : '—'
@@ -1872,6 +1875,7 @@ export interface SyncCandidateInput {
   chart: ChartPayload
   horizon: ChartHorizonPreset
   isEChartsActive: boolean
+  slicedCategories?: string[]
 }
 
 // Shared global sync group for all continuous `type: 'time'` ECharts instances
@@ -1891,7 +1895,8 @@ export function resolveChartSyncGroupByIndex(
 
   items.forEach((item, idx) => {
     if (!item.isEChartsActive || !isTimeSeriesSyncEligible(item.chart)) return
-    const slicedCats = prepareChartForView(item.chart, item.horizon, false).chart.categories
+    const slicedCats =
+      item.slicedCategories ?? prepareChartForView(item.chart, item.horizon, false).chart.categories
     if (slicedCats.length < 2) return
 
     const mapping = buildContinuousTimeAxisMapping(slicedCats)

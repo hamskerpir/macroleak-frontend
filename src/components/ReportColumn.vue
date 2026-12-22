@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch, defineAsyncComponent } from 'vue'
 import * as echarts from '@/charts/echarts/echarts'
 import AppButton from '@/components/AppButton.vue'
 import ChartLayersControl from '@/components/ChartLayersControl.vue'
-import ChartLightboxModal from '@/components/ChartLightboxModal.vue'
-import ObservablePlotChart, {
-  downloadObservablePlotSvg,
+import {
   isObservablePlotCompatible,
   resolveDefaultRenderEngine,
   type ChartRenderEngine,
-} from '@/components/ObservablePlotChart.vue'
+} from '@/charts/plotCompat'
 import ReportLineagePanel from '@/components/ReportLineagePanel.vue'
+
+const ChartLightboxModal = defineAsyncComponent(
+  () => import('@/components/ChartLightboxModal.vue'),
+)
+const ObservablePlotChart = defineAsyncComponent(
+  () => import('@/components/ObservablePlotChart.vue'),
+)
 import type {
   SovereignCountryCode,
   PlaybookHorizonCode,
@@ -41,6 +46,7 @@ import {
   resolveChartSyncGroupByIndex,
   resolveRightAxisUnit,
   type ChartHorizonPreset,
+  type PreparedChartView,
 } from '@/charts/echarts/buildOption'
 
 const props = defineProps<{
@@ -59,15 +65,11 @@ const props = defineProps<{
   lang: PlaybookLanguage
   cacheHeader: string | null
   isPersisted: boolean
-  auditing: boolean
-  auditError: string | null
-  isAudited: boolean
   playbooks: PlaybookInfo[]
   savedReports: SidebarReportItem[]
   /** Playbook from a neighbor column so a newly added slide offers 1-click country compare */
   compareSourcePlaybook: PlaybookInfo | null
   compareSourceCountry: SovereignCountryCode | null
-  suggestions: string[]
   isStreaming: boolean
 }>()
 
@@ -75,13 +77,10 @@ const emit = defineEmits<{
   (e: 'activate'): void
   (e: 'close'): void
   (e: 'duplicate-compare'): void
-  (e: 'quick-switch-country', country: SovereignCountryCode): void
   (e: 'refresh-playbook'): void
-  (e: 'run-audit'): void
   (e: 'retry-load'): void
   (e: 'launch-playbook', payload: { playbook: PlaybookInfo; country?: SovereignCountryCode }): void
   (e: 'select-report', reportId: string): void
-  (e: 'run-suggestion', query: string): void
   (e: 'column-drag-start', event: DragEvent): void
   (e: 'column-drag-end'): void
 }>()
@@ -234,11 +233,13 @@ const buildDiagnosticTooltipLine = (d: SeriesDiagnosticSummary): string => {
   if (d.flat_window) {
     parts.push('flat window')
   }
-  return parts.join(' · ')
+  return parts.join('; ')
 }
 
-const getChartDiagnosticBadges = (chart: ChartPayload): ChartDiagnosticBadge[] => {
-  const diagnostics = props.report?.diagnostics_summary ?? []
+const computeChartDiagnosticBadges = (
+  chart: ChartPayload,
+  diagnostics: SeriesDiagnosticSummary[],
+): ChartDiagnosticBadge[] => {
   const matched = matchDiagnosticsToChart(chart, diagnostics)
   if (matched.length === 0) return []
 
@@ -306,10 +307,64 @@ const diagnosticBadgeClass = (tone: ChartDiagnosticBadge['tone']): string => {
 // Modular Dual-Engine Chart Management (ECharts 6 + Observable Plot SVG)
 // =========================================================================
 const chartElements = new Map<string, HTMLDivElement>()
+const chartKeyByElement = new WeakMap<Element, string>()
 const figureElements = new Map<string, HTMLElement>()
 const chartInstancesByKey = new Map<string, echarts.ECharts>()
 const connectedPanelGroups = new Set<string>()
+const pendingResizeKeys = new Set<string>()
 let resizeObserver: ResizeObserver | null = null
+let resizeRafId: number | null = null
+let resizeAllPending = false
+
+const flushPendingChartResizes = () => {
+  resizeRafId = null
+  if (resizeAllPending) {
+    resizeAllPending = false
+    pendingResizeKeys.clear()
+    for (const inst of chartInstancesByKey.values()) {
+      inst.resize()
+    }
+    return
+  }
+  const keys = Array.from(pendingResizeKeys)
+  pendingResizeKeys.clear()
+  for (const key of keys) {
+    chartInstancesByKey.get(key)?.resize()
+  }
+}
+
+const scheduleChartResizeKeys = (keys?: Iterable<string>) => {
+  if (!keys) {
+    resizeAllPending = true
+  } else {
+    for (const k of keys) pendingResizeKeys.add(k)
+  }
+  if (typeof window === 'undefined') {
+    flushPendingChartResizes()
+    return
+  }
+  if (resizeRafId !== null) return
+  resizeRafId = window.requestAnimationFrame(flushPendingChartResizes)
+}
+
+const ensureResizeObserver = (): ResizeObserver | null => {
+  if (typeof ResizeObserver === 'undefined') return null
+  if (!resizeObserver) {
+    resizeObserver = new ResizeObserver((entries) => {
+      const targetKeys: string[] = []
+      for (const entry of entries) {
+        const key = chartKeyByElement.get(entry.target)
+        if (key) targetKeys.push(key)
+      }
+      if (targetKeys.length > 0) {
+        scheduleChartResizeKeys(targetKeys)
+      } else {
+        scheduleChartResizeKeys()
+      }
+    })
+  }
+  return resizeObserver
+}
 
 const activeLayersByChart = ref<Record<string, string[]>>({})
 const horizonByChart = ref<Record<string, ChartHorizonPreset>>({})
@@ -329,6 +384,7 @@ const chartDomKey = (chart: ChartPayload, origIdx: number) =>
 const setChartRef = (key: string, el: unknown) => {
   if (el instanceof HTMLDivElement) {
     chartElements.set(key, el)
+    chartKeyByElement.set(el, key)
   } else {
     chartElements.delete(key)
   }
@@ -343,14 +399,18 @@ const setFigureRef = (key: string, el: unknown) => {
 }
 
 const resizeAllCharts = () => {
-  for (const inst of chartInstancesByKey.values()) {
-    inst.resize()
-  }
+  scheduleChartResizeKeys()
 }
 
 defineExpose({ resizeAllCharts })
 
 const disposeCharts = () => {
+  if (typeof window !== 'undefined' && resizeRafId !== null) {
+    window.cancelAnimationFrame(resizeRafId)
+    resizeRafId = null
+  }
+  pendingResizeKeys.clear()
+  resizeAllPending = false
   for (const group of connectedPanelGroups) {
     if (group !== GLOBAL_TIME_SYNC_GROUP) {
       echarts.disconnect(group)
@@ -365,8 +425,38 @@ const disposeCharts = () => {
   chartInstancesByKey.clear()
 }
 
-const canRebaseChart = (chart: ChartPayload): boolean =>
-  checkCanRebaseChart(chart, props.report?.diagnostics_summary ?? [])
+const diagnosticBadgesByKey = computed<Record<string, ChartDiagnosticBadge[]>>(() => {
+  const out: Record<string, ChartDiagnosticBadge[]> = {}
+  const r = props.report
+  if (!r?.charts?.length) return out
+  const diagnostics = r.diagnostics_summary ?? []
+  r.charts.forEach((chart, idx) => {
+    out[chartDomKey(chart, idx)] = computeChartDiagnosticBadges(chart, diagnostics)
+  })
+  return out
+})
+
+const getChartDiagnosticBadges = (chart: ChartPayload, idx: number): ChartDiagnosticBadge[] =>
+  diagnosticBadgesByKey.value[chartDomKey(chart, idx)] ?? []
+
+const canRebaseByKey = computed<Record<string, boolean>>(() => {
+  const out: Record<string, boolean> = {}
+  const r = props.report
+  if (!r?.charts?.length) return out
+  const diagnostics = r.diagnostics_summary ?? []
+  r.charts.forEach((chart, idx) => {
+    out[chartDomKey(chart, idx)] = checkCanRebaseChart(chart, diagnostics)
+  })
+  return out
+})
+
+const canRebaseChart = (chart: ChartPayload, idx?: number): boolean => {
+  if (typeof idx === 'number') {
+    const cached = canRebaseByKey.value[chartDomKey(chart, idx)]
+    if (typeof cached === 'boolean') return cached
+  }
+  return checkCanRebaseChart(chart, props.report?.diagnostics_summary ?? [])
+}
 
 const getChartCanvasStyle = (chart: ChartPayload): Record<string, string> | undefined => {
   if (!isHeatmapChartPayload(chart)) return undefined
@@ -397,7 +487,7 @@ const getChartHorizon = (chart: ChartPayload, idx: number): ChartHorizonPreset =
   horizonByChart.value[chartDomKey(chart, idx)] ?? 'MAX'
 
 const isChartRebased = (chart: ChartPayload, idx: number): boolean =>
-  canRebaseChart(chart) && Boolean(rebasedByChart.value[chartDomKey(chart, idx)])
+  canRebaseChart(chart, idx) && Boolean(rebasedByChart.value[chartDomKey(chart, idx)])
 
 const isChartSpreadFill = (chart: ChartPayload, idx: number): boolean =>
   canSpreadFillChart(chart) && Boolean(spreadFillByChart.value[chartDomKey(chart, idx)])
@@ -421,22 +511,44 @@ const shouldShowLayerControls = (
   return (
     hasLayers ||
     canSpreadFillChart(chart) ||
-    canRebaseChart(chart) ||
+    canRebaseChart(chart, idx) ||
     isObservablePlotCompatible(chart) ||
     canHorizonZoomChart(chart)
   )
 }
 
-const getPreparedChart = (rawChart: ChartPayload, idx: number): ChartPayload =>
-  prepareChartForView(
-    rawChart,
-    getChartHorizon(rawChart, idx),
-    isChartRebased(rawChart, idx),
-    props.report?.diagnostics_summary ?? [],
-  ).chart
+const preparedChartViewsByKey = computed<Record<string, PreparedChartView>>(() => {
+  const out: Record<string, PreparedChartView> = {}
+  const r = props.report
+  if (!r?.charts?.length) return out
+  const diagnostics = r.diagnostics_summary ?? []
+  r.charts.forEach((rawChart, idx) => {
+    const key = chartDomKey(rawChart, idx)
+    const horizon = horizonByChart.value[key] ?? 'MAX'
+    const rebased = canRebaseChart(rawChart, idx) && Boolean(rebasedByChart.value[key])
+    out[key] = prepareChartForView(rawChart, horizon, rebased, diagnostics)
+  })
+  return out
+})
+
+const getPreparedChart = (rawChart: ChartPayload, idx: number): ChartPayload => {
+  const key = chartDomKey(rawChart, idx)
+  return (
+    preparedChartViewsByKey.value[key]?.chart ??
+    prepareChartForView(
+      rawChart,
+      getChartHorizon(rawChart, idx),
+      isChartRebased(rawChart, idx),
+      props.report?.diagnostics_summary ?? [],
+    ).chart
+  )
+}
 
 const getRebaseBasePeriod = (chart: ChartPayload, idx: number): string | null => {
   if (!isChartRebased(chart, idx)) return null
+  const key = chartDomKey(chart, idx)
+  const cached = preparedChartViewsByKey.value[key]
+  if (cached) return cached.rebaseBasePeriod
   return prepareChartForView(
     chart,
     getChartHorizon(chart, idx),
@@ -582,6 +694,7 @@ const syncConnectedChartGroups = () => {
       chart,
       horizon: getChartHorizon(chart, idx),
       isEChartsActive: getChartEngine(chart, idx) === 'echarts',
+      slicedCategories: getPreparedChart(chart, idx).categories,
     })),
   )
 
@@ -644,14 +757,7 @@ const updateChartEngine = async (
     if (!inst) {
       inst = echarts.init(el)
       chartInstancesByKey.set(key, inst)
-      if (typeof ResizeObserver !== 'undefined') {
-        if (!resizeObserver) {
-          resizeObserver = new ResizeObserver(() => {
-            resizeAllCharts()
-          })
-        }
-        resizeObserver.observe(el)
-      }
+      ensureResizeObserver()?.observe(el)
     }
     renderSingleChart(chart, idx)
     inst.resize()
@@ -679,7 +785,7 @@ const updateChartHorizon = (chart: ChartPayload, idx: number, next: ChartHorizon
 }
 
 const updateChartRebased = (chart: ChartPayload, idx: number, next: boolean) => {
-  if (!canRebaseChart(chart)) return
+  if (!canRebaseChart(chart, idx)) return
   const key = chartDomKey(chart, idx)
   rebasedByChart.value = {
     ...rebasedByChart.value,
@@ -719,12 +825,13 @@ const exportChartPng = (chart: ChartPayload, idx: number) => {
   document.body.removeChild(a)
 }
 
-const exportChartSvg = (rawChart: ChartPayload, idx: number) => {
+const exportChartSvg = async (rawChart: ChartPayload, idx: number) => {
   if (!isObservablePlotCompatible(rawChart)) return
   const horizon = getChartHorizon(rawChart, idx)
   const rebased = isChartRebased(rawChart, idx)
   const prepared = getPreparedChart(rawChart, idx)
   const suffix = `${horizon !== 'MAX' ? `_${horizon.toLowerCase()}` : ''}${rebased ? '_rebased100' : ''}`
+  const { downloadObservablePlotSvg } = await import('@/components/ObservablePlotChart.vue')
   downloadObservablePlotSvg(prepared, {
     activeLayerIds: getActiveLayerIds(rawChart, idx),
     spreadFill: isChartSpreadFill(rawChart, idx),
@@ -894,11 +1001,7 @@ const drawCharts = () => {
   const r = props.report
   if (!r || !r.charts || r.charts.length === 0) return
 
-  if (typeof ResizeObserver !== 'undefined' && !resizeObserver) {
-    resizeObserver = new ResizeObserver(() => {
-      resizeAllCharts()
-    })
-  }
+  const observer = ensureResizeObserver()
 
   r.charts.forEach((chart, idx) => {
     if (getChartEngine(chart, idx) !== 'echarts') return
@@ -908,7 +1011,7 @@ const drawCharts = () => {
 
     const instance = echarts.init(el)
     chartInstancesByKey.set(key, instance)
-    resizeObserver?.observe(el)
+    observer?.observe(el)
 
     renderSingleChart(chart, idx)
   })
@@ -1432,7 +1535,7 @@ onBeforeUnmount(() => {
                   <div class="flex items-center gap-0.5 shrink-0 -mt-0.5">
                     <!-- Chart Source & Diagnostics Info Icon + Hover Popover -->
                     <div
-                      v-if="chart.source || getChartDiagnosticBadges(chart).length > 0"
+                      v-if="chart.source || getChartDiagnosticBadges(chart, origIdx).length > 0"
                       class="relative group"
                       @click.stop
                     >
@@ -1477,7 +1580,7 @@ onBeforeUnmount(() => {
                         </div>
 
                         <div
-                          v-if="getChartDiagnosticBadges(chart).length > 0"
+                          v-if="getChartDiagnosticBadges(chart, origIdx).length > 0"
                           :class="[
                             'flex flex-col gap-1.5',
                             chart.source ? 'pt-2 border-t border-light-gray' : '',
@@ -1490,7 +1593,7 @@ onBeforeUnmount(() => {
                           </span>
                           <div class="flex flex-wrap items-center gap-1">
                             <span
-                              v-for="badge in getChartDiagnosticBadges(chart)"
+                              v-for="badge in getChartDiagnosticBadges(chart, origIdx)"
                               :key="badge.key"
                               :title="badge.tooltip"
                               :class="[
@@ -1655,7 +1758,7 @@ onBeforeUnmount(() => {
                 :panel-group="chart.panel_group"
                 :can-spread-fill="canSpreadFillChart(chart)"
                 :spread-fill-active="isChartSpreadFill(chart, origIdx)"
-                :can-rebase="canRebaseChart(chart)"
+                :can-rebase="canRebaseChart(chart, origIdx)"
                 :rebased="isChartRebased(chart, origIdx)"
                 :rebase-base-period="getRebaseBasePeriod(chart, origIdx)"
                 :can-use-plot="isObservablePlotCompatible(chart)"
@@ -1707,6 +1810,7 @@ onBeforeUnmount(() => {
 
     <!-- Per-Column Widescreen 16:9 Interactive Chart Lightbox Modal -->
     <ChartLightboxModal
+      v-if="lightboxChartIndex !== null && lightboxChart !== null"
       :open="lightboxChartIndex !== null && lightboxChart !== null"
       :chart="lightboxChart"
       :prepared-chart="lightboxPreparedChart"
@@ -1724,7 +1828,11 @@ onBeforeUnmount(() => {
           : 'MAX'
       "
       :can-horizon-zoom="lightboxChart ? canHorizonZoomChart(lightboxChart) : false"
-      :can-rebase="lightboxChart ? canRebaseChart(lightboxChart) : false"
+      :can-rebase="
+        lightboxChart && lightboxChartIndex !== null
+          ? canRebaseChart(lightboxChart, lightboxChartIndex)
+          : false
+      "
       :rebased="
         lightboxChart && lightboxChartIndex !== null
           ? isChartRebased(lightboxChart, lightboxChartIndex)

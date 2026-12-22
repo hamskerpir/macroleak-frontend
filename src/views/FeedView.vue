@@ -278,9 +278,8 @@ onBeforeUnmount(() => {
               class="py-3.5 group"
             >
               <div class="flex items-center justify-between gap-2 mb-1 font-mono text-[11px] text-stone-gray">
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2.5">
                   <span class="font-semibold text-black">{{ item.source }}</span>
-                  <span>·</span>
                   <span class="uppercase tracking-[0.04em]">{{ item.category }}</span>
                 </div>
                 <time v-if="item.published_at" class="tabular-nums">

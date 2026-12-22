@@ -1,5 +1,4 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import MacroDeskView from '../views/MacroDeskView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -7,7 +6,7 @@ const router = createRouter({
     {
       path: '/',
       name: 'desk',
-      component: MacroDeskView,
+      component: () => import('../views/MacroDeskView.vue'),
       meta: { title: 'Workbench' },
     },
     {
@@ -43,7 +42,7 @@ const router = createRouter({
 
 router.afterEach((to) => {
   const section = typeof to.meta.title === 'string' ? to.meta.title : null
-  document.title = section ? `${section} · Macroleak` : 'Macroleak'
+  document.title = section ? `${section} — Macroleak` : 'Macroleak'
 })
 
 export default router

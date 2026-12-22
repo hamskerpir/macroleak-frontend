@@ -22,12 +22,11 @@ import {
   isSovereignCountryCode,
   listPlaybooks,
   executePlaybook,
-  auditPlaybookReport,
   type PlaybookInfo,
   type PlaybookLanguage,
 } from '@/api/playbooks'
 import {
-  getLastCacheHeader,
+  getPayloadCacheHeader,
   setCacheBypassed,
   type CacheMode,
 } from '@/api/cache'
@@ -50,8 +49,6 @@ interface WorkspaceColumn {
   detailLoading: boolean
   detailError: string | null
   executingPlaybookId: string | null
-  auditing: boolean
-  auditError: string | null
 }
 
 let columnSeq = 1
@@ -67,8 +64,6 @@ const makeColumn = (
   detailLoading: false,
   detailError: null,
   executingPlaybookId: null,
-  auditing: false,
-  auditError: null,
 })
 
 const columns = ref<WorkspaceColumn[]>([makeColumn({ country: 'CZ', peer: 'EA', horizon: '10y' })])
@@ -241,7 +236,6 @@ const playbookLang = ref<PlaybookLanguage>('en')
 const playbookError = ref<string | null>(null)
 const slideTabsOpen = ref(false)
 const reportCacheHeaders = ref<Record<string, string>>({})
-const auditedReportIds = ref<Record<string, boolean>>({})
 
 const recordReportCacheHeader = (reportId: string, header: string | null) => {
   if (header) {
@@ -329,12 +323,6 @@ const stageLabels: Record<StreamStage, string> = {
   analyze: 'Analyzing',
   compose: 'Editorial composition',
 }
-
-const suggestions = [
-  'German vs French real GDP growth since 2018',
-  'US CPI inflation vs 10Y Treasury yield',
-  'OECD unemployment rates: US, Euro area, Japan',
-]
 
 const isSidebarOpen = ref(typeof window !== 'undefined' ? window.innerWidth >= 768 : true)
 
@@ -445,7 +433,6 @@ const launchPlaybookForColumn = async (
   }
 
   playbookError.value = null
-  col.auditError = null
   col.detailError = null
   col.executingPlaybookId = playbook.id
   isSidebarOpen.value = false
@@ -467,12 +454,11 @@ const launchPlaybookForColumn = async (
       },
       controller.signal,
     )
-    recordReportCacheHeader(report.id, getLastCacheHeader())
+    recordReportCacheHeader(report.id, getPayloadCacheHeader(report))
     col.lastPlaybookId = playbook.id
     upsertReportInWorkspace(report)
     col.reportId = report.id
     isSidebarOpen.value = false
-    void loadSavedReports(false)
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return
     playbookError.value =
@@ -497,42 +483,6 @@ const refreshColumnPlaybook = (col: WorkspaceColumn) => {
   void launchPlaybookForColumn(col, pb, { overrideCacheMode: 'refresh' })
 }
 
-const onColumnQuickSwitchCountry = (col: WorkspaceColumn, code: SovereignCountryCode) => {
-  col.country = code
-  if (col.peer === code) {
-    col.peer = code === 'EA' ? 'DE' : 'EA'
-  }
-  if (col.id === activeColumnId.value) {
-    selectedCountry.value = col.country
-    selectedPeer.value = col.peer
-  }
-  const pb = getColumnMatchedPlaybook(col)
-  if (pb) {
-    void launchPlaybookForColumn(col, pb, { country: code })
-  }
-}
-
-const runColumnEconometricAudit = async (col: WorkspaceColumn) => {
-  const report = getColumnReport(col)
-  if (!report || !isPersistedReport(report.id) || col.auditing) return
-
-  col.auditError = null
-  col.auditing = true
-  try {
-    const enriched = await auditPlaybookReport(report.id, { lang: playbookLang.value })
-    upsertReportInWorkspace(enriched)
-    auditedReportIds.value = { ...auditedReportIds.value, [enriched.id]: true }
-    void refreshUsage()
-  } catch (err) {
-    col.auditError =
-      err instanceof Error && err.message
-        ? err.message
-        : 'AI Econometric Audit failed. Check backend LLM configuration and retry.'
-  } finally {
-    col.auditing = false
-  }
-}
-
 watch(draft, () => {
   if (streamError.value) {
     streamError.value = null
@@ -545,7 +495,6 @@ const selectReportForColumn = async (col: WorkspaceColumn, id: string) => {
 
   col.reportId = id
   col.detailError = null
-  col.auditError = null
   col.lastPlaybookId = null
   isSidebarOpen.value = false
 
@@ -555,6 +504,7 @@ const selectReportForColumn = async (col: WorkspaceColumn, id: string) => {
   col.detailLoading = true
   try {
     const detail = await getReport(id)
+    recordReportCacheHeader(id, getPayloadCacheHeader(detail))
     reportCache.value = { ...reportCache.value, [id]: detail }
   } catch (err) {
     if (selectSeqByCol.get(col.id) === seq) {
@@ -604,7 +554,7 @@ const submit = async () => {
       controller.signal,
     )
 
-    recordReportCacheHeader(report.id, getLastCacheHeader())
+    recordReportCacheHeader(report.id, getPayloadCacheHeader(report))
     targetCol.lastPlaybookId = null
     upsertReportInWorkspace(report)
 
@@ -629,11 +579,6 @@ const submit = async () => {
     streamStage.value = null
     streamMessage.value = ''
   }
-}
-
-const runSuggestionQuery = (query: string) => {
-  draft.value = query
-  void submit()
 }
 
 const handleDeleteReport = async (id: string) => {
@@ -1091,32 +1036,20 @@ onBeforeUnmount(() => {
               :lang="playbookLang"
               :cache-header="col.reportId ? reportCacheHeaders[col.reportId] ?? null : null"
               :is-persisted="isPersistedReport(col.reportId)"
-              :auditing="col.auditing"
-              :audit-error="col.auditError"
-              :is-audited="Boolean(col.reportId && auditedReportIds[col.reportId])"
               :playbooks="playbooks"
               :saved-reports="sidebarReports"
               :compare-source-playbook="getCompareSourceForColumn(col).playbook"
               :compare-source-country="getCompareSourceForColumn(col).country"
-              :suggestions="suggestions"
               :is-streaming="loading"
               @activate="activateColumn(col.id, false)"
               @close="closeColumn(col.id)"
               @duplicate-compare="addComparisonColumn({ afterColumnId: col.id })"
-              @quick-switch-country="(code) => onColumnQuickSwitchCountry(col, code)"
               @refresh-playbook="refreshColumnPlaybook(col)"
-              @run-audit="runColumnEconometricAudit(col)"
               @retry-load="col.reportId && selectReportForColumn(col, col.reportId)"
               @launch-playbook="
                 ({ playbook, country }) => launchPlaybookForColumn(col, playbook, { country })
               "
               @select-report="(repId) => selectReportForColumn(col, repId)"
-              @run-suggestion="
-                (q) => {
-                  activateColumn(col.id, false)
-                  runSuggestionQuery(q)
-                }
-              "
               @column-drag-start="(ev) => onColumnDragStart(col.id, ev)"
               @column-drag-end="onColumnDragEnd"
             />

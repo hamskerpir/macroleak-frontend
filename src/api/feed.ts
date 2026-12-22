@@ -1,5 +1,4 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
-const apiUrl = (path: string) => `${API_BASE}${path}`
+import { apiUrl, extractErrorMessage } from '@/api/client'
 
 export type FeedSourceCode = 'ECB' | 'Fed' | 'BIS' | 'CNB' | 'OECD'
 export type FeedCategory = 'Policy' | 'Forecast' | 'Speech' | 'Research'
@@ -43,7 +42,7 @@ export async function fetchLiveFeed(
     signal: options.signal,
   })
   if (!res.ok) {
-    throw new Error(`Feed request failed (HTTP ${res.status}).`)
+    throw new Error(await extractErrorMessage(res, `Feed request failed (HTTP ${res.status}).`))
   }
   return (await res.json()) as FeedResponse
 }
@@ -62,7 +61,7 @@ export async function translateFeedItems(
     signal,
   })
   if (!res.ok) {
-    throw new Error(`Translation request failed (HTTP ${res.status}).`)
+    throw new Error(await extractErrorMessage(res, `Translation request failed (HTTP ${res.status}).`))
   }
   return (await res.json()) as FeedTranslationBatch
 }

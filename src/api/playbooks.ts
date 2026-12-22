@@ -1,5 +1,7 @@
-import { extractErrorMessage, type ReportDetail } from '@/api/reports'
+import { apiUrl, extractErrorMessage } from '@/api/client'
+import type { ReportDetail } from '@/api/reports'
 import {
+  attachPayloadCacheHeader,
   getCacheHeaders,
   getLastCacheHeader,
   recordCacheHeader,
@@ -330,7 +332,7 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
 ]
 
 export async function listPlaybooks(signal?: AbortSignal): Promise<PlaybookInfo[]> {
-  const res = await fetch('/api/playbooks', {
+  const res = await fetch(apiUrl('/api/playbooks'), {
     method: 'GET',
     headers: { Accept: 'application/json' },
     signal,
@@ -352,7 +354,7 @@ export async function executePlaybook(
   signal?: AbortSignal,
 ): Promise<ReportDetail> {
   const effectiveCacheMode = resolveCacheMode(payload.cache_mode)
-  const res = await fetch(`/api/playbooks/${encodeURIComponent(playbookId)}/execute`, {
+  const res = await fetch(apiUrl(`/api/playbooks/${encodeURIComponent(playbookId)}/execute`), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -369,13 +371,14 @@ export async function executePlaybook(
     }),
     signal,
   })
-  recordCacheHeader(res)
+  const cacheHdr = recordCacheHeader(res)
   if (!res.ok) {
     throw new Error(
       await extractErrorMessage(res, `Failed to execute playbook ${playbookId} (HTTP ${res.status})`),
     )
   }
-  return (await res.json()) as ReportDetail
+  const detail = (await res.json()) as ReportDetail
+  return attachPayloadCacheHeader(detail, cacheHdr)
 }
 
 export async function auditPlaybookReport(
@@ -383,7 +386,7 @@ export async function auditPlaybookReport(
   payload: PlaybookAuditRequest = { lang: 'en' },
   signal?: AbortSignal,
 ): Promise<ReportDetail> {
-  const res = await fetch(`/api/reports/${encodeURIComponent(reportId)}/audit`, {
+  const res = await fetch(apiUrl(`/api/reports/${encodeURIComponent(reportId)}/audit`), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

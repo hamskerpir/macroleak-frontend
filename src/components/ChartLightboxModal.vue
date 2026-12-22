@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, defineAsyncComponent } from 'vue'
 import * as echarts from '@/charts/echarts/echarts'
 import ChartLayersControl from '@/components/ChartLayersControl.vue'
-import ObservablePlotChart, {
-  type ChartRenderEngine,
-} from '@/components/ObservablePlotChart.vue'
+import type { ChartRenderEngine } from '@/charts/plotCompat'
 import type { ChartPayload } from '@/api/reports'
 import type { ChartHorizonPreset } from '@/charts/echarts/buildOption'
+
+const ObservablePlotChart = defineAsyncComponent(
+  () => import('@/components/ObservablePlotChart.vue'),
+)
 
 export type { ChartHorizonPreset }
 
@@ -46,6 +48,7 @@ const emit = defineEmits<{
 const canvasEl = ref<HTMLDivElement | null>(null)
 let instance: echarts.ECharts | null = null
 let resizeObserver: ResizeObserver | null = null
+let resizeRafId: number | null = null
 let previousBodyOverflow = ''
 
 const HORIZON_OPTIONS: ChartHorizonPreset[] = ['5Y', '10Y', 'MAX']
@@ -55,12 +58,28 @@ const activeEngine = computed<ChartRenderEngine>(() =>
 )
 
 const disposeLightboxChart = () => {
+  if (typeof window !== 'undefined' && resizeRafId !== null) {
+    window.cancelAnimationFrame(resizeRafId)
+    resizeRafId = null
+  }
   resizeObserver?.disconnect()
   resizeObserver = null
   if (instance) {
     instance.dispose()
     instance = null
   }
+}
+
+const scheduleLightboxResize = () => {
+  if (typeof window === 'undefined') {
+    instance?.resize()
+    return
+  }
+  if (resizeRafId !== null) return
+  resizeRafId = window.requestAnimationFrame(() => {
+    resizeRafId = null
+    instance?.resize()
+  })
 }
 
 const syncLightboxChart = async () => {
@@ -76,7 +95,7 @@ const syncLightboxChart = async () => {
     instance = echarts.init(el)
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => {
-        instance?.resize()
+        scheduleLightboxResize()
       })
       resizeObserver.observe(el)
     }

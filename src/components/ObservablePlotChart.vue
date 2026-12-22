@@ -14,32 +14,21 @@ import {
   resolveOverlaySeriesColor,
   shortSeriesTag,
 } from '@/charts/echarts/buildOption'
+import {
+  isIrfHorizonCategories,
+  isObservablePlotCompatible,
+  resolveDefaultRenderEngine,
+  type ChartRenderEngine,
+} from '@/charts/plotCompat'
 import { parseIsoPeriodToDate } from '@/charts/echarts/timeAxis'
 
-export type ChartRenderEngine = 'echarts' | 'plot'
+export {
+  isIrfHorizonCategories,
+  isObservablePlotCompatible,
+  resolveDefaultRenderEngine,
+  type ChartRenderEngine,
+}
 export type ObservablePlotMode = 'plot_difference' | 'plot_facets' | 'plot_irf' | 'plot_standard'
-
-export function isIrfHorizonCategories(categories: string[]): boolean {
-  if (categories.length < 3) return false
-  let irfMatches = 0
-  for (const cat of categories) {
-    if (/^(?:h\s*=\s*)?\d{1,3}$/i.test(cat.trim())) {
-      irfMatches += 1
-    }
-  }
-  return irfMatches >= Math.ceil(categories.length * 0.85)
-}
-
-export function isObservablePlotCompatible(chart: ChartPayload): boolean {
-  if (isHeatmapChartPayload(chart) || isScatterChartPayload(chart)) {
-    return false
-  }
-  return chart.categories.length >= 2 && chart.series.length >= 1
-}
-
-export function resolveDefaultRenderEngine(_chart?: ChartPayload): ChartRenderEngine {
-  return 'echarts'
-}
 
 export function resolveObservablePlotMode(
   chart: ChartPayload,
@@ -283,7 +272,7 @@ export function createObservablePlotNode(
             fill: '#ffffff',
             stroke: '#d9d9d6',
             title: (d: IrfPointRow) =>
-              `${d.horizon} · ${d.series}\nResponse: ${formatAxisValueWithUnit(d.y, unitTrimmed)}${d.ciRange ? `\n95% CI: ${d.ciRange}` : ''}`,
+              `${d.horizon} (${d.series})\nResponse: ${formatAxisValueWithUnit(d.y, unitTrimmed)}${d.ciRange ? `\n95% CI: ${d.ciRange}` : ''}`,
           }),
         ),
       )
@@ -432,7 +421,7 @@ export function createObservablePlotNode(
             fill: '#ffffff',
             stroke: '#d9d9d6',
             title: (d: FacetTimeRow) =>
-              `${d.facet} · ${d.period}\n${formatAxisValueWithUnit(d.y, unitTrimmed)}`,
+              `${d.facet}, ${d.period}\n${formatAxisValueWithUnit(d.y, unitTrimmed)}`,
           }),
         ),
       )
@@ -843,7 +832,7 @@ export function createObservablePlotNode(
             fill: 'fill',
             fillOpacity: 0.88,
             title: (d: RectBarRow) =>
-              `${d.period} · ${d.series}: ${formatAxisValueWithUnit(d.y, unitTrimmed)}`,
+              `${d.period} — ${d.series}: ${formatAxisValueWithUnit(d.y, unitTrimmed)}`,
           }),
         )
       }
@@ -1024,7 +1013,7 @@ export function createObservablePlotNode(
           fill: '#ffffff',
           stroke: '#d9d9d6',
           title: (d: StdLineRow) =>
-            `${d.period} · ${d.series}\n${formatAxisValueWithUnit(d.y, unitTrimmed)}`,
+            `${d.period} — ${d.series}\n${formatAxisValueWithUnit(d.y, unitTrimmed)}`,
         }),
       ),
     )
@@ -1116,7 +1105,7 @@ export function serializePlotNodeToStandaloneSvg(
     subEl.setAttribute('y', '44')
     subEl.setAttribute('fill', '#6b6b68')
     subEl.setAttribute('font-size', '11.5')
-    subEl.textContent = subParts.join(' · ')
+    subEl.textContent = subParts.join(' — ')
     wrapper.appendChild(subEl)
   }
 
@@ -1228,12 +1217,42 @@ const availableSubModes = computed<Array<{ id: ObservablePlotMode; label: string
   return list
 })
 
-const renderPlot = () => {
+let lastRenderKey = ''
+let lastRenderedWidth = -1
+let lastRenderedHeight = -1
+
+const buildPlotInputKey = (width: number, height: number): string => {
+  const layerKey = (props.activeLayerIds ?? []).join('|')
+  return `${Math.round(width)}x${Math.round(height)}:${props.isLightbox ? 1 : 0}:${props.spreadFill ? 1 : 0}:${activePlotMode.value}:${layerKey}`
+}
+
+let lastChartRef: ChartPayload | null = null
+
+const renderPlot = (force = false) => {
   const el = hostEl.value
   if (!el) return
   const rect = el.getBoundingClientRect()
-  const width = rect.width > 40 ? rect.width : el.clientWidth || 680
-  const height = rect.height > 40 ? rect.height : el.clientHeight || (props.isLightbox ? 500 : 320)
+  const width = Math.round(rect.width > 40 ? rect.width : el.clientWidth || 680)
+  const height = Math.round(
+    rect.height > 40 ? rect.height : el.clientHeight || (props.isLightbox ? 500 : 320),
+  )
+
+  const nextKey = buildPlotInputKey(width, height)
+  if (
+    !force &&
+    lastChartRef === props.chart &&
+    lastRenderKey === nextKey &&
+    lastRenderedWidth === width &&
+    lastRenderedHeight === height &&
+    el.childElementCount > 0
+  ) {
+    return
+  }
+
+  lastChartRef = props.chart
+  lastRenderKey = nextKey
+  lastRenderedWidth = width
+  lastRenderedHeight = height
 
   el.replaceChildren()
   const plotNode = createObservablePlotNode(props.chart, {
@@ -1247,14 +1266,14 @@ const renderPlot = () => {
   el.appendChild(plotNode)
 }
 
-const scheduleRender = () => {
+const scheduleRender = (force = false) => {
   if (typeof window === 'undefined') return
   if (rafId !== null) {
     window.cancelAnimationFrame(rafId)
   }
   rafId = window.requestAnimationFrame(() => {
     rafId = null
-    renderPlot()
+    renderPlot(force)
   })
 }
 
@@ -1266,17 +1285,22 @@ watch(
 )
 
 watch(
-  () => [props.chart, props.activeLayerIds, props.spreadFill, props.isLightbox, activePlotMode.value],
+  () => [
+    props.chart,
+    (props.activeLayerIds ?? []).join('\u0000'),
+    props.spreadFill,
+    props.isLightbox,
+    activePlotMode.value,
+  ],
   () => {
     void nextTick(() => {
-      renderPlot()
+      scheduleRender()
     })
   },
-  { deep: true },
 )
 
 onMounted(() => {
-  renderPlot()
+  renderPlot(true)
   if (typeof ResizeObserver !== 'undefined' && hostEl.value) {
     resizeObserver = new ResizeObserver(() => {
       scheduleRender()

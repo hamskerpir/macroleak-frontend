@@ -35,12 +35,10 @@ watch(
 
 const hasNotes = computed<boolean>(() => {
   const r = props.report
-  return Boolean((r.analysis && r.analysis.length > 0) || (r.about && r.about.length > 0))
+  return Boolean(r.analysis && r.analysis.length > 0)
 })
 
-const notesCount = computed<number>(
-  () => (props.report.analysis?.length ?? 0) + (props.report.about?.length ?? 0),
-)
+const notesCount = computed<number>(() => props.report.analysis?.length ?? 0)
 
 const normalizedDatasets = computed<DatasetInfo[]>(() => {
   const r = props.report
@@ -375,22 +373,6 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
           <p
             v-for="(p, i) in report.analysis"
             :key="`${report.id}-note-analysis-${i}`"
-            class="m-0 text-pretty"
-          >
-            {{ p }}
-          </p>
-        </div>
-
-        <div
-          v-if="report.about && report.about.length"
-          :class="[
-            'flex flex-col gap-1.5 text-[12px] leading-[1.55] text-stone-gray',
-            report.analysis && report.analysis.length ? 'pt-2.5 border-t border-light-gray' : '',
-          ]"
-        >
-          <p
-            v-for="(p, i) in report.about"
-            :key="`${report.id}-note-about-${i}`"
             class="m-0 text-pretty"
           >
             {{ p }}

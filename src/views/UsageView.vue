@@ -164,8 +164,13 @@ const budgetRatio = computed(() => {
 const chartEl = ref<HTMLDivElement | null>(null)
 let chart: echarts.ECharts | null = null
 let resizeObserver: ResizeObserver | null = null
+let resizeRafId: number | null = null
 
 const disposeChart = () => {
+  if (typeof window !== 'undefined' && resizeRafId !== null) {
+    window.cancelAnimationFrame(resizeRafId)
+    resizeRafId = null
+  }
   resizeObserver?.disconnect()
   resizeObserver = null
   chart?.dispose()
@@ -180,7 +185,17 @@ const drawChart = () => {
 
   chart = echarts.init(el)
   if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => chart?.resize())
+    resizeObserver = new ResizeObserver(() => {
+      if (typeof window === 'undefined') {
+        chart?.resize()
+        return
+      }
+      if (resizeRafId !== null) return
+      resizeRafId = window.requestAnimationFrame(() => {
+        resizeRafId = null
+        chart?.resize()
+      })
+    })
     resizeObserver.observe(el)
   }
 

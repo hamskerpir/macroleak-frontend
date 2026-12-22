@@ -4,7 +4,7 @@ import AppBadge from '@/components/AppBadge.vue'
 import AppButton from '@/components/AppButton.vue'
 import type { ChartLayerMeta } from '@/api/reports'
 import type { ChartHorizonPreset } from '@/charts/echarts/buildOption'
-import type { ChartRenderEngine } from '@/components/ObservablePlotChart.vue'
+import type { ChartRenderEngine } from '@/charts/plotCompat'
 
 const props = withDefaults(
   defineProps<{

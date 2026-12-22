@@ -5,6 +5,8 @@
  * `localStorage`) so that every new browser session defaults back to Cache ON.
  */
 
+import { apiUrl, extractErrorMessage } from '@/api/client'
+
 export type CacheMode = 'default' | 'revalidate' | 'refresh' | 'bypass'
 
 export interface CacheStatsTotals {
@@ -51,6 +53,7 @@ export interface ParsedCacheBadge {
 const CACHE_BYPASS_STORAGE_KEY = 'macro:cache_bypass'
 
 let lastCacheHeaderValue: string | null = null
+const responseCacheHeaderByPayload = new WeakMap<object, string | null>()
 
 export function isCacheBypassed(): boolean {
   if (typeof window === 'undefined') return false
@@ -94,6 +97,19 @@ export function recordCacheHeader(res: Response, preserveExistingIfMissing = fal
   return header
 }
 
+export function attachPayloadCacheHeader<T extends object>(payload: T, header: string | null): T {
+  responseCacheHeaderByPayload.set(payload, header)
+  return payload
+}
+
+export function getPayloadCacheHeader(payload: object | null | undefined): string | null {
+  if (!payload) return null
+  if (responseCacheHeaderByPayload.has(payload)) {
+    return responseCacheHeaderByPayload.get(payload) ?? null
+  }
+  return lastCacheHeaderValue
+}
+
 export function getLastCacheHeader(): string | null {
   return lastCacheHeaderValue
 }
@@ -129,7 +145,7 @@ export function parseCacheHeader(header: string | null | undefined): ParsedCache
 
   if (primaryToken === 'HIT') {
     return {
-      label: s3Ms !== null ? `Cache: HIT · ${s3Ms}ms` : 'Cache: HIT',
+      label: s3Ms !== null ? `Cache: HIT (${s3Ms}ms)` : 'Cache: HIT',
       raw,
       tone: 'emerald',
       tooltip: `X-Macro-Cache: ${raw}`,
@@ -175,32 +191,15 @@ export function parseCacheHeader(header: string | null | undefined): ParsedCache
   }
 }
 
-async function extractCacheErrorMessage(res: Response, fallback: string): Promise<string> {
-  try {
-    const text = await res.text()
-    if (!text) return fallback
-    try {
-      const parsed = JSON.parse(text) as { detail?: unknown; message?: unknown }
-      if (typeof parsed.detail === 'string' && parsed.detail.trim()) return parsed.detail
-      if (typeof parsed.message === 'string' && parsed.message.trim()) return parsed.message
-    } catch {
-      // Plain text error body
-    }
-    return text.slice(0, 300)
-  } catch {
-    return fallback
-  }
-}
-
 export async function fetchCacheStats(signal?: AbortSignal): Promise<CacheStats> {
-  const res = await fetch('/api/cache/stats', {
+  const res = await fetch(apiUrl('/api/cache/stats'), {
     method: 'GET',
     headers: { Accept: 'application/json' },
     signal,
   })
   if (!res.ok) {
     throw new Error(
-      await extractCacheErrorMessage(res, `Failed to load cache telemetry (HTTP ${res.status})`),
+      await extractErrorMessage(res, `Failed to load cache telemetry (HTTP ${res.status})`),
     )
   }
   return (await res.json()) as CacheStats

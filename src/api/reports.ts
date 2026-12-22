@@ -1,9 +1,12 @@
 import {
+  attachPayloadCacheHeader,
   getCacheHeaders,
   getLastCacheHeader,
   recordCacheHeader,
   type CacheMode,
 } from '@/api/cache'
+import { apiUrl, extractErrorMessage } from '@/api/client'
+export { extractErrorMessage }
 
 export interface QueryArg {
   key: string
@@ -224,34 +227,13 @@ function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 function cancelRunFireAndForget(runId: string): void {
-  void fetch(`/api/reports/runs/${encodeURIComponent(runId)}/cancel`, {
+  void fetch(apiUrl(`/api/reports/runs/${encodeURIComponent(runId)}/cancel`), {
     method: 'POST',
   }).catch(() => {})
 }
 
-export async function extractErrorMessage(res: Response, fallback: string): Promise<string> {
-  try {
-    const text = await res.text()
-    if (!text) return fallback
-    try {
-      const parsed = JSON.parse(text) as { detail?: unknown; message?: unknown }
-      if (typeof parsed.detail === 'string' && parsed.detail.trim()) {
-        return parsed.detail
-      }
-      if (typeof parsed.message === 'string' && parsed.message.trim()) {
-        return parsed.message
-      }
-    } catch {
-      // Plain text error body
-    }
-    return text.slice(0, 300)
-  } catch {
-    return fallback
-  }
-}
-
 export async function listReports(signal?: AbortSignal): Promise<ReportSummary[]> {
-  const res = await fetch('/api/reports', {
+  const res = await fetch(apiUrl('/api/reports'), {
     method: 'GET',
     headers: { Accept: 'application/json' },
     signal,
@@ -263,22 +245,24 @@ export async function listReports(signal?: AbortSignal): Promise<ReportSummary[]
 }
 
 export async function getReport(id: string, signal?: AbortSignal): Promise<ReportDetail> {
-  const res = await fetch(`/api/reports/${encodeURIComponent(id)}`, {
+  const res = await fetch(apiUrl(`/api/reports/${encodeURIComponent(id)}`), {
     method: 'GET',
     headers: { Accept: 'application/json' },
     signal,
   })
+  const cacheHdr = recordCacheHeader(res)
   if (!res.ok) {
     throw new Error(await extractErrorMessage(res, `Failed to load report (HTTP ${res.status})`))
   }
-  return (await res.json()) as ReportDetail
+  const detail = (await res.json()) as ReportDetail
+  return attachPayloadCacheHeader(detail, cacheHdr)
 }
 
 export async function deleteReport(
   id: string,
   signal?: AbortSignal,
 ): Promise<{ deleted: boolean; id: string }> {
-  const res = await fetch(`/api/reports/${encodeURIComponent(id)}`, {
+  const res = await fetch(apiUrl(`/api/reports/${encodeURIComponent(id)}`), {
     method: 'DELETE',
     headers: { Accept: 'application/json' },
     signal,
@@ -302,6 +286,7 @@ async function consumeSseBody(
   let dataLines: string[] = []
   let frameId: number | null = null
   let completedReport: ReportDetail | null = null
+  let reachedStreamEnd = false
 
   const dispatchPayload = (rawPayload: string, parsedFrameId: number | null) => {
     const trimmed = rawPayload.trim()
@@ -366,6 +351,7 @@ async function consumeSseBody(
     while (true) {
       const { value, done } = await reader.read()
       if (done) {
+        reachedStreamEnd = true
         buffer += decoder.decode()
         break
       }
@@ -399,6 +385,9 @@ async function consumeSseBody(
       dispatchPayload(payload, currentFrameId)
     }
   } finally {
+    if (!reachedStreamEnd) {
+      void reader.cancel().catch(() => {})
+    }
     reader.releaseLock()
   }
 
@@ -411,7 +400,7 @@ async function streamReportLegacy(
   signal?: AbortSignal,
   overrideMode?: CacheMode,
 ): Promise<ReportDetail> {
-  const res = await fetch('/api/reports/stream', {
+  const res = await fetch(apiUrl('/api/reports/stream'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -421,7 +410,7 @@ async function streamReportLegacy(
     body: JSON.stringify({ prompt }),
     signal,
   })
-  recordCacheHeader(res)
+  const cacheHdr = recordCacheHeader(res)
 
   if (!res.ok) {
     throw new Error(
@@ -447,7 +436,7 @@ async function streamReportLegacy(
     throw new Error('Report stream ended before returning a completed report.')
   }
 
-  return completedReport
+  return attachPayloadCacheHeader(completedReport, cacheHdr)
 }
 
 async function fetchRunSnapshot(
@@ -455,7 +444,7 @@ async function fetchRunSnapshot(
   signal?: AbortSignal,
 ): Promise<ReportRunSnapshot | null> {
   try {
-    const res = await fetch(`/api/reports/runs/${encodeURIComponent(runId)}`, {
+    const res = await fetch(apiUrl(`/api/reports/runs/${encodeURIComponent(runId)}`), {
       method: 'GET',
       headers: { Accept: 'application/json' },
       signal,
@@ -511,7 +500,7 @@ export async function streamReport(
   signal?: AbortSignal,
   overrideMode?: CacheMode,
 ): Promise<ReportDetail> {
-  const startRes = await fetch('/api/reports/runs', {
+  const startRes = await fetch(apiUrl('/api/reports/runs'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -521,7 +510,7 @@ export async function streamReport(
     body: JSON.stringify({ prompt }),
     signal,
   })
-  recordCacheHeader(startRes)
+  let latestCacheHdr = recordCacheHeader(startRes)
 
   if (startRes.status === 404 || startRes.status === 405) {
     return await streamReportLegacy(prompt, onProgress, signal, overrideMode)
@@ -569,7 +558,7 @@ export async function streamReport(
 
       try {
         const streamRes = await fetch(
-          `/api/reports/runs/${encodeURIComponent(runId)}/stream?after=${lastSeq}`,
+          apiUrl(`/api/reports/runs/${encodeURIComponent(runId)}/stream?after=${lastSeq}`),
           {
             method: 'GET',
             headers: {
@@ -579,7 +568,10 @@ export async function streamReport(
             signal,
           },
         )
-        recordCacheHeader(streamRes, true)
+        const streamHdr = recordCacheHeader(streamRes, true)
+        if (streamHdr !== null) {
+          latestCacheHdr = streamHdr
+        }
 
         if (streamRes.status === 404) {
           throw new BackendApplicationError(
@@ -610,7 +602,7 @@ export async function streamReport(
         })
 
         if (completedReport) {
-          return completedReport
+          return attachPayloadCacheHeader(completedReport, latestCacheHdr)
         }
       } catch (err) {
         if (isAbortError(err, signal)) {
@@ -628,7 +620,7 @@ export async function streamReport(
       if (snapshot) {
         const finished = await resolveSnapshotOutcome(snapshot, onProgress, signal)
         if (finished) {
-          return finished
+          return attachPayloadCacheHeader(finished, latestCacheHdr)
         }
       }
 
@@ -638,16 +630,16 @@ export async function streamReport(
       }
     }
 
-    // Auto-recovery Step 3: lightweight 2s fallback poll loop (up to 60s) if SSE streaming is blocked
+    // Auto-recovery Step 3: lightweight 2s fallback poll loop (up to 180s matching watchdog) if SSE streaming is blocked
     const pollIntervalMs = 2000
-    const maxPollAttempts = 30
+    const maxPollAttempts = 90
     for (let pollIdx = 0; pollIdx < maxPollAttempts; pollIdx += 1) {
       await sleepWithSignal(pollIntervalMs, signal)
       const snapshot = await fetchRunSnapshot(runId, signal)
       if (!snapshot) continue
       const finished = await resolveSnapshotOutcome(snapshot, onProgress, signal)
       if (finished) {
-        return finished
+        return attachPayloadCacheHeader(finished, latestCacheHdr)
       }
     }
 

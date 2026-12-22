@@ -1,5 +1,4 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
-const apiUrl = (path: string) => `${API_BASE}${path}`
+import { apiUrl, extractErrorMessage } from '@/api/client'
 import type { PlaybookInfo } from '@/api/playbooks'
 
 export interface ReferenceBindingInfo {
@@ -41,7 +40,7 @@ export async function fetchReferenceCatalog(
     signal,
   })
   if (!res.ok) {
-    throw new Error(`Reference catalog request failed (HTTP ${res.status}).`)
+    throw new Error(await extractErrorMessage(res, `Reference catalog request failed (HTTP ${res.status}).`))
   }
   return (await res.json()) as ReferenceCatalogResponse
 }

@@ -15,12 +15,11 @@ import {
   ToolboxComponent,
   MarkLineComponent,
   MarkAreaComponent,
-  MarkPointComponent,
   VisualMapComponent,
   AxisPointerComponent,
   GraphicComponent,
 } from 'echarts/components'
-import { CanvasRenderer, SVGRenderer } from 'echarts/renderers'
+import { CanvasRenderer } from 'echarts/renderers'
 
 echarts.use([
   LineChart,
@@ -36,12 +35,10 @@ echarts.use([
   ToolboxComponent,
   MarkLineComponent,
   MarkAreaComponent,
-  MarkPointComponent,
   VisualMapComponent,
   AxisPointerComponent,
   GraphicComponent,
   CanvasRenderer,
-  SVGRenderer,
 ])
 
 export type * from 'echarts'
