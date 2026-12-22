@@ -35,6 +35,17 @@
   --color-stone-800: #3a3a38;
   --color-stone-900: #2a2a28;
   --color-stone-950: #1c1c1c;
+
+  /* Editorial Data Visualization Palette */
+  --color-chart-cobalt: #1f5aa6;
+  --color-chart-vermilion: #c84b31;
+  --color-chart-emerald: #1f8a70;
+  --color-chart-amber: #d9822b;
+  --color-chart-plum: #6d4c94;
+  --color-chart-cerulean: #2b8cbe;
+  --color-chart-berry: #b03a5b;
+  --color-chart-olive: #5a7d32;
+  --color-chart-slate: #334155;
 }
 
 :root {
@@ -75,4 +86,15 @@
   --stone-800: #3a3a38;
   --stone-900: #2a2a28;
   --stone-950: #1c1c1c;
+
+  /* Editorial Data Visualization Palette */
+  --chart-cobalt: #1f5aa6;
+  --chart-vermilion: #c84b31;
+  --chart-emerald: #1f8a70;
+  --chart-amber: #d9822b;
+  --chart-plum: #6d4c94;
+  --chart-cerulean: #2b8cbe;
+  --chart-berry: #b03a5b;
+  --chart-olive: #5a7d32;
+  --chart-slate: #334155;
 }

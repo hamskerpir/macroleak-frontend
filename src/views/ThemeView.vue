@@ -143,6 +143,7 @@ const demoActiveId = ref('cpi')
                 :reports="demoReports"
                 :active-id="demoActiveId"
                 :show-footer="false"
+                :embedded="true"
                 @select="(id) => (demoActiveId = id)"
                 class="!w-full !border-r-0"
               />

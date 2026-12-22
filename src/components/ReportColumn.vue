@@ -1,0 +1,1831 @@
+<script setup lang="ts">
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
+import * as echarts from 'echarts'
+import AppButton from '@/components/AppButton.vue'
+import ChartLayersControl from '@/components/ChartLayersControl.vue'
+import ChartLightboxModal from '@/components/ChartLightboxModal.vue'
+import ObservablePlotChart, {
+  downloadObservablePlotSvg,
+  isObservablePlotCompatible,
+  resolveDefaultRenderEngine,
+  type ChartRenderEngine,
+} from '@/components/ObservablePlotChart.vue'
+import ReportLineagePanel from '@/components/ReportLineagePanel.vue'
+import type {
+  SovereignCountryCode,
+  PlaybookHorizonCode,
+  SidebarReportItem,
+} from '@/components/WorkbenchSidebar.vue'
+import type {
+  ChartPayload,
+  ReportDetail,
+  ReportSummary,
+  SeriesDiagnosticSummary,
+} from '@/api/reports'
+import {
+  SOVEREIGN_COUNTRY_GROUPS,
+  type PlaybookInfo,
+  type PlaybookLanguage,
+} from '@/api/playbooks'
+import { parseCacheHeader, type ParsedCacheBadge } from '@/api/cache'
+import {
+  GLOBAL_TIME_SYNC_GROUP,
+  buildChartOption,
+  canHorizonZoomChart,
+  canRebaseChart as checkCanRebaseChart,
+  canSpreadFillChart,
+  isHeatmapChartPayload,
+  isPrimarySeries,
+  isScatterChartPayload,
+  prepareChartForView,
+  resolveChartSyncGroupByIndex,
+  resolveRightAxisUnit,
+  type ChartHorizonPreset,
+} from '@/charts/echarts/buildOption'
+
+const props = defineProps<{
+  columnId: string
+  columnIndex: number
+  columnCount: number
+  isActive: boolean
+  report: ReportDetail | null
+  summary: ReportSummary | null
+  detailLoading: boolean
+  detailError: string | null
+  executingPlaybookId: string | null
+  matchedPlaybook: PlaybookInfo | null
+  columnCountry: SovereignCountryCode
+  columnHorizon: PlaybookHorizonCode
+  lang: PlaybookLanguage
+  cacheHeader: string | null
+  isPersisted: boolean
+  auditing: boolean
+  auditError: string | null
+  isAudited: boolean
+  playbooks: PlaybookInfo[]
+  savedReports: SidebarReportItem[]
+  /** Playbook from a neighbor column so a newly added slide offers 1-click country compare */
+  compareSourcePlaybook: PlaybookInfo | null
+  compareSourceCountry: SovereignCountryCode | null
+  suggestions: string[]
+  isStreaming: boolean
+}>()
+
+const emit = defineEmits<{
+  (e: 'activate'): void
+  (e: 'close'): void
+  (e: 'duplicate-compare'): void
+  (e: 'quick-switch-country', country: SovereignCountryCode): void
+  (e: 'refresh-playbook'): void
+  (e: 'run-audit'): void
+  (e: 'retry-load'): void
+  (e: 'launch-playbook', payload: { playbook: PlaybookInfo; country?: SovereignCountryCode }): void
+  (e: 'select-report', reportId: string): void
+  (e: 'run-suggestion', query: string): void
+  (e: 'column-drag-start', event: DragEvent): void
+  (e: 'column-drag-end'): void
+}>()
+
+const downloadingDataset = ref<string | null>(null)
+const pickerCountry = ref<SovereignCountryCode>(props.columnCountry)
+
+watch(
+  () => props.columnCountry,
+  (next) => {
+    pickerCountry.value = next
+  },
+)
+
+const cacheBadge = computed<ParsedCacheBadge | null>(() => parseCacheHeader(props.cacheHeader))
+
+const cacheDotClass = (tone: ParsedCacheBadge['tone'] | null): string => {
+  if (tone === 'emerald') return 'bg-chart-emerald'
+  if (tone === 'amber') return 'bg-[#d97706]'
+  if (tone === 'cobalt') return 'bg-chart-cobalt'
+  return 'bg-stone-gray'
+}
+
+const stripModulePrefix = (raw: string | null | undefined): string => {
+  if (!raw) return ''
+  return raw.replace(/^\s*(?:\[?(?:M\d+|MATRIX)\]?\s*[·:\-–—]?\s*)+/i, '').trim()
+}
+
+const displayReportTitle = computed<string>(() =>
+  stripModulePrefix(props.report?.title || props.summary?.title || ''),
+)
+
+const isRefreshingColumn = computed<boolean>(() => Boolean(props.executingPlaybookId))
+
+const openExportMenuKey = ref<string | null>(null)
+const toggleExportMenu = (key: string) => {
+  openExportMenuKey.value = openExportMenuKey.value === key ? null : key
+}
+const closeExportMenu = () => {
+  openExportMenuKey.value = null
+}
+
+const matrixPlaybook = computed<PlaybookInfo | null>(
+  () =>
+    props.playbooks.find((p) => p.module_code === 'MATRIX' || p.id === 'm0_regime_matrix') ?? null,
+)
+
+const QUICK_COMPARE_COUNTRIES: SovereignCountryCode[] = ['DE', 'EA', 'CZ', 'PL', 'FR', 'US', 'UK']
+
+const quickCompareCandidates = computed<SovereignCountryCode[]>(() =>
+  QUICK_COMPARE_COUNTRIES.filter((c) => c !== props.compareSourceCountry).slice(0, 6),
+)
+
+// =========================================================================
+// Per-Chart Stationarity & Structural Break Badges
+// =========================================================================
+interface ChartDiagnosticBadge {
+  key: string
+  kind: 'stationarity' | 'breaks'
+  label: string
+  tone: 'emerald' | 'amber' | 'cobalt' | 'vermilion' | 'neutral'
+  tooltip: string
+}
+
+const normalizeMatchText = (raw: string): string =>
+  raw
+    .toLowerCase()
+    .replace(/\.csv$/i, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+
+const formatCompactStationarity = (
+  verdict: string,
+): { short: string; long: string; tone: ChartDiagnosticBadge['tone'] } | null => {
+  const v = (verdict || '').toLowerCase()
+  if (v.includes('regime') || v.includes('inconclusive')) {
+    return null
+  }
+  if (v.includes('i2')) {
+    return { short: 'I(2)', long: 'I(2) non-stationary (ADF/KPSS)', tone: 'vermilion' }
+  }
+  if (v.includes('i1') || v.includes('difference_stationary') || v.includes('unit_root')) {
+    return { short: 'I(1)', long: 'I(1) difference-stationary (ADF/KPSS)', tone: 'amber' }
+  }
+  if (v.includes('trend_stationary')) {
+    return { short: 'Trend I(0)', long: 'Trend-stationary (ADF/KPSS)', tone: 'cobalt' }
+  }
+  if (v.includes('stationary') || v.includes('i0')) {
+    return { short: 'I(0)', long: 'I(0) stationary (ADF/KPSS)', tone: 'emerald' }
+  }
+  return null
+}
+
+const matchDiagnosticsToChart = (
+  chart: ChartPayload,
+  diagnostics: SeriesDiagnosticSummary[],
+): SeriesDiagnosticSummary[] => {
+  if (!diagnostics.length) return []
+
+  const chartFiles = new Set<string>(
+    [chart.dataset_filename, ...(chart.dataset_filenames ?? [])]
+      .filter(Boolean)
+      .map((f) => f.toLowerCase()),
+  )
+  const primaryNames = chart.series
+    .filter(isPrimarySeries)
+    .map((s) => normalizeMatchText(s.name))
+    .filter(Boolean)
+  const chartTitleNorm = normalizeMatchText(chart.title)
+
+  const matched: SeriesDiagnosticSummary[] = []
+  const seen = new Set<string>()
+
+  for (const d of diagnostics) {
+    const key = `${d.filename}::${d.series_name}`
+    if (seen.has(key)) continue
+
+    const fileMatch = Boolean(d.filename && chartFiles.has(d.filename.toLowerCase()))
+    const diagNameNorm = normalizeMatchText(d.series_name || d.filename)
+    const seriesMatch =
+      Boolean(diagNameNorm) &&
+      primaryNames.some(
+        (sn) => sn === diagNameNorm || sn.includes(diagNameNorm) || diagNameNorm.includes(sn),
+      )
+    const titleMatch =
+      Boolean(diagNameNorm) &&
+      diagNameNorm.length >= 4 &&
+      (chartTitleNorm.includes(diagNameNorm) || diagNameNorm.includes(chartTitleNorm))
+
+    if (fileMatch || seriesMatch || titleMatch) {
+      seen.add(key)
+      matched.push(d)
+    }
+  }
+
+  return matched
+}
+
+const buildDiagnosticTooltipLine = (d: SeriesDiagnosticSummary): string => {
+  const fmt = formatCompactStationarity(d.stationarity_verdict)
+  const label = fmt?.long || d.stationarity_verdict.replace(/_/g, ' ').trim() || 'Diagnostic'
+  const parts = [`${d.series_name || d.filename}: ${label}`]
+  if (d.nature) parts.push(`nature=${d.nature}`)
+  if (typeof d.seasonality_strength === 'number' && Number.isFinite(d.seasonality_strength)) {
+    parts.push(`seasonality=${Math.round(d.seasonality_strength * 100)}%`)
+  }
+  if (d.break_periods && d.break_periods.length > 0) {
+    parts.push(`breaks: ${d.break_periods.join(', ')}`)
+  }
+  if (d.flat_window) {
+    parts.push('flat window')
+  }
+  return parts.join(' · ')
+}
+
+const getChartDiagnosticBadges = (chart: ChartPayload): ChartDiagnosticBadge[] => {
+  const diagnostics = props.report?.diagnostics_summary ?? []
+  const matched = matchDiagnosticsToChart(chart, diagnostics)
+  if (matched.length === 0) return []
+
+  const badges: ChartDiagnosticBadge[] = []
+
+  const byVerdict = new Map<
+    string,
+    { short: string; tone: ChartDiagnosticBadge['tone']; items: SeriesDiagnosticSummary[] }
+  >()
+  for (const d of matched) {
+    const fmt = formatCompactStationarity(d.stationarity_verdict)
+    if (!fmt) continue
+    const existing = byVerdict.get(fmt.short)
+    if (existing) {
+      existing.items.push(d)
+    } else {
+      byVerdict.set(fmt.short, { short: fmt.short, tone: fmt.tone, items: [d] })
+    }
+  }
+
+  for (const [short, group] of byVerdict.entries()) {
+    const tooltip = group.items.map(buildDiagnosticTooltipLine).join('\n')
+    badges.push({
+      key: `stat-${short}`,
+      kind: 'stationarity',
+      label: short,
+      tone: group.tone,
+      tooltip,
+    })
+  }
+
+  const breakSet = new Set<string>()
+  const breakTooltipLines: string[] = []
+  for (const d of matched) {
+    if (d.break_periods && d.break_periods.length > 0) {
+      for (const bp of d.break_periods) breakSet.add(bp)
+      breakTooltipLines.push(
+        `${d.series_name || d.filename}: structural break at ${d.break_periods.join(', ')}`,
+      )
+    }
+  }
+  if (breakSet.size > 0) {
+    const count = breakSet.size
+    badges.push({
+      key: 'breaks',
+      kind: 'breaks',
+      label: `${count} ${count === 1 ? 'break' : 'breaks'}`,
+      tone: 'vermilion',
+      tooltip: breakTooltipLines.join('\n'),
+    })
+  }
+
+  return badges
+}
+
+const diagnosticBadgeClass = (tone: ChartDiagnosticBadge['tone']): string => {
+  if (tone === 'emerald') return 'bg-[#f2faf7] border-[#b7dfd4] text-[#156551]'
+  if (tone === 'amber') return 'bg-[#fdf8ef] border-[#ebd2a4] text-[#945412]'
+  if (tone === 'vermilion') return 'bg-[#fff5f3] border-[#e8b4a8] text-[#9e331c]'
+  if (tone === 'cobalt') return 'bg-[#f2f6fc] border-[#bdd0ee] text-[#1b4f94]'
+  return 'bg-sand border-border-gray text-graphite'
+}
+
+// =========================================================================
+// Modular Dual-Engine Chart Management (ECharts 6 + Observable Plot SVG)
+// =========================================================================
+const chartElements = new Map<string, HTMLDivElement>()
+const figureElements = new Map<string, HTMLElement>()
+const chartInstancesByKey = new Map<string, echarts.ECharts>()
+const connectedPanelGroups = new Set<string>()
+let resizeObserver: ResizeObserver | null = null
+
+const activeLayersByChart = ref<Record<string, string[]>>({})
+const horizonByChart = ref<Record<string, ChartHorizonPreset>>({})
+const rebasedByChart = ref<Record<string, boolean>>({})
+const spreadFillByChart = ref<Record<string, boolean>>({})
+const engineByChart = ref<Record<string, ChartRenderEngine>>({})
+const lightboxChartIndex = ref<number | null>(null)
+
+const highlightedChartKey = ref<string | null>(null)
+let highlightTimer: ReturnType<typeof setTimeout> | null = null
+
+const HORIZON_PRESETS: ChartHorizonPreset[] = ['5Y', '10Y', 'MAX']
+
+const chartDomKey = (chart: ChartPayload, origIdx: number) =>
+  `${props.columnId}-${chart.id || 'chart'}-${origIdx}`
+
+const setChartRef = (key: string, el: unknown) => {
+  if (el instanceof HTMLDivElement) {
+    chartElements.set(key, el)
+  } else {
+    chartElements.delete(key)
+  }
+}
+
+const setFigureRef = (key: string, el: unknown) => {
+  if (el instanceof HTMLElement) {
+    figureElements.set(key, el)
+  } else {
+    figureElements.delete(key)
+  }
+}
+
+const resizeAllCharts = () => {
+  for (const inst of chartInstancesByKey.values()) {
+    inst.resize()
+  }
+}
+
+defineExpose({ resizeAllCharts })
+
+const disposeCharts = () => {
+  for (const group of connectedPanelGroups) {
+    if (group !== GLOBAL_TIME_SYNC_GROUP) {
+      echarts.disconnect(group)
+    }
+  }
+  connectedPanelGroups.clear()
+  resizeObserver?.disconnect()
+  for (const inst of chartInstancesByKey.values()) {
+    inst.group = ''
+    inst.dispose()
+  }
+  chartInstancesByKey.clear()
+}
+
+const canRebaseChart = (chart: ChartPayload): boolean =>
+  checkCanRebaseChart(chart, props.report?.diagnostics_summary ?? [])
+
+const getChartCanvasStyle = (chart: ChartPayload): Record<string, string> | undefined => {
+  if (!isHeatmapChartPayload(chart)) return undefined
+  const rowCount = Math.max(1, chart.series.filter(isPrimarySeries).length || chart.series.length)
+  const px = Math.max(390, Math.min(560, rowCount * 40 + 130))
+  return { height: `${px}px` }
+}
+
+const isFirstInPanelGroup = (charts: ChartPayload[], idx: number): boolean => {
+  const group = charts[idx]?.panel_group
+  if (!group) return true
+  for (let i = 0; i < idx; i += 1) {
+    if (charts[i]?.panel_group === group) return false
+  }
+  return true
+}
+
+const hasPanelGroupSibling = (
+  charts: ChartPayload[],
+  chart: ChartPayload,
+  idx: number,
+): boolean => {
+  if (!chart.panel_group) return false
+  return charts.some((c, j) => j !== idx && c.panel_group === chart.panel_group)
+}
+
+const getChartHorizon = (chart: ChartPayload, idx: number): ChartHorizonPreset =>
+  horizonByChart.value[chartDomKey(chart, idx)] ?? 'MAX'
+
+const isChartRebased = (chart: ChartPayload, idx: number): boolean =>
+  canRebaseChart(chart) && Boolean(rebasedByChart.value[chartDomKey(chart, idx)])
+
+const isChartSpreadFill = (chart: ChartPayload, idx: number): boolean =>
+  canSpreadFillChart(chart) && Boolean(spreadFillByChart.value[chartDomKey(chart, idx)])
+
+const getChartEngine = (chart: ChartPayload, idx: number): ChartRenderEngine => {
+  if (!isObservablePlotCompatible(chart)) return 'echarts'
+  return engineByChart.value[chartDomKey(chart, idx)] ?? resolveDefaultRenderEngine(chart)
+}
+
+const getActiveLayerIds = (chart: ChartPayload, idx: number): string[] => {
+  const key = chartDomKey(chart, idx)
+  return activeLayersByChart.value[key] ?? chart.default_visible_layers ?? []
+}
+
+const shouldShowLayerControls = (
+  charts: ChartPayload[],
+  chart: ChartPayload,
+  idx: number,
+): boolean => {
+  const hasLayers = Boolean(chart.available_layers?.length) && isFirstInPanelGroup(charts, idx)
+  return (
+    hasLayers ||
+    canSpreadFillChart(chart) ||
+    canRebaseChart(chart) ||
+    isObservablePlotCompatible(chart) ||
+    canHorizonZoomChart(chart)
+  )
+}
+
+const getPreparedChart = (rawChart: ChartPayload, idx: number): ChartPayload =>
+  prepareChartForView(
+    rawChart,
+    getChartHorizon(rawChart, idx),
+    isChartRebased(rawChart, idx),
+    props.report?.diagnostics_summary ?? [],
+  ).chart
+
+const getRebaseBasePeriod = (chart: ChartPayload, idx: number): string | null => {
+  if (!isChartRebased(chart, idx)) return null
+  return prepareChartForView(
+    chart,
+    getChartHorizon(chart, idx),
+    true,
+    props.report?.diagnostics_summary ?? [],
+  ).rebaseBasePeriod
+}
+
+const initActiveLayersForReport = (report: ReportDetail | null) => {
+  const nextLayers: Record<string, string[]> = {}
+  const nextHorizons: Record<string, ChartHorizonPreset> = {}
+  const nextRebased: Record<string, boolean> = {}
+  const nextSpread: Record<string, boolean> = {}
+  const nextEngines: Record<string, ChartRenderEngine> = {}
+
+  if (report?.charts) {
+    report.charts.forEach((chart, idx) => {
+      const key = chartDomKey(chart, idx)
+      const available = chart.available_layers ?? []
+      const defaults = chart.default_visible_layers ?? []
+      const validIds: string[] = []
+      let hasRightAxis = false
+      for (const id of defaults) {
+        const meta = available.find((l) => l.layer_id === id)
+        if (meta && meta.enabled === false) continue
+        if (meta?.y_axis_index === 1) {
+          if (hasRightAxis) continue
+          hasRightAxis = true
+        }
+        if (!validIds.includes(id)) {
+          validIds.push(id)
+        }
+      }
+      nextLayers[key] = validIds
+      nextHorizons[key] = 'MAX'
+      nextRebased[key] = false
+      nextSpread[key] = chart.renderer_hint === 'plot_difference' && canSpreadFillChart(chart)
+      nextEngines[key] = resolveDefaultRenderEngine(chart)
+    })
+  }
+
+  activeLayersByChart.value = nextLayers
+  horizonByChart.value = nextHorizons
+  rebasedByChart.value = nextRebased
+  spreadFillByChart.value = nextSpread
+  engineByChart.value = nextEngines
+}
+
+const focusChartByIndex = (targetIdx: number) => {
+  const r = props.report
+  const targetChart = r?.charts?.[targetIdx]
+  if (!r || !targetChart) return
+  const targetKey = chartDomKey(targetChart, targetIdx)
+  const fig = figureElements.get(targetKey)
+  fig?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  highlightedChartKey.value = targetKey
+  if (highlightTimer) clearTimeout(highlightTimer)
+  highlightTimer = setTimeout(() => {
+    if (highlightedChartKey.value === targetKey) {
+      highlightedChartKey.value = null
+    }
+  }, 1800)
+}
+
+const focusPanelGroup = (panelGroup: string, sourceIdx?: number) => {
+  const r = props.report
+  if (!r?.charts) return
+  const targetIdx = r.charts.findIndex(
+    (c, i) =>
+      c.panel_group === panelGroup &&
+      (sourceIdx !== undefined ? i !== sourceIdx : !isFirstInPanelGroup(r.charts, i)),
+  )
+  if (targetIdx === -1) return
+  focusChartByIndex(targetIdx)
+}
+
+const SHORT_UNIT_MAX = 8
+const longUnitLabel = (chart: ChartPayload, idx: number): string => {
+  if (isChartRebased(chart, idx)) {
+    const bp = getRebaseBasePeriod(chart, idx)
+    return bp ? `Index (${bp} = 100)` : 'Index (start = 100)'
+  }
+  const u = (chart.unit || '').trim()
+  return u.length > SHORT_UNIT_MAX ? u : ''
+}
+
+const hasActiveRightAxis = (chart: ChartPayload, idx: number): boolean => {
+  if (isScatterChartPayload(chart) || isHeatmapChartPayload(chart)) return false
+  const activeSet = new Set(getActiveLayerIds(chart, idx))
+  const seriesUsesRight = chart.series.some(
+    (s) =>
+      (isPrimarySeries(s) || (Boolean(s.layer_id) && activeSet.has(s.layer_id!))) &&
+      s.y_axis_index === 1,
+  )
+  const annUsesRight = (chart.annotations ?? []).some(
+    (a) => (!a.layer_id || activeSet.has(a.layer_id)) && a.y_axis_index === 1,
+  )
+  return seriesUsesRight || annUsesRight
+}
+
+const longSecondaryUnitLabel = (chart: ChartPayload, idx: number): string => {
+  if (isScatterChartPayload(chart)) {
+    const xu = (chart.secondary_unit ?? '').trim()
+    return xu ? `X-axis: ${xu}` : ''
+  }
+  if (!hasActiveRightAxis(chart, idx)) return ''
+  const u = resolveRightAxisUnit(chart, getActiveLayerIds(chart, idx))
+  return u.length > SHORT_UNIT_MAX ? u : ''
+}
+
+const buildChartOptionForIndex = (
+  rawChart: ChartPayload,
+  idx: number,
+  isLightbox = false,
+): echarts.EChartsOption => {
+  const preparedChart = getPreparedChart(rawChart, idx)
+  return buildChartOption(preparedChart, getActiveLayerIds(rawChart, idx), {
+    spreadFill: isChartSpreadFill(rawChart, idx),
+    isLightbox,
+  })
+}
+
+const syncConnectedChartGroups = () => {
+  for (const group of connectedPanelGroups) {
+    if (group !== GLOBAL_TIME_SYNC_GROUP) {
+      echarts.disconnect(group)
+    }
+  }
+  connectedPanelGroups.clear()
+
+  const r = props.report
+  if (!r || !r.charts || r.charts.length === 0) {
+    for (const inst of chartInstancesByKey.values()) {
+      inst.group = ''
+    }
+    return
+  }
+
+  // Namespace sync group IDs per column so two columns viewing the same report never collide
+  const groupMap = resolveChartSyncGroupByIndex(
+    `${props.columnId}:${r.id}`,
+    r.charts.map((chart, idx) => ({
+      chart,
+      horizon: getChartHorizon(chart, idx),
+      isEChartsActive: getChartEngine(chart, idx) === 'echarts',
+    })),
+  )
+
+  const groupsToConnect = new Set<string>()
+  r.charts.forEach((chart, idx) => {
+    const key = chartDomKey(chart, idx)
+    const instance = chartInstancesByKey.get(key)
+    if (!instance) return
+    const groupId = groupMap.get(idx)
+    if (groupId) {
+      instance.group = groupId
+      groupsToConnect.add(groupId)
+    } else {
+      instance.group = ''
+    }
+  })
+
+  for (const group of groupsToConnect) {
+    echarts.connect(group)
+    connectedPanelGroups.add(group)
+  }
+}
+
+const renderSingleChart = (chart: ChartPayload, idx: number) => {
+  if (getChartEngine(chart, idx) !== 'echarts') return
+  const key = chartDomKey(chart, idx)
+  const instance = chartInstancesByKey.get(key)
+  if (!instance) return
+  const option = buildChartOptionForIndex(chart, idx, false)
+  instance.setOption(option, { notMerge: true })
+}
+
+const updateChartEngine = async (
+  chart: ChartPayload,
+  idx: number,
+  nextEngine: ChartRenderEngine,
+) => {
+  if (nextEngine === 'plot' && !isObservablePlotCompatible(chart)) return
+  const key = chartDomKey(chart, idx)
+  engineByChart.value = {
+    ...engineByChart.value,
+    [key]: nextEngine,
+  }
+
+  if (nextEngine === 'plot') {
+    const existing = chartInstancesByKey.get(key)
+    if (existing) {
+      existing.group = ''
+      existing.dispose()
+      chartInstancesByKey.delete(key)
+    }
+    syncConnectedChartGroups()
+    return
+  }
+
+  await nextTick()
+  const el = chartElements.get(key)
+  if (el) {
+    let inst = chartInstancesByKey.get(key)
+    if (!inst) {
+      inst = echarts.init(el)
+      chartInstancesByKey.set(key, inst)
+      if (typeof ResizeObserver !== 'undefined') {
+        if (!resizeObserver) {
+          resizeObserver = new ResizeObserver(() => {
+            resizeAllCharts()
+          })
+        }
+        resizeObserver.observe(el)
+      }
+    }
+    renderSingleChart(chart, idx)
+    inst.resize()
+  }
+  syncConnectedChartGroups()
+}
+
+const updateChartLayers = (chart: ChartPayload, idx: number, nextIds: string[]) => {
+  const key = chartDomKey(chart, idx)
+  activeLayersByChart.value = {
+    ...activeLayersByChart.value,
+    [key]: nextIds,
+  }
+  renderSingleChart(chart, idx)
+}
+
+const updateChartHorizon = (chart: ChartPayload, idx: number, next: ChartHorizonPreset) => {
+  const key = chartDomKey(chart, idx)
+  horizonByChart.value = {
+    ...horizonByChart.value,
+    [key]: next,
+  }
+  renderSingleChart(chart, idx)
+  syncConnectedChartGroups()
+}
+
+const updateChartRebased = (chart: ChartPayload, idx: number, next: boolean) => {
+  if (!canRebaseChart(chart)) return
+  const key = chartDomKey(chart, idx)
+  rebasedByChart.value = {
+    ...rebasedByChart.value,
+    [key]: next,
+  }
+  renderSingleChart(chart, idx)
+}
+
+const updateChartSpreadFill = (chart: ChartPayload, idx: number, next: boolean) => {
+  if (!canSpreadFillChart(chart)) return
+  const key = chartDomKey(chart, idx)
+  spreadFillByChart.value = {
+    ...spreadFillByChart.value,
+    [key]: next,
+  }
+  renderSingleChart(chart, idx)
+}
+
+const exportChartPng = (chart: ChartPayload, idx: number) => {
+  const key = chartDomKey(chart, idx)
+  const inst = chartInstancesByKey.get(key)
+  if (!inst) return
+  const dataUrl = inst.getDataURL({
+    type: 'png',
+    pixelRatio: 2,
+    backgroundColor: '#ffffff',
+  })
+  const slug = (chart.id || chart.title || `fig_${idx + 1}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  const a = document.createElement('a')
+  a.href = dataUrl
+  a.download = `${slug || `chart_${idx + 1}`}.png`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+}
+
+const exportChartSvg = (rawChart: ChartPayload, idx: number) => {
+  if (!isObservablePlotCompatible(rawChart)) return
+  const horizon = getChartHorizon(rawChart, idx)
+  const rebased = isChartRebased(rawChart, idx)
+  const prepared = getPreparedChart(rawChart, idx)
+  const suffix = `${horizon !== 'MAX' ? `_${horizon.toLowerCase()}` : ''}${rebased ? '_rebased100' : ''}`
+  downloadObservablePlotSvg(prepared, {
+    activeLayerIds: getActiveLayerIds(rawChart, idx),
+    spreadFill: isChartSpreadFill(rawChart, idx),
+    filenameSuffix: suffix,
+  })
+}
+
+const escapeCsvCell = (raw: string): string => {
+  if (/[",\n\r]/.test(raw)) {
+    return `"${raw.replace(/"/g, '""')}"`
+  }
+  return raw
+}
+
+const exportChartCsv = (rawChart: ChartPayload, idx: number) => {
+  const horizon = getChartHorizon(rawChart, idx)
+  const rebased = isChartRebased(rawChart, idx)
+  const activeSet = new Set(getActiveLayerIds(rawChart, idx))
+  const chart = getPreparedChart(rawChart, idx)
+
+  const exportedSeries = chart.series.filter(
+    (s) =>
+      (isPrimarySeries(s) || (Boolean(s.layer_id) && activeSet.has(s.layer_id!))) &&
+      s.role !== 'baseline',
+  )
+  const isScatter = isScatterChartPayload(chart)
+  const isHeatmap = isHeatmapChartPayload(chart)
+
+  const rows: string[] = []
+  if (isHeatmap) {
+    const headers: string[] = ['indicator', ...chart.categories]
+    rows.push(headers.map(escapeCsvCell).join(','))
+    for (const s of exportedSeries) {
+      const cols: string[] = [escapeCsvCell(s.name)]
+      for (let i = 0; i < chart.categories.length; i += 1) {
+        const v = s.data[i]
+        cols.push(typeof v === 'number' && Number.isFinite(v) ? String(v) : '')
+      }
+      rows.push(cols.join(','))
+    }
+  } else {
+    const headers: string[] = ['period']
+    for (const s of exportedSeries) {
+      if (isScatter && s.x_data && s.x_data.length > 0) {
+        headers.push(`${s.name} (X)`)
+        headers.push(`${s.name} (Y)`)
+      } else {
+        headers.push(s.name)
+      }
+    }
+
+    rows.push(headers.map(escapeCsvCell).join(','))
+    for (let i = 0; i < chart.categories.length; i += 1) {
+      const period = chart.categories[i] ?? ''
+      const cols: string[] = [escapeCsvCell(period)]
+      for (const s of exportedSeries) {
+        if (isScatter && s.x_data && s.x_data.length > 0) {
+          const xv = s.x_data[i]
+          const yv = s.data[i]
+          cols.push(typeof xv === 'number' && Number.isFinite(xv) ? String(xv) : '')
+          cols.push(typeof yv === 'number' && Number.isFinite(yv) ? String(yv) : '')
+        } else {
+          const v = s.data[i]
+          cols.push(typeof v === 'number' && Number.isFinite(v) ? String(v) : '')
+        }
+      }
+      rows.push(cols.join(','))
+    }
+  }
+
+  const csvBody = `\uFEFF${rows.join('\n')}\n`
+  const blob = new Blob([csvBody], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const slug = (rawChart.id || rawChart.title || `fig_${idx + 1}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  const suffix = `${horizon !== 'MAX' ? `_${horizon.toLowerCase()}` : ''}${rebased ? '_rebased100' : ''}`
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${slug || `chart_${idx + 1}`}${suffix}.csv`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
+
+const handleDownloadCsv = async (filename: string) => {
+  const r = props.report
+  if (!r || !filename) return
+
+  const ds = r.datasets?.find((d) => d.filename === filename || d.dataset === filename)
+  downloadingDataset.value = filename
+  try {
+    if (ds?.csv_url) {
+      try {
+        const res = await fetch(ds.csv_url)
+        if (res.ok) {
+          const blob = await res.blob()
+          const url = URL.createObjectURL(blob)
+          const a = document.createElement('a')
+          a.href = url
+          a.download = ds.filename || filename
+          document.body.appendChild(a)
+          a.click()
+          document.body.removeChild(a)
+          URL.revokeObjectURL(url)
+          return
+        }
+      } catch {
+        // Fallback to direct link download
+      }
+      const a = document.createElement('a')
+      a.href = ds.csv_url
+      a.download = ds.filename || filename
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      return
+    }
+
+    const chartIdx = r.charts.findIndex(
+      (c) => c.dataset_filename === filename || c.dataset_filenames?.includes(filename),
+    )
+    const targetIdx = chartIdx >= 0 ? chartIdx : 0
+    const targetChart = r.charts[targetIdx]
+    if (targetChart) {
+      exportChartCsv(targetChart, targetIdx)
+    }
+  } finally {
+    downloadingDataset.value = null
+  }
+}
+
+// Lightbox Modal Computed Bindings
+const lightboxChart = computed<ChartPayload | null>(() => {
+  const idx = lightboxChartIndex.value
+  if (idx === null) return null
+  return props.report?.charts?.[idx] ?? null
+})
+
+const lightboxPreparedChart = computed<ChartPayload | null>(() => {
+  const idx = lightboxChartIndex.value
+  const chart = lightboxChart.value
+  if (idx === null || !chart) return null
+  return getPreparedChart(chart, idx)
+})
+
+const lightboxOption = computed<echarts.EChartsOption | null>(() => {
+  const idx = lightboxChartIndex.value
+  const chart = lightboxChart.value
+  if (idx === null || !chart) return null
+  return buildChartOptionForIndex(chart, idx, true)
+})
+
+const openChartLightbox = (idx: number) => {
+  lightboxChartIndex.value = idx
+}
+
+const closeChartLightbox = () => {
+  lightboxChartIndex.value = null
+}
+
+const drawCharts = () => {
+  disposeCharts()
+
+  const r = props.report
+  if (!r || !r.charts || r.charts.length === 0) return
+
+  if (typeof ResizeObserver !== 'undefined' && !resizeObserver) {
+    resizeObserver = new ResizeObserver(() => {
+      resizeAllCharts()
+    })
+  }
+
+  r.charts.forEach((chart, idx) => {
+    if (getChartEngine(chart, idx) !== 'echarts') return
+    const key = chartDomKey(chart, idx)
+    const el = chartElements.get(key)
+    if (!el) return
+
+    const instance = echarts.init(el)
+    chartInstancesByKey.set(key, instance)
+    resizeObserver?.observe(el)
+
+    renderSingleChart(chart, idx)
+  })
+
+  syncConnectedChartGroups()
+}
+
+watch(
+  () => props.report,
+  async (report, prevReport) => {
+    const isInPlaceAuditUpdate =
+      Boolean(prevReport && report && prevReport.id === report.id) &&
+      (prevReport?.charts?.length ?? 0) === (report?.charts?.length ?? 0)
+
+    if (isInPlaceAuditUpdate) {
+      return
+    }
+
+    lightboxChartIndex.value = null
+    initActiveLayersForReport(report)
+    await nextTick()
+    drawCharts()
+  },
+  { flush: 'post' },
+)
+
+onMounted(() => {
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', closeExportMenu)
+  }
+  initActiveLayersForReport(props.report)
+  void nextTick(() => {
+    drawCharts()
+  })
+})
+
+onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('click', closeExportMenu)
+  }
+  if (highlightTimer) {
+    clearTimeout(highlightTimer)
+    highlightTimer = null
+  }
+  disposeCharts()
+})
+</script>
+
+<template>
+  <article
+    @mousedown="emit('activate')"
+    :class="[
+      'h-full flex flex-col min-w-0 bg-white border-r border-border-gray transition-shadow',
+      isActive && columnCount > 1 ? 'ring-inset ring-1 ring-black/15' : '',
+    ]"
+  >
+    <!-- Top Active Accent Bar (visible when comparing multiple columns) -->
+    <div
+      v-if="columnCount > 1"
+      :class="[
+        'h-[2.5px] w-full shrink-0 transition-colors',
+        isActive ? 'bg-black' : 'bg-transparent',
+      ]"
+    ></div>
+
+    <!-- Column Drag & Close Strip (only for empty/loading slides when comparing multiple columns) -->
+    <div
+      v-if="columnCount > 1 && !report"
+      draggable="true"
+      @dragstart="emit('column-drag-start', $event)"
+      @dragend="emit('column-drag-end')"
+      class="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-b border-light-gray bg-warm-white/90 select-none cursor-grab active:cursor-grabbing"
+    >
+      <div class="flex items-center gap-2 min-w-0">
+        <span
+          aria-hidden="true"
+          title="Drag column left or right to reorder slides"
+          class="font-mono text-[12px] text-stone-gray/70 hover:text-black leading-none shrink-0"
+        >
+          ⋮⋮
+        </span>
+        <span
+          v-if="!report && !summary"
+          class="text-[11px] font-mono text-stone-gray truncate"
+        >
+          Select playbook or report
+        </span>
+      </div>
+
+      <button
+        type="button"
+        aria-label="Close slide column"
+        title="Close this slide column"
+        @click.stop="emit('close')"
+        class="w-6 h-6 shrink-0 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-pointer"
+      >
+        <svg
+          aria-hidden="true"
+          width="13"
+          height="13"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M4 4l8 8" />
+          <path d="M12 4l-8 8" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- State 1: Empty / Picker Column -->
+    <div
+      v-if="!report && !summary"
+      class="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center p-5 sm:p-8"
+    >
+      <div class="w-full max-w-[520px] flex flex-col gap-5">
+        <div class="flex flex-col items-center text-center gap-2">
+          <div class="font-mono text-[10.5px] uppercase tracking-[0.1em] text-stone-gray">
+            {{
+              columnCount > 1
+                ? `Comparison Slide ${columnIndex + 1} · ${pickerCountry} · ${columnHorizon.toUpperCase()}`
+                : `Sovereign Macro Workbench · ${pickerCountry} · ${columnHorizon.toUpperCase()}`
+            }}
+          </div>
+          <h1 class="m-0 font-serif font-normal text-[24px] sm:text-[28px] leading-tight text-black">
+            {{ columnCount > 1 ? 'Compare Side-by-Side' : 'Chart-First Macro Analysis' }}
+          </h1>
+          <p class="m-0 text-[13px] leading-relaxed text-stone-gray max-w-[440px]">
+            {{
+              columnCount > 1
+                ? 'Pick a country to compare against the active playbook, or select any playbook / saved report from the left navigator.'
+                : 'Select any of the 11 sovereign playbooks from the left navigator for instant 0-LLM charts, or press ⌘K to run a custom query.'
+            }}
+          </p>
+        </div>
+
+        <!-- 1-Click Country Comparison (when comparing against a sibling column's playbook) -->
+        <div
+          v-if="columnCount > 1 && compareSourcePlaybook"
+          class="rounded-xl border border-border-gray bg-warm-white p-3.5 flex flex-col gap-2.5"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-mono text-[10.5px] uppercase tracking-[0.07em] font-semibold text-charcoal">
+              Compare · {{ lang === 'ru' ? compareSourcePlaybook.title_ru : compareSourcePlaybook.title }}
+            </span>
+            <select
+              v-model="pickerCountry"
+              aria-label="Choose country for comparison slide"
+              class="rounded-md border border-border-gray bg-white px-2 py-1 font-mono text-[11px] font-semibold text-black cursor-pointer"
+            >
+              <optgroup
+                v-for="group in SOVEREIGN_COUNTRY_GROUPS"
+                :key="`cmp-grp-${group.id}`"
+                :label="lang === 'ru' ? group.labelRu : group.labelEn"
+              >
+                <option
+                  v-for="c in group.countries"
+                  :key="`cmp-${c.code}`"
+                  :value="c.code"
+                >
+                  {{ c.code }} · {{ lang === 'ru' ? c.nameRu : c.nameEn }}
+                </option>
+              </optgroup>
+            </select>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              v-for="code in quickCompareCandidates"
+              :key="`qcmp-${code}`"
+              type="button"
+              :disabled="Boolean(executingPlaybookId)"
+              @click="emit('launch-playbook', { playbook: compareSourcePlaybook, country: code })"
+              class="px-2.5 py-1 rounded-md border border-border-gray bg-white hover:border-black hover:bg-black hover:text-white font-mono text-[11px] font-semibold text-charcoal transition cursor-pointer disabled:opacity-55"
+            >
+              {{ code }}
+            </button>
+            <button
+              type="button"
+              :disabled="Boolean(executingPlaybookId)"
+              @click="emit('launch-playbook', { playbook: compareSourcePlaybook, country: pickerCountry })"
+              class="ml-auto px-3 py-1 rounded-md bg-black text-white font-mono text-[11px] font-semibold hover:bg-charcoal transition cursor-pointer border-none disabled:opacity-55"
+            >
+              Run {{ pickerCountry }} →
+            </button>
+          </div>
+        </div>
+
+        <!-- Quick Playbook Grid / M0 CTA -->
+        <div
+          v-if="columnCount > 1"
+          class="rounded-xl border border-border-gray bg-white p-3.5 flex flex-col gap-2"
+        >
+          <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-stone-gray font-semibold">
+            Or launch any playbook ({{ pickerCountry }})
+          </span>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button
+              v-for="pb in playbooks.slice(0, 8)"
+              :key="`col-pb-${pb.id}`"
+              type="button"
+              :disabled="Boolean(executingPlaybookId)"
+              @click="emit('launch-playbook', { playbook: pb, country: pickerCountry })"
+              class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border-gray bg-warm-white hover:border-black hover:bg-white text-left transition cursor-pointer disabled:opacity-55"
+            >
+              <span class="text-[11.5px] font-medium text-charcoal truncate">
+                {{ lang === 'ru' ? pb.title_ru : pb.title }}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Single-column primary CTA -->
+        <div v-else class="flex flex-wrap items-center justify-center gap-2">
+          <button
+            v-if="matrixPlaybook"
+            type="button"
+            :disabled="Boolean(executingPlaybookId)"
+            @click="emit('launch-playbook', { playbook: matrixPlaybook })"
+            class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-black text-white font-mono text-[11.5px] font-semibold hover:bg-charcoal transition cursor-pointer border-none disabled:opacity-60"
+          >
+            <span
+              v-if="executingPlaybookId === matrixPlaybook.id"
+              class="inline-block w-2.5 h-2.5 rounded-full border-2 border-white border-t-transparent animate-spin"
+            ></span>
+            <span>
+              {{
+                executingPlaybookId === matrixPlaybook.id
+                  ? 'Executing…'
+                  : `Run Regime Matrix (${columnCountry})`
+              }}
+            </span>
+          </button>
+        </div>
+
+        <!-- Saved Reports Quick Pick (for comparison columns) -->
+        <div
+          v-if="columnCount > 1 && savedReports.length > 0"
+          class="flex flex-col gap-1.5"
+        >
+          <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-stone-gray">
+            Recent saved reports
+          </span>
+          <div class="flex flex-col gap-1 max-h-[160px] overflow-y-auto">
+            <button
+              v-for="item in savedReports.slice(0, 6)"
+              :key="`col-rep-${item.id}`"
+              type="button"
+              @click="emit('select-report', item.id)"
+              class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-light-gray bg-white hover:border-black text-left transition cursor-pointer"
+            >
+              <span class="text-[12px] text-charcoal truncate">{{ item.title }}</span>
+              <span class="font-mono text-[10px] text-stone-gray shrink-0">{{ item.date }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Custom query suggestions (single column) -->
+        <div
+          v-if="columnCount === 1"
+          class="w-full pt-3 border-t border-light-gray flex flex-col gap-2 text-center"
+        >
+          <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-stone-gray">
+            Or try a custom query
+          </span>
+          <div class="flex flex-wrap items-center justify-center gap-1.5">
+            <button
+              v-for="s in suggestions"
+              :key="s"
+              type="button"
+              :disabled="isStreaming"
+              @click="emit('run-suggestion', s)"
+              class="px-2.5 py-1 rounded-lg border border-border-gray bg-warm-white hover:border-black hover:bg-white text-[12px] text-charcoal transition cursor-pointer"
+            >
+              {{ s }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- State 2: Loading or Error for an uncached persisted report -->
+    <div
+      v-else-if="!report"
+      class="flex-1 min-h-0 overflow-y-auto px-5 py-6"
+    >
+      <div class="max-w-[680px] flex flex-col gap-4">
+        <div v-if="summary" class="flex flex-col gap-1">
+          <span class="font-mono text-[10.5px] uppercase tracking-[0.08em] text-stone-gray">
+            {{ summary.kicker }}
+          </span>
+          <h1 class="m-0 font-serif font-normal text-[21px] leading-snug text-black">
+            {{ stripModulePrefix(summary.title) }}
+          </h1>
+        </div>
+
+        <div
+          v-if="detailLoading"
+          aria-live="polite"
+          role="status"
+          class="text-[13px] text-stone-gray animate-pulse"
+        >
+          Loading saved report…
+        </div>
+
+        <div
+          v-else-if="detailError"
+          role="alert"
+          class="flex items-center justify-between gap-4 p-3.5 rounded-lg bg-warm-white border border-silver text-[13px] text-charcoal"
+        >
+          <span>{{ detailError }}</span>
+          <AppButton variant="compact" @click="emit('retry-load')" class="shrink-0">
+            Retry
+          </AppButton>
+        </div>
+      </div>
+    </div>
+
+    <!-- State 3: Clean Chart-First Report Column (Vertical Chart Stack) -->
+    <div v-else class="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+      <!-- Refreshing Blur Loading Overlay -->
+      <div
+        v-if="isRefreshingColumn"
+        role="status"
+        aria-live="polite"
+        class="absolute inset-0 z-20 flex items-center justify-center bg-white/30 backdrop-blur-[1.5px]"
+      >
+        <div
+          class="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-white/95 border border-border-gray shadow-md font-mono text-[11.5px] font-semibold text-black"
+        >
+          <span
+            aria-hidden="true"
+            class="inline-block w-3.5 h-3.5 rounded-full border-2 border-black border-t-transparent animate-spin"
+          ></span>
+          <span>Refreshing…</span>
+        </div>
+      </div>
+
+      <div
+        :class="[
+          'flex-1 min-h-0 overflow-y-auto flex flex-col transition-all duration-200',
+          isRefreshingColumn ? 'blur-[2px] opacity-60 pointer-events-none select-none' : '',
+        ]"
+      >
+        <!-- Unified Tab Header: Draggable Tab Header (⋮⋮ + H1 + Refresh + Tech Info + ×) -->
+        <header
+          :draggable="columnCount > 1"
+          @dragstart="columnCount > 1 && emit('column-drag-start', $event)"
+          @dragend="columnCount > 1 && emit('column-drag-end')"
+          :class="[
+            'shrink-0 flex items-start justify-between gap-2.5 px-4 py-3 border-b border-light-gray bg-warm-white/80',
+            columnCount > 1 ? 'cursor-grab active:cursor-grabbing' : '',
+          ]"
+        >
+            <div class="flex items-start gap-2 min-w-0">
+              <span
+                v-if="columnCount > 1"
+                aria-hidden="true"
+                title="Drag column left or right to reorder slides"
+                class="font-mono text-[12px] text-stone-gray/60 hover:text-black leading-none shrink-0 pt-1.5 select-none"
+              >
+                ⋮⋮
+              </span>
+              <h1
+                class="m-0 font-serif font-normal text-[18px] sm:text-[20px] leading-snug text-black select-text min-w-0"
+              >
+                {{ displayReportTitle }}
+              </h1>
+            </div>
+
+            <div class="flex items-center gap-0.5 shrink-0 pt-0.5">
+              <!-- Refresh Icon Button -->
+              <button
+                v-if="matchedPlaybook"
+                type="button"
+                :disabled="isRefreshingColumn || isStreaming"
+                aria-label="Refresh upstream data"
+                title="Force-fetch fresh upstream data (bypass cache)"
+                @click.stop="emit('refresh-playbook')"
+                class="w-6 h-6 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+              >
+                <svg
+                  aria-hidden="true"
+                  width="13"
+                  height="13"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  :class="isRefreshingColumn ? 'animate-spin' : ''"
+                >
+                  <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65" />
+                  <path d="M13.5 2.75v2.75h-2.75" />
+                </svg>
+              </button>
+
+              <!-- Tech Info Icon with Hover Popover (Cache status, latency, panels, mode) -->
+              <div class="relative group">
+                <button
+                  type="button"
+                  aria-label="Technical metadata"
+                  class="relative w-6 h-6 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-help"
+                >
+                  <svg
+                    aria-hidden="true"
+                    width="13"
+                    height="13"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <circle cx="8" cy="8" r="6" />
+                    <path d="M8 7.25v3.5" />
+                    <circle cx="8" cy="5" r="0.5" fill="currentColor" stroke="none" />
+                  </svg>
+                  <span
+                    v-if="cacheBadge"
+                    aria-hidden="true"
+                    :class="[
+                      'absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full',
+                      cacheDotClass(cacheBadge.tone),
+                    ]"
+                  ></span>
+                </button>
+
+                <!-- Hover Technical Info Popover -->
+                <div
+                  role="tooltip"
+                  class="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute right-0 top-full mt-1.5 z-30 w-[230px] rounded-lg border border-border-gray bg-white p-2.5 shadow-lg font-mono text-[10.5px] text-charcoal flex flex-col gap-1.5"
+                >
+                  <div class="flex items-center justify-between gap-2 pb-1 border-b border-light-gray">
+                    <span class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold">
+                      Technical Info
+                    </span>
+                    <span class="text-stone-gray text-[9.5px]">
+                      {{ report.charts.length }}
+                      {{ report.charts.length === 1 ? 'panel' : 'panels' }}
+                    </span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-stone-gray">Cache</span>
+                    <span class="font-semibold text-black">
+                      {{ cacheBadge ? cacheBadge.label : 'Saved / Local' }}
+                    </span>
+                  </div>
+                  <div v-if="cacheBadge?.tooltip" class="text-[9.5px] leading-snug text-stone-gray">
+                    {{ cacheBadge.tooltip }}
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-stone-gray">Engine</span>
+                    <span>{{ matchedPlaybook ? '0-LLM Playbook' : 'LLM Pipeline' }}</span>
+                  </div>
+                  <div v-if="matchedPlaybook" class="flex items-center justify-between gap-2">
+                    <span class="text-stone-gray">Context</span>
+                    <span>{{ columnCountry }} · {{ columnHorizon.toUpperCase() }}</span>
+                  </div>
+                  <div v-if="report.date" class="flex items-center justify-between gap-2">
+                    <span class="text-stone-gray">Date</span>
+                    <span>{{ report.date }}</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Close Slide Button (visible when comparing multiple columns) -->
+              <button
+                v-if="columnCount > 1"
+                type="button"
+                aria-label="Close slide column"
+                title="Close this slide column"
+                @click.stop="emit('close')"
+                class="w-6 h-6 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-pointer"
+              >
+                <svg
+                  aria-hidden="true"
+                  width="13"
+                  height="13"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4 4l8 8" />
+                  <path d="M12 4l-8 8" />
+                </svg>
+              </button>
+            </div>
+        </header>
+
+      <!-- Vertical Chart Stack + ReportLineagePanel Below -->
+      <div class="flex-1 px-3 py-2.5 pb-10 flex flex-col gap-4 bg-white">
+        <div
+          v-if="detailError"
+          role="alert"
+          class="px-4 py-2.5 rounded-lg bg-warm-white border border-silver text-[13px] text-graphite"
+        >
+          {{ detailError }}
+        </div>
+
+        <!-- Vertical Stack of Charts (1 chart per row inside the column) -->
+        <section aria-label="Report charts" class="flex flex-col gap-3">
+          <figure
+            v-for="(chart, origIdx) in report.charts"
+            :key="chartDomKey(chart, origIdx)"
+            :ref="(el) => setFigureRef(chartDomKey(chart, origIdx), el)"
+            :class="[
+              'm-0 py-1 flex flex-col gap-1.5 transition',
+              highlightedChartKey === chartDomKey(chart, origIdx)
+                ? 'rounded-lg ring-2 ring-charcoal/20 bg-warm-white/50 px-1.5'
+                : '',
+            ]"
+          >
+            <!-- Card Header: Title + Subtle Icon Actions (Export, Expand) + Badges -->
+            <div class="flex flex-col gap-2">
+              <figcaption class="flex flex-col gap-1.5 min-w-0">
+                <!-- Title & Units + Right-Aligned Borderless Icon Actions -->
+                <div class="flex items-start justify-between gap-2 min-w-0">
+                  <div class="flex flex-col gap-0.5 min-w-0">
+                    <span class="text-[14.5px] font-semibold leading-snug text-black select-text">
+                      {{ chart.title }}
+                    </span>
+
+                    <div
+                      v-if="longUnitLabel(chart, origIdx) || longSecondaryUnitLabel(chart, origIdx)"
+                      class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-stone-gray"
+                    >
+                      <span v-if="longUnitLabel(chart, origIdx)">
+                        Unit: {{ longUnitLabel(chart, origIdx) }}
+                      </span>
+                      <span v-if="longSecondaryUnitLabel(chart, origIdx)">
+                        {{
+                          isScatterChartPayload(chart)
+                            ? longSecondaryUnitLabel(chart, origIdx)
+                            : `Right axis: ${longSecondaryUnitLabel(chart, origIdx)}`
+                        }}
+                      </span>
+                    </div>
+                  </div>
+
+                  <!-- Subtle Borderless Info + Export + Expand Icon Buttons -->
+                  <div class="flex items-center gap-0.5 shrink-0 -mt-0.5">
+                    <!-- Chart Source & Diagnostics Info Icon + Hover Popover -->
+                    <div
+                      v-if="chart.source || getChartDiagnosticBadges(chart).length > 0"
+                      class="relative group"
+                      @click.stop
+                    >
+                      <button
+                        type="button"
+                        aria-label="Chart info"
+                        class="w-6 h-6 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-help"
+                      >
+                        <svg
+                          aria-hidden="true"
+                          width="13"
+                          height="13"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.5"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <circle cx="8" cy="8" r="6" />
+                          <path d="M8 7.25v3.5" />
+                          <circle cx="8" cy="5" r="0.5" fill="currentColor" stroke="none" />
+                        </svg>
+                      </button>
+
+                      <div
+                        role="tooltip"
+                        class="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute right-0 top-full mt-1.5 z-30 w-[260px] rounded-lg border border-border-gray bg-white p-2.5 shadow-lg font-mono text-[10.5px] text-charcoal flex flex-col gap-2"
+                      >
+                        <div v-if="chart.source" class="flex flex-col gap-1">
+                          <span
+                            class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
+                          >
+                            Source
+                          </span>
+                          <span class="leading-snug text-black break-words">
+                            {{ chart.source }}
+                          </span>
+                        </div>
+
+                        <div
+                          v-if="getChartDiagnosticBadges(chart).length > 0"
+                          :class="[
+                            'flex flex-col gap-1.5',
+                            chart.source ? 'pt-2 border-t border-light-gray' : '',
+                          ]"
+                        >
+                          <span
+                            class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
+                          >
+                            Diagnostics
+                          </span>
+                          <div class="flex flex-wrap items-center gap-1">
+                            <span
+                              v-for="badge in getChartDiagnosticBadges(chart)"
+                              :key="badge.key"
+                              :title="badge.tooltip"
+                              :class="[
+                                'font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap',
+                                diagnosticBadgeClass(badge.tone),
+                              ]"
+                            >
+                              {{ badge.label }}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Unified Export Dropdown (PNG / SVG / CSV) -->
+                    <div class="relative" @click.stop>
+                      <button
+                        type="button"
+                        aria-label="Export chart"
+                        :aria-expanded="openExportMenuKey === chartDomKey(chart, origIdx)"
+                        title="Export chart as PNG, SVG, or CSV"
+                        @click="toggleExportMenu(chartDomKey(chart, origIdx))"
+                        :class="[
+                          'w-6 h-6 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray hover:opacity-100 hover:text-black transition cursor-pointer',
+                          openExportMenuKey === chartDomKey(chart, origIdx)
+                            ? 'opacity-100 text-black'
+                            : 'opacity-55',
+                        ]"
+                      >
+                        <svg
+                          aria-hidden="true"
+                          width="13"
+                          height="13"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.6"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="M8 2.5v8" />
+                          <path d="M4.75 7.5 8 10.75l3.25-3.25" />
+                          <path d="M3 13.25h10" />
+                        </svg>
+                      </button>
+
+                      <div
+                        v-if="openExportMenuKey === chartDomKey(chart, origIdx)"
+                        role="menu"
+                        class="absolute right-0 top-full mt-1 z-30 min-w-[120px] rounded-lg border border-border-gray bg-white py-1 shadow-md flex flex-col"
+                      >
+                        <button
+                          v-if="getChartEngine(chart, origIdx) === 'echarts'"
+                          type="button"
+                          role="menuitem"
+                          @click="
+                            () => {
+                              exportChartPng(chart, origIdx)
+                              closeExportMenu()
+                            }
+                          "
+                          class="w-full px-3 py-1.5 text-left font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition cursor-pointer bg-transparent border-none flex items-center justify-between gap-2"
+                        >
+                          <span>PNG</span>
+                          <span class="text-[9.5px] text-stone-gray">2×</span>
+                        </button>
+                        <button
+                          v-if="isObservablePlotCompatible(chart)"
+                          type="button"
+                          role="menuitem"
+                          @click="
+                            () => {
+                              exportChartSvg(chart, origIdx)
+                              closeExportMenu()
+                            }
+                          "
+                          class="w-full px-3 py-1.5 text-left font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition cursor-pointer bg-transparent border-none flex items-center justify-between gap-2"
+                        >
+                          <span>SVG</span>
+                          <span class="text-[9.5px] text-stone-gray">Vector</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          @click="
+                            () => {
+                              exportChartCsv(chart, origIdx)
+                              closeExportMenu()
+                            }
+                          "
+                          class="w-full px-3 py-1.5 text-left font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition cursor-pointer bg-transparent border-none flex items-center justify-between gap-2"
+                        >
+                          <span>CSV</span>
+                          <span class="text-[9.5px] text-stone-gray">Data</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Expand to 16:9 Presentation Lightbox -->
+                    <button
+                      type="button"
+                      aria-label="Expand chart"
+                      title="Open widescreen 16:9 interactive lightbox"
+                      @click="openChartLightbox(origIdx)"
+                      class="w-6 h-6 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-pointer"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="13"
+                        height="13"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M9.5 2.5h4v4" />
+                        <path d="M13.5 2.5 8.75 7.25" />
+                        <path d="M6.5 13.5h-4v-4" />
+                        <path d="M2.5 13.5 7.25 8.75" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+              </figcaption>
+            </div>
+
+            <!-- Chart Canvas + Compact Right-Side Controls Rail -->
+            <div class="flex items-stretch gap-2 min-w-0">
+              <!-- Observable Plot Grammar-of-Graphics Vector SVG Canvas -->
+              <div
+                v-if="getChartEngine(chart, origIdx) === 'plot'"
+                class="flex-1 min-w-0 bg-white border border-light-gray rounded-lg overflow-hidden h-[360px]"
+              >
+                <ObservablePlotChart
+                  :chart="getPreparedChart(chart, origIdx)"
+                  :active-layer-ids="getActiveLayerIds(chart, origIdx)"
+                  :spread-fill="isChartSpreadFill(chart, origIdx)"
+                />
+              </div>
+
+              <!-- ECharts 6 Continuous Time-Axis Interactive Canvas -->
+              <div
+                v-else
+                :ref="(el) => setChartRef(chartDomKey(chart, origIdx), el)"
+                :style="getChartCanvasStyle(chart)"
+                :class="[
+                  'flex-1 min-w-0 bg-white border border-light-gray rounded-lg',
+                  isHeatmapChartPayload(chart) ? '' : 'h-[360px]',
+                ]"
+              ></div>
+
+              <ChartLayersControl
+                v-if="shouldShowLayerControls(report.charts, chart, origIdx)"
+                layout="rail"
+                :available-layers="chart.available_layers ?? []"
+                :active-layer-ids="getActiveLayerIds(chart, origIdx)"
+                :has-panel-group-sibling="hasPanelGroupSibling(report.charts, chart, origIdx)"
+                :panel-group="chart.panel_group"
+                :can-spread-fill="canSpreadFillChart(chart)"
+                :spread-fill-active="isChartSpreadFill(chart, origIdx)"
+                :can-rebase="canRebaseChart(chart)"
+                :rebased="isChartRebased(chart, origIdx)"
+                :rebase-base-period="getRebaseBasePeriod(chart, origIdx)"
+                :can-use-plot="isObservablePlotCompatible(chart)"
+                :render-engine="getChartEngine(chart, origIdx)"
+                :can-horizon-zoom="canHorizonZoomChart(chart)"
+                :horizon="getChartHorizon(chart, origIdx)"
+                :horizon-presets="HORIZON_PRESETS"
+                @update:active-layer-ids="(next) => updateChartLayers(chart, origIdx, next)"
+                @update:spread-fill-active="(next) => updateChartSpreadFill(chart, origIdx, next)"
+                @update:rebased="(next) => updateChartRebased(chart, origIdx, next)"
+                @update:render-engine="(next) => updateChartEngine(chart, origIdx, next)"
+                @update:horizon="(next) => updateChartHorizon(chart, origIdx, next)"
+                @focus-panel-group="(pg) => focusPanelGroup(pg, origIdx)"
+              />
+            </div>
+
+            <div
+              v-if="
+                getChartEngine(chart, origIdx) === 'echarts' &&
+                (isScatterChartPayload(chart) || isHeatmapChartPayload(chart))
+              "
+              class="flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1 text-[11px] text-stone-gray"
+            >
+              <span
+                v-if="isHeatmapChartPayload(chart)"
+                class="font-mono text-[10.5px]"
+              >
+                Robust Z-score regime matrix · Hover cells for reading &amp; period
+              </span>
+              <span
+                v-else-if="isScatterChartPayload(chart)"
+                class="font-mono text-[10.5px]"
+              >
+                Hollow ring = start · Bold ring = latest observation
+              </span>
+            </div>
+          </figure>
+        </section>
+
+        <!-- Below Charts: Collapsible Datasets, Methodology & Lineage, Analytical Skills, Series Diagnostics -->
+        <ReportLineagePanel
+          :report="report"
+          :downloading-dataset="downloadingDataset"
+          @download-csv="handleDownloadCsv"
+        />
+      </div>
+      </div>
+    </div>
+
+    <!-- Per-Column Widescreen 16:9 Interactive Chart Lightbox Modal -->
+    <ChartLightboxModal
+      :open="lightboxChartIndex !== null && lightboxChart !== null"
+      :chart="lightboxChart"
+      :prepared-chart="lightboxPreparedChart"
+      :chart-index="lightboxChartIndex ?? 0"
+      :option="lightboxOption"
+      :engine="
+        lightboxChart && lightboxChartIndex !== null
+          ? getChartEngine(lightboxChart, lightboxChartIndex)
+          : 'echarts'
+      "
+      :can-use-plot="lightboxChart ? isObservablePlotCompatible(lightboxChart) : false"
+      :horizon="
+        lightboxChart && lightboxChartIndex !== null
+          ? getChartHorizon(lightboxChart, lightboxChartIndex)
+          : 'MAX'
+      "
+      :can-horizon-zoom="lightboxChart ? canHorizonZoomChart(lightboxChart) : false"
+      :can-rebase="lightboxChart ? canRebaseChart(lightboxChart) : false"
+      :rebased="
+        lightboxChart && lightboxChartIndex !== null
+          ? isChartRebased(lightboxChart, lightboxChartIndex)
+          : false
+      "
+      :rebase-base-period="
+        lightboxChart && lightboxChartIndex !== null
+          ? getRebaseBasePeriod(lightboxChart, lightboxChartIndex)
+          : null
+      "
+      :can-spread-fill="lightboxChart ? canSpreadFillChart(lightboxChart) : false"
+      :spread-fill="
+        lightboxChart && lightboxChartIndex !== null
+          ? isChartSpreadFill(lightboxChart, lightboxChartIndex)
+          : false
+      "
+      :active-layer-ids="
+        lightboxChart && lightboxChartIndex !== null
+          ? getActiveLayerIds(lightboxChart, lightboxChartIndex)
+          : []
+      "
+      :has-panel-group-sibling="
+        lightboxChart && lightboxChartIndex !== null && report
+          ? hasPanelGroupSibling(report.charts, lightboxChart, lightboxChartIndex)
+          : false
+      "
+      @close="closeChartLightbox"
+      @update:engine="
+        (next) =>
+          lightboxChart &&
+          lightboxChartIndex !== null &&
+          updateChartEngine(lightboxChart, lightboxChartIndex, next)
+      "
+      @update:horizon="
+        (next) =>
+          lightboxChart &&
+          lightboxChartIndex !== null &&
+          updateChartHorizon(lightboxChart, lightboxChartIndex, next)
+      "
+      @update:rebased="
+        (next) =>
+          lightboxChart &&
+          lightboxChartIndex !== null &&
+          updateChartRebased(lightboxChart, lightboxChartIndex, next)
+      "
+      @update:spread-fill="
+        (next) =>
+          lightboxChart &&
+          lightboxChartIndex !== null &&
+          updateChartSpreadFill(lightboxChart, lightboxChartIndex, next)
+      "
+      @update:active-layer-ids="
+        (next) =>
+          lightboxChart &&
+          lightboxChartIndex !== null &&
+          updateChartLayers(lightboxChart, lightboxChartIndex, next)
+      "
+      @export-csv="
+        () =>
+          lightboxChart &&
+          lightboxChartIndex !== null &&
+          exportChartCsv(lightboxChart, lightboxChartIndex)
+      "
+      @export-svg="
+        () =>
+          lightboxChart &&
+          lightboxChartIndex !== null &&
+          exportChartSvg(lightboxChart, lightboxChartIndex)
+      "
+      @focus-panel-group="
+        (pg) => {
+          const srcIdx = lightboxChartIndex ?? undefined
+          closeChartLightbox()
+          focusPanelGroup(pg, srcIdx)
+        }
+      "
+    />
+  </article>
+</template>

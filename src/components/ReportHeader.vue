@@ -10,7 +10,8 @@ defineProps<{
 
 <template>
   <header class="border-b border-border-gray pb-5">
-    <div class="mb-2.5">
+    <div class="mb-2.5 flex items-center gap-3">
+      <slot name="leading" />
       <AppBadge variant="subtle">
         {{ kicker }}
       </AppBadge>
@@ -20,9 +21,7 @@ defineProps<{
     >
       {{ title }}
     </h1>
-    <p
-      class="mt-3 mb-0 font-serif italic text-[17px] leading-relaxed text-graphite text-pretty"
-    >
+    <p class="mt-3 mb-0 font-serif italic text-[17px] leading-relaxed text-graphite text-pretty">
       {{ dek }}
     </p>
   </header>

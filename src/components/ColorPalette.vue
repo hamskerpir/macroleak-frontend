@@ -124,6 +124,17 @@ const stoneScale: ColorToken[] = [
   { name: '--stone-900', hex: '#2a2a28', tw: 'bg-stone-900', isDark: true },
   { name: '--stone-950', hex: '#1c1c1c', tw: 'bg-stone-950', isDark: true },
 ]
+
+const chartPaletteTokens: ColorToken[] = [
+  { name: '--chart-cobalt', hex: '#1f5aa6', tw: 'bg-chart-cobalt', description: 'Series 1 · Primary & positive bars', isDark: true },
+  { name: '--chart-vermilion', hex: '#c84b31', tw: 'bg-chart-vermilion', description: 'Series 2 · Contrast & negative bars', isDark: true },
+  { name: '--chart-emerald', hex: '#1f8a70', tw: 'bg-chart-emerald', description: 'Series 3 · Viridian & IQR bands', isDark: true },
+  { name: '--chart-amber', hex: '#d9822b', tw: 'bg-chart-amber', description: 'Series 4 · Ochre & volatility', isDark: true },
+  { name: '--chart-plum', hex: '#6d4c94', tw: 'bg-chart-plum', description: 'Series 5 · Royal plum & Z-score', isDark: true },
+  { name: '--chart-cerulean', hex: '#2b8cbe', tw: 'bg-chart-cerulean', description: 'Series 6 · Cerulean cyan', isDark: true },
+  { name: '--chart-berry', hex: '#b03a5b', tw: 'bg-chart-berry', description: 'Series 7 · Burgundy berry', isDark: true },
+  { name: '--chart-olive', hex: '#5a7d32', tw: 'bg-chart-olive', description: 'Series 8 · Leaf green', isDark: true },
+]
 </script>
 
 <template>
@@ -193,6 +204,30 @@ const stoneScale: ColorToken[] = [
               s.name.replace('--color-', '')
             }}</span>
             <span class="font-mono text-[9px] text-stone-gray">{{ s.hex }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Data Visualization Palette -->
+    <div class="mt-4 flex flex-col gap-3">
+      <h3 class="m-0 text-[14px] font-semibold text-black">Editorial Data Visualization Palette</h3>
+      <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2.5">
+        <div
+          v-for="c in chartPaletteTokens"
+          :key="c.name"
+          @click="copyToClipboard(c.hex)"
+          class="flex flex-col gap-1.5 cursor-pointer group"
+        >
+          <div
+            :class="[
+              'w-full h-14 rounded-lg border border-border-gray transition group-hover:scale-105',
+              c.tw,
+            ]"
+          ></div>
+          <div class="flex flex-col">
+            <span class="font-mono text-[10px] font-medium text-black">{{ c.name }}</span>
+            <span class="font-mono text-[9px] text-stone-gray">{{ c.hex }}</span>
           </div>
         </div>
       </div>
