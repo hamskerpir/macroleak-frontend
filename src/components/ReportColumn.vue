@@ -1200,7 +1200,7 @@ onBeforeUnmount(() => {
     <!-- State 1: Utilitarian Playbook Index / Comparison Picker -->
     <div
       v-if="!report && !summary"
-      class="flex-1 min-h-0 overflow-y-auto px-5 py-6 sm:px-8"
+      class="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 py-6 sm:px-8"
     >
       <div class="w-full max-w-[720px] mx-auto flex flex-col gap-5">
         <div class="pb-3 border-b border-border-gray flex flex-wrap items-baseline justify-between gap-2">
@@ -1296,7 +1296,7 @@ onBeforeUnmount(() => {
           <span class="font-mono text-[11px] uppercase tracking-[0.06em] text-stone-gray">
             Recent reports
           </span>
-          <div class="flex flex-col divide-y divide-light-gray max-h-[180px] overflow-y-auto border-y border-light-gray">
+          <div class="flex flex-col divide-y divide-light-gray max-h-[180px] overflow-y-auto no-scrollbar border-y border-light-gray">
             <button
               v-for="item in savedReports.slice(0, 6)"
               :key="`col-rep-${item.id}`"
@@ -1315,7 +1315,7 @@ onBeforeUnmount(() => {
     <!-- State 2: Loading or Error for an uncached persisted report -->
     <div
       v-else-if="!report"
-      class="flex-1 min-h-0 overflow-y-auto px-5 py-6"
+      class="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 py-6"
     >
       <div class="max-w-[680px] flex flex-col gap-4">
         <div v-if="summary" class="flex flex-col gap-1">
@@ -1371,7 +1371,7 @@ onBeforeUnmount(() => {
 
       <div
         :class="[
-          'flex-1 min-h-0 overflow-y-auto flex flex-col transition-all duration-200',
+          'flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col transition-all duration-200',
           isRefreshingColumn ? 'blur-[2px] opacity-60 pointer-events-none select-none' : '',
         ]"
       >
