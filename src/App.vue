@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 
 const route = useRoute()
-const router = useRouter()
 
 const navItems = [
   { label: 'Workbench', to: '/', name: 'desk' },
@@ -11,17 +10,6 @@ const navItems = [
 ] as const
 
 const isActive = (name: string) => route.name === name
-
-const openCommandPalette = async () => {
-  if (route.name !== 'desk') {
-    await router.push('/')
-    setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('macroleak:open-palette'))
-    }, 60)
-    return
-  }
-  window.dispatchEvent(new CustomEvent('macroleak:open-palette'))
-}
 </script>
 
 <template>
@@ -66,30 +54,6 @@ const openCommandPalette = async () => {
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
-        <!-- Quick Command Palette Trigger (⌘K) -->
-        <button
-          type="button"
-          aria-label="Open command palette"
-          title="Search playbooks, countries, or run a query (⌘K)"
-          @click="openCommandPalette"
-          class="h-7 px-2 inline-flex items-center gap-2 rounded-[3px] border border-border-gray bg-warm-white hover:border-smoke hover:bg-white text-[12px] text-stone-gray hover:text-black transition cursor-pointer"
-        >
-          <svg
-            aria-hidden="true"
-            width="12"
-            height="12"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-          >
-            <circle cx="7" cy="7" r="4.5" />
-            <path d="M10.5 10.5L14 14" stroke-linecap="round" />
-          </svg>
-          <span class="hidden md:inline text-[12px]">Search</span>
-          <kbd class="font-mono text-[10px] text-stone-gray/85 leading-none">⌘K</kbd>
-        </button>
-
         <!-- Subtle System & Cache Telemetry Icon (links to /usage) -->
         <RouterLink
           to="/usage"

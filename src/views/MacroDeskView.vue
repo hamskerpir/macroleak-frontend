@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import CommandPaletteModal from '@/components/CommandPaletteModal.vue'
 import ReportColumn from '@/components/ReportColumn.vue'
 import WorkbenchSidebar, {
   type SovereignCountryCode,
@@ -37,8 +36,6 @@ import { useUsage } from '@/composables/useUsage'
 const route = useRoute()
 const router = useRouter()
 const { refresh: refreshUsage } = useUsage()
-
-const paletteOpen = ref(false)
 
 // =========================================================================
 // Multi-Column Slide-View State
@@ -451,6 +448,7 @@ const launchPlaybookForColumn = async (
   col.auditError = null
   col.detailError = null
   col.executingPlaybookId = playbook.id
+  isSidebarOpen.value = false
 
   playbookControllersByCol.get(col.id)?.abort()
   const controller = new AbortController()
@@ -473,6 +471,7 @@ const launchPlaybookForColumn = async (
     col.lastPlaybookId = playbook.id
     upsertReportInWorkspace(report)
     col.reportId = report.id
+    isSidebarOpen.value = false
     void loadSavedReports(false)
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return
@@ -548,6 +547,7 @@ const selectReportForColumn = async (col: WorkspaceColumn, id: string) => {
   col.detailError = null
   col.auditError = null
   col.lastPlaybookId = null
+  isSidebarOpen.value = false
 
   if (reportCache.value[id]) return
   if (!persistedIds.value.has(id)) return
@@ -854,37 +854,11 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
   }
 }
 
-const handleGlobalKeydown = (e: KeyboardEvent) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-    e.preventDefault()
-    paletteOpen.value = !paletteOpen.value
-  }
-}
-
-const handleOpenPaletteEvent = () => {
-  paletteOpen.value = true
-}
-
-const handlePaletteLaunchPlaybook = ({
-  playbook,
-  newColumn,
-}: {
-  playbook: PlaybookInfo
-  newColumn: boolean
-}) => {
-  if (newColumn && activeColumn.value.reportId) {
-    addComparisonColumn({ country: selectedCountry.value, horizon: selectedPlaybookHorizon.value })
-  }
-  void launchPlaybook(playbook)
-}
-
 onMounted(async () => {
   setCacheBypassed(false)
   if (typeof window !== 'undefined') {
     mediaQuery = window.matchMedia('(min-width: 768px)')
     mediaQuery.addEventListener('change', handleMediaChange)
-    window.addEventListener('keydown', handleGlobalKeydown)
-    window.addEventListener('macroleak:open-palette', handleOpenPaletteEvent)
   }
 
   void loadPlaybooks()
@@ -904,10 +878,6 @@ onBeforeUnmount(() => {
   playbookControllersByCol.clear()
   if (mediaQuery) {
     mediaQuery.removeEventListener('change', handleMediaChange)
-  }
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('keydown', handleGlobalKeydown)
-    window.removeEventListener('macroleak:open-palette', handleOpenPaletteEvent)
   }
 })
 </script>
@@ -1176,19 +1146,5 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </main>
-
-    <!-- Global ⌘K Command Palette -->
-    <CommandPaletteModal
-      :open="paletteOpen"
-      :playbooks="playbooks"
-      :saved-reports="sidebarReports"
-      :selected-country="selectedCountry"
-      :lang="playbookLang"
-      @close="paletteOpen = false"
-      @launch-playbook="handlePaletteLaunchPlaybook"
-      @select-country="selectPlaybookCountry"
-      @select-report="selectReport"
-      @run-query="runSuggestionQuery"
-    />
   </div>
 </template>

@@ -161,7 +161,7 @@ const emit = defineEmits<{
   (e: 'delete-report', id: string): void
 }>()
 
-const savedReportsOpen = ref(true)
+const savedReportsOpen = ref(false)
 
 const playbooksById = computed(() => {
   const map = new Map<string, PlaybookInfo>()
@@ -425,7 +425,7 @@ const playbookTooltip = (id: string): string => {
           @click="savedReportsOpen = !savedReportsOpen"
           class="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-[10.5px] font-semibold uppercase tracking-[0.08em] text-stone-gray hover:text-black hover:bg-pebble/50 transition cursor-pointer bg-transparent border-none"
         >
-          <span>Saved Reports ({{ reports.length }})</span>
+          <span>Saved reports ({{ reports.length }})</span>
           <svg
             aria-hidden="true"
             width="12"
