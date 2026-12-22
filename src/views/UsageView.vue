@@ -272,7 +272,7 @@ onBeforeUnmount(() => {
         <div class="flex flex-col gap-1 min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <h1 class="m-0 font-sans font-semibold text-[18px] sm:text-[20px] tracking-[-0.01em] text-black">
-              System Telemetry
+              System telemetry
             </h1>
             <span
               v-if="data?.tier"
@@ -283,7 +283,7 @@ onBeforeUnmount(() => {
           </div>
           <p class="m-0 font-mono text-[11.5px] text-stone-gray">
             <template v-if="data">
-              {{ formatDay(data.period.start) }} – {{ formatDay(data.period.end) }} · Updated
+              {{ formatDay(data.period.start) }} – {{ formatDay(data.period.end) }}, updated
               {{ formatDateTime(data.updated_at) }}
             </template>
             <template v-else>Gemini API token usage and S3/R2 object cache telemetry.</template>
@@ -351,7 +351,7 @@ onBeforeUnmount(() => {
                   ({{ Math.round(budgetRatio * 100) }}%)
                 </template>
               </template>
-              <template v-else>tokens used · no limit set</template>
+              <template v-else>tokens used (no limit set)</template>
             </span>
           </div>
           <UsageMeter
@@ -421,7 +421,7 @@ onBeforeUnmount(() => {
               Rate limits &amp; quotas
             </h2>
             <span class="font-mono text-[11px] text-stone-gray">
-              Google Cloud metrics · may lag a few minutes
+              Google Cloud metrics (may lag a few minutes)
             </span>
           </div>
           <ul role="list" class="m-0 p-0 list-none grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -434,7 +434,7 @@ onBeforeUnmount(() => {
                 <div class="flex flex-col gap-0.5 min-w-0">
                   <span class="text-[12.5px] font-medium text-black">{{ q.label }}</span>
                   <span class="font-mono text-[10.5px] text-stone-gray">
-                    <template v-if="q.model">{{ q.model }} · </template>{{ q.unit }}
+                    <template v-if="q.model">{{ q.model }}, </template>{{ q.unit }}
                     {{ windowLabels[q.window] }}
                   </span>
                 </div>
@@ -508,7 +508,7 @@ onBeforeUnmount(() => {
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2">
             <h2 id="cache-telemetry" class="m-0 font-sans text-[14px] font-semibold text-black">
-              S3 Object Cache
+              S3 object cache
             </h2>
             <span
               v-if="cacheStats"
@@ -519,16 +519,16 @@ onBeforeUnmount(() => {
                   : 'bg-sand border-border-gray text-graphite',
               ]"
             >
-              {{ cacheStats.enabled ? 'ENABLED' : 'DISABLED' }} · {{ cacheStats.backend || 'unknown' }}
+              {{ cacheStats.enabled ? 'Enabled' : 'Disabled' }} ({{ cacheStats.backend || 'unknown' }})
             </span>
             <span
               v-if="cacheStats?.circuit_breaker_state"
               :class="[
-                'font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border uppercase',
+                'font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border',
                 circuitBreakerBadgeClass,
               ]"
             >
-              circuit: {{ cacheStats.circuit_breaker_state }}
+              Circuit: {{ cacheStats.circuit_breaker_state }}
             </span>
           </div>
           <span v-if="cacheStats" class="font-mono text-[11px] text-stone-gray">
@@ -537,7 +537,7 @@ onBeforeUnmount(() => {
             </template>
             <template v-else>
               {{ cacheStats.backend || 'null'
-              }}<template v-if="cacheStats.prefix"> · {{ cacheStats.prefix }}</template>
+              }}<template v-if="cacheStats.prefix">/{{ cacheStats.prefix }}</template>
             </template>
           </span>
         </div>

@@ -64,7 +64,7 @@ const items = computed<PaletteItem[]>(() => {
         key: `pb:${pb.id}`,
         kind: 'playbook',
         title,
-        meta: `${props.selectedCountry} · ${sub || pb.category}`,
+        meta: `${props.selectedCountry}  ${sub || pb.category}`,
         playbook: pb,
       })
     }
@@ -80,7 +80,7 @@ const items = computed<PaletteItem[]>(() => {
     out.push({
       key: `country:${c.code}`,
       kind: 'country',
-      title: `${c.code} — ${props.lang === 'ru' ? c.nameRu : c.nameEn}`,
+      title: `${c.code}  ${props.lang === 'ru' ? c.nameRu : c.nameEn}`,
       meta: c.group,
       country: c.code,
     })
@@ -174,10 +174,10 @@ const onKeydown = (e: KeyboardEvent) => {
 }
 
 const kindLabel = (kind: PaletteItem['kind']): string => {
-  if (kind === 'playbook') return 'PLAYBOOK'
-  if (kind === 'country') return 'COUNTRY'
-  if (kind === 'report') return 'SAVED'
-  return 'QUERY'
+  if (kind === 'playbook') return 'Playbook'
+  if (kind === 'country') return 'Country'
+  if (kind === 'report') return 'Saved'
+  return 'Query'
 }
 </script>
 
@@ -214,7 +214,7 @@ const kindLabel = (kind: PaletteItem['kind']): string => {
             ref="inputEl"
             v-model="query"
             type="text"
-            placeholder="Jump to playbook, country, saved report, or type a macro question…"
+            placeholder="Search playbooks, countries, or ask…"
             class="flex-1 min-w-0 bg-transparent border-none outline-none text-[13px] text-black placeholder:text-stone-gray"
           />
           <kbd
@@ -264,7 +264,11 @@ const kindLabel = (kind: PaletteItem['kind']): string => {
         <div
           class="px-3.5 py-1.5 border-t border-border-gray bg-warm-white flex items-center justify-between font-mono text-[10px] text-stone-gray"
         >
-          <span>↑↓ navigate · ↵ open · ⇧↵ open in new slide</span>
+          <div class="flex items-center gap-3">
+            <span>↑↓ navigate</span>
+            <span>↵ open</span>
+            <span>⇧↵ new slide</span>
+          </div>
           <span>⌘K</span>
         </div>
       </div>

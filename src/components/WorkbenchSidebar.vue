@@ -308,7 +308,7 @@ const playbookTooltip = (id: string): string => {
               :label="lang === 'ru' ? group.labelRu : group.labelEn"
             >
               <option v-for="c in group.countries" :key="c.code" :value="c.code">
-                {{ c.code }} · {{ lang === 'ru' ? c.nameRu : c.nameEn }}
+                {{ c.code }}  {{ lang === 'ru' ? c.nameRu : c.nameEn }}
               </option>
             </optgroup>
           </select>
@@ -340,7 +340,7 @@ const playbookTooltip = (id: string): string => {
                 :value="c.code"
                 :disabled="selectedCountry === c.code"
               >
-                {{ c.code }} · {{ lang === 'ru' ? c.nameRu : c.nameEn }}
+                {{ c.code }}  {{ lang === 'ru' ? c.nameRu : c.nameEn }}
               </option>
             </optgroup>
           </select>

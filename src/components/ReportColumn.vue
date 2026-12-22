@@ -1033,7 +1033,7 @@ onBeforeUnmount(() => {
             {{ columnCount > 1 ? 'Compare' : 'Playbooks' }}
           </h1>
           <span class="font-mono text-[11px] text-stone-gray tabular-nums">
-            {{ pickerCountry }} · {{ columnHorizon.toUpperCase() }}
+            {{ pickerCountry }} {{ columnHorizon.toUpperCase() }}
           </span>
         </div>
 
@@ -1061,7 +1061,7 @@ onBeforeUnmount(() => {
                   :key="`cmp-${c.code}`"
                   :value="c.code"
                 >
-                  {{ c.code }} · {{ lang === 'ru' ? c.nameRu : c.nameEn }}
+                  {{ c.code }}  {{ lang === 'ru' ? c.nameRu : c.nameEn }}
                 </option>
               </optgroup>
             </select>
@@ -1341,7 +1341,7 @@ onBeforeUnmount(() => {
                   </div>
                   <div v-if="matchedPlaybook" class="flex items-center justify-between gap-2">
                     <span class="text-stone-gray">Context</span>
-                    <span>{{ columnCountry }} · {{ columnHorizon.toUpperCase() }}</span>
+                    <span>{{ columnCountry }} {{ columnHorizon.toUpperCase() }}</span>
                   </div>
                   <div v-if="report.date" class="flex items-center justify-between gap-2">
                     <span class="text-stone-gray">Date</span>
@@ -1413,13 +1413,12 @@ onBeforeUnmount(() => {
 
                     <div
                       v-if="longUnitLabel(chart, origIdx) || longSecondaryUnitLabel(chart, origIdx)"
-                      class="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-stone-gray"
+                      class="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-stone-gray"
                     >
                       <span v-if="longUnitLabel(chart, origIdx)">
                         {{ longUnitLabel(chart, origIdx) }}
                       </span>
                       <span v-if="longSecondaryUnitLabel(chart, origIdx)">
-                        ·
                         {{
                           isScatterChartPayload(chart)
                             ? longSecondaryUnitLabel(chart, origIdx)
@@ -1684,13 +1683,13 @@ onBeforeUnmount(() => {
                 v-if="isHeatmapChartPayload(chart)"
                 class="font-mono text-[10.5px]"
               >
-                Robust Z-score regime matrix · Hover cells for reading &amp; period
+                Robust Z-score matrix
               </span>
               <span
                 v-else-if="isScatterChartPayload(chart)"
                 class="font-mono text-[10.5px]"
               >
-                Hollow ring = start · Bold ring = latest observation
+                Hollow: start, bold: latest
               </span>
             </div>
           </figure>

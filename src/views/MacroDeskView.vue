@@ -403,7 +403,7 @@ const getColumnShortLabel = (col: WorkspaceColumn): string => {
   if (pb) {
     const title = playbookLang.value === 'ru' ? pb.title_ru : pb.title
     const shortTitle = title.length > 16 ? `${title.slice(0, 16)}…` : title
-    return `${col.country} · ${shortTitle}`
+    return `${col.country} ${shortTitle}`
   }
   const r = getColumnReport(col)
   if (r) {

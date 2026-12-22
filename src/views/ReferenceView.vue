@@ -84,10 +84,10 @@ onBeforeUnmount(() => {
       <div class="pb-3 border-b border-border-gray flex flex-wrap items-baseline justify-between gap-3">
         <div class="flex items-baseline gap-3">
           <h1 class="m-0 font-sans font-semibold text-[19px] tracking-tight text-black">
-            Dataset &amp; Methodology Reference
+            Dataset &amp; methodology reference
           </h1>
           <span v-if="catalog" class="font-mono text-[11px] text-stone-gray tabular-nums">
-            {{ catalog.concept_count }} concepts · {{ catalog.playbook_count }} playbooks
+            {{ catalog.concept_count }} concepts, {{ catalog.playbook_count }} playbooks
           </span>
         </div>
 
@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
         <input
           v-model="search"
           type="text"
-          placeholder="Filter by concept ID, dataset code (e.g. namq_10_gdp), source, or topic…"
+          placeholder="Filter concepts or dataset codes"
           class="flex-1 min-w-[240px] h-8 px-2.5 rounded-[3px] border border-border-gray bg-white text-[13px] text-black placeholder:text-stone-gray focus:outline-none focus:border-black"
         />
 
@@ -195,8 +195,9 @@ onBeforeUnmount(() => {
             <tr v-for="c in filteredConcepts" :key="c.concept_id" class="hover:bg-warm-white/70">
               <td class="py-2.5 pr-4 align-top max-w-[320px]">
                 <div class="font-medium text-black leading-snug">{{ c.title }}</div>
-                <div class="font-mono text-[11px] text-stone-gray mt-0.5">
-                  {{ c.concept_id }} · {{ c.category }}
+                <div class="font-mono text-[11px] mt-0.5 flex flex-wrap items-center gap-x-2">
+                  <span class="text-charcoal">{{ c.concept_id }}</span>
+                  <span class="text-stone-gray">{{ c.category }}</span>
                 </div>
                 <p v-if="c.description" class="m-0 mt-1 text-[12px] text-graphite leading-snug">
                   {{ c.description }}
@@ -204,7 +205,10 @@ onBeforeUnmount(() => {
               </td>
               <td class="py-2.5 pr-4 align-top font-mono text-[11px] text-charcoal whitespace-nowrap">
                 <div>{{ c.unit }}</div>
-                <div class="text-stone-gray mt-0.5">{{ c.preferred_transform }} · {{ c.nature_hint }}</div>
+                <div class="text-stone-gray mt-0.5 flex items-center gap-x-2">
+                  <span>{{ c.preferred_transform }}</span>
+                  <span class="text-stone-gray/70">{{ c.nature_hint }}</span>
+                </div>
               </td>
               <td class="py-2.5 pr-4 align-top font-mono text-[11px] text-charcoal">
                 <div v-for="(b, idx) in c.bindings.slice(0, 4)" :key="idx" class="leading-relaxed">

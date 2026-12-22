@@ -168,7 +168,7 @@ const isDownloading = (ds: DatasetInfo): boolean => {
 
 const datasetOriginLabel = (ds: DatasetInfo): string => {
   if (ds.origin === 'derived_skill') {
-    return ds.derived_from_skill_id ? `Derived · ${ds.derived_from_skill_id}` : 'Derived'
+    return ds.derived_from_skill_id ? `Derived (${ds.derived_from_skill_id})` : 'Derived'
   }
   return 'Source'
 }
@@ -278,7 +278,7 @@ const parsedSkills = computed<ParsedSkillCard[]>(() =>
 
     if (skill.inputs) {
       for (const [k, v] of Object.entries(skill.inputs)) {
-        pushMetric(`input · ${humanizeKey(k)}`, formatMetricValue(v))
+        pushMetric(`input: ${humanizeKey(k)}`, formatMetricValue(v))
       }
     }
 
@@ -430,7 +430,7 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
             v-if="datasetOriginCounts.derived > 0"
             class="font-mono text-[11px] text-stone-gray"
           >
-            {{ datasetOriginCounts.source }} source · {{ datasetOriginCounts.derived }} derived
+            {{ datasetOriginCounts.source }} source, {{ datasetOriginCounts.derived }} derived
           </span>
         </span>
       </button>
@@ -469,7 +469,7 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
                 </span>
               </div>
 
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-stone-gray">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-stone-gray">
                 <a
                   v-if="ds.source_url"
                   :href="ds.source_url"
@@ -483,18 +483,18 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
 
                 <span
                   v-if="ds.unit"
-                  class="inline-flex items-center px-1.5 py-0.5 rounded bg-sand border border-border-gray font-mono text-[10.5px] text-charcoal leading-none"
+                  class="inline-flex items-center px-1.5 py-0.5 rounded-[2px] bg-sand border border-border-gray font-mono text-[10.5px] text-charcoal leading-none"
                 >
                   {{ ds.unit }}
                 </span>
                 <span v-if="ds.frequency" class="font-mono text-[11px]">
-                  · {{ ds.frequency }}
+                  {{ ds.frequency }}
                 </span>
                 <span v-if="ds.period_coverage" class="font-mono text-[11px]">
-                  · {{ ds.period_coverage }}
+                  {{ ds.period_coverage }}
                 </span>
                 <span v-if="ds.row_count > 0" class="font-mono text-[11px]">
-                  · {{ ds.row_count.toLocaleString() }} rows
+                  {{ ds.row_count.toLocaleString() }} rows
                 </span>
               </div>
 
@@ -546,7 +546,7 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
         </h3>
         <span class="font-mono text-[11px] text-stone-gray tabular-nums">
           {{ formattedTimestamp }}
-          <span v-if="totalSkillDurationMs !== null"> · {{ totalSkillDurationMs }} ms</span>
+          <span v-if="totalSkillDurationMs !== null" class="ml-2">{{ totalSkillDurationMs }} ms</span>
         </span>
       </div>
 
@@ -828,7 +828,7 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
                 <span
                   v-if="typeof diag.seasonality_strength === 'number' && Number.isFinite(diag.seasonality_strength)"
                 >
-                  · seas {{ Math.round(diag.seasonality_strength * 100) }}%
+                  <span class="ml-2">seas {{ Math.round(diag.seasonality_strength * 100) }}%</span>
                 </span>
               </td>
             </tr>
