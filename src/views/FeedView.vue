@@ -30,6 +30,7 @@ const translating = ref(false)
 const translateError = ref<string | null>(null)
 
 let abortController: AbortController | null = null
+let translateAbortController: AbortController | null = null
 
 const loadFeed = async (refresh = false) => {
   abortController?.abort()
@@ -66,20 +67,28 @@ const ensureRussianTranslations = async () => {
 
   if (missing.length === 0) return
 
+  translateAbortController?.abort()
+  const ctrl = new AbortController()
+  translateAbortController = ctrl
   translating.value = true
   translateError.value = null
   try {
-    const res = await translateFeedItems(missing)
+    const res = await translateFeedItems(missing, ctrl.signal)
+    if (ctrl.signal.aborted) return
     const next = { ...translations.value }
     for (const tr of res.translations) {
       next[tr.id] = tr
     }
     translations.value = next
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return
     translateError.value =
       err instanceof Error ? err.message : 'Translation unavailable (check API key).'
   } finally {
-    translating.value = false
+    if (translateAbortController === ctrl) {
+      translateAbortController = null
+      translating.value = false
+    }
   }
 }
 
@@ -129,6 +138,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   abortController?.abort()
+  translateAbortController?.abort()
 })
 </script>
 

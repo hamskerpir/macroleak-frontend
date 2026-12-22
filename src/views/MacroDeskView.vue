@@ -304,8 +304,32 @@ const loadPlaybooks = async () => {
 // =========================================================================
 // Reports, Command Bar & Streaming State
 // =========================================================================
+const MAX_CACHED_REPORTS = 24
 const savedSummaries = ref<ReportSummary[]>([])
 const reportCache = ref<Record<string, ReportDetail>>({})
+const reportCacheOrder: string[] = []
+const selectAbortControllersByCol = new Map<string, AbortController>()
+
+const putReportInCache = (report: ReportDetail) => {
+  const id = report.id
+  const existingIdx = reportCacheOrder.indexOf(id)
+  if (existingIdx >= 0) {
+    reportCacheOrder.splice(existingIdx, 1)
+  }
+  reportCacheOrder.push(id)
+
+  const next: Record<string, ReportDetail> = { ...reportCache.value, [id]: report }
+  const activeIds = new Set(columns.value.map((c) => c.reportId).filter((r): r is string => Boolean(r)))
+  while (reportCacheOrder.length > MAX_CACHED_REPORTS) {
+    const victimIdx = reportCacheOrder.findIndex((cid) => cid !== id && !activeIds.has(cid))
+    if (victimIdx < 0) break
+    const [victim] = reportCacheOrder.splice(victimIdx, 1)
+    if (victim) {
+      delete next[victim]
+    }
+  }
+  reportCache.value = next
+}
 
 const draft = ref('')
 const loading = ref(false)
@@ -403,7 +427,7 @@ const activeMatchedPlaybook = computed<PlaybookInfo | null>(() =>
 )
 
 const upsertReportInWorkspace = (report: ReportDetail) => {
-  reportCache.value = { ...reportCache.value, [report.id]: report }
+  putReportInCache(report)
   const summary: ReportSummary = {
     id: report.id,
     date: report.date || 'Just now',
@@ -493,6 +517,9 @@ const selectReportForColumn = async (col: WorkspaceColumn, id: string) => {
   const seq = (selectSeqByCol.get(col.id) ?? 0) + 1
   selectSeqByCol.set(col.id, seq)
 
+  selectAbortControllersByCol.get(col.id)?.abort()
+  selectAbortControllersByCol.delete(col.id)
+
   col.reportId = id
   col.detailError = null
   col.lastPlaybookId = null
@@ -501,16 +528,23 @@ const selectReportForColumn = async (col: WorkspaceColumn, id: string) => {
   if (reportCache.value[id]) return
   if (!persistedIds.value.has(id)) return
 
+  const controller = new AbortController()
+  selectAbortControllersByCol.set(col.id, controller)
   col.detailLoading = true
   try {
-    const detail = await getReport(id)
+    const detail = await getReport(id, controller.signal)
+    if (controller.signal.aborted) return
     recordReportCacheHeader(id, getPayloadCacheHeader(detail))
-    reportCache.value = { ...reportCache.value, [id]: detail }
+    putReportInCache(detail)
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return
     if (selectSeqByCol.get(col.id) === seq) {
       col.detailError = err instanceof Error ? err.message : 'Unable to load the selected report.'
     }
   } finally {
+    if (selectAbortControllersByCol.get(col.id) === controller) {
+      selectAbortControllersByCol.delete(col.id)
+    }
     if (selectSeqByCol.get(col.id) === seq) {
       col.detailLoading = false
     }
@@ -821,6 +855,10 @@ onBeforeUnmount(() => {
     ctrl.abort()
   }
   playbookControllersByCol.clear()
+  for (const ctrl of selectAbortControllersByCol.values()) {
+    ctrl.abort()
+  }
+  selectAbortControllersByCol.clear()
   if (mediaQuery) {
     mediaQuery.removeEventListener('change', handleMediaChange)
   }

@@ -7,22 +7,34 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 
 let inflight: Promise<void> | null = null
+let activeController: AbortController | null = null
 
 const refresh = (): Promise<void> => {
   if (inflight) return inflight
+  const ctrl = new AbortController()
+  activeController = ctrl
   loading.value = true
-  inflight = (async () => {
+  const task = (async () => {
     try {
-      data.value = await getUsage()
+      data.value = await getUsage(ctrl.signal)
       error.value = null
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
       error.value = err instanceof Error && err.message ? err.message : 'Unable to load usage.'
     } finally {
-      loading.value = false
-      inflight = null
+      if (activeController === ctrl) {
+        activeController = null
+        loading.value = false
+        inflight = null
+      }
     }
   })()
-  return inflight
+  inflight = task
+  return task
+}
+
+const abortRefresh = (): void => {
+  activeController?.abort()
 }
 
 export function useUsage() {
@@ -31,6 +43,7 @@ export function useUsage() {
     loading: readonly(loading),
     error: readonly(error),
     refresh,
+    abortRefresh,
   }
 }
 
