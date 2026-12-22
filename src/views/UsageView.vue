@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
-import * as echarts from 'echarts'
-import AppBadge from '@/components/AppBadge.vue'
+import * as echarts from '@/charts/echarts/echarts'
 import AppButton from '@/components/AppButton.vue'
 import UsageMeter from '@/components/UsageMeter.vue'
 import {
@@ -131,9 +129,9 @@ const cacheTierRows = computed(() => {
 
 const circuitBreakerBadgeClass = computed(() => {
   const state = (cacheStats.value?.circuit_breaker_state ?? '').toLowerCase()
-  if (state === 'closed') return 'bg-[#f2faf7] border-[#b7dfd4] text-[#156551]'
-  if (state === 'half_open') return 'bg-[#fdf8ef] border-[#ebd2a4] text-[#945412]'
-  if (state === 'open') return 'bg-[#fff5f3] border-[#e8b4a8] text-[#9e331c]'
+  if (state === 'closed') return 'border-chart-emerald/35 text-chart-emerald bg-chart-emerald/5'
+  if (state === 'half_open') return 'border-chart-amber/35 text-chart-amber bg-chart-amber/5'
+  if (state === 'open') return 'border-chart-vermilion/35 text-chart-vermilion bg-chart-vermilion/5'
   return 'bg-sand border-border-gray text-graphite'
 })
 
@@ -267,51 +265,34 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-white text-black font-sans">
-    <!-- Top Navigation Bar -->
-    <header
-      class="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-border-gray px-[clamp(16px,3vw,24px)] py-3"
-    >
-      <div class="max-w-5xl mx-auto flex items-center justify-between gap-3">
-        <div class="flex items-center gap-4 min-w-0">
-          <RouterLink
-            to="/"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 text-[13px] font-medium text-black bg-sand hover:bg-pebble border border-border-gray rounded-lg transition shrink-0"
-          >
-            <span aria-hidden="true">←</span>
-            <span>Back<span class="hidden sm:inline"> to Macro Desk</span></span>
-          </RouterLink>
-          <div class="h-4 w-px bg-border-gray shrink-0"></div>
-          <span class="font-serif text-[18px] font-bold tracking-tight truncate">Usage</span>
+  <div class="min-h-full bg-white text-black font-sans">
+    <main class="max-w-5xl mx-auto px-5 sm:px-8 py-6 sm:py-8 flex flex-col gap-8">
+      <!-- Page Header -->
+      <section class="flex flex-wrap items-end justify-between gap-4 border-b border-border-gray pb-4">
+        <div class="flex flex-col gap-1 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="m-0 font-sans font-semibold text-[18px] sm:text-[20px] tracking-[-0.01em] text-black">
+              System Telemetry
+            </h1>
+            <span
+              v-if="data?.tier"
+              class="font-mono text-[10.5px] uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-[2px] bg-sand border border-border-gray text-stone-gray"
+            >
+              {{ data.tier }}
+            </span>
+          </div>
+          <p class="m-0 font-mono text-[11.5px] text-stone-gray">
+            <template v-if="data">
+              {{ formatDay(data.period.start) }} – {{ formatDay(data.period.end) }} · Updated
+              {{ formatDateTime(data.updated_at) }}
+            </template>
+            <template v-else>Gemini API token usage and S3/R2 object cache telemetry.</template>
+          </p>
         </div>
 
         <AppButton variant="compact" :disabled="loading && cacheLoading" @click="refreshAll">
           {{ loading || cacheLoading ? 'Refreshing…' : 'Refresh' }}
         </AppButton>
-      </div>
-    </header>
-
-    <main
-      class="max-w-5xl mx-auto px-[clamp(20px,3vw,44px)] py-[clamp(24px,4vw,48px)] flex flex-col gap-10"
-    >
-      <!-- Intro -->
-      <section class="flex flex-col gap-2.5 border-b border-border-gray pb-6">
-        <div class="flex flex-wrap items-center gap-2">
-          <AppBadge variant="subtle">Gemini API</AppBadge>
-          <AppBadge v-if="data?.tier" variant="kicker">{{ data.tier }}</AppBadge>
-        </div>
-        <h1
-          class="m-0 font-serif font-normal text-[clamp(28px,3vw,40px)] leading-[1.15] tracking-tight text-black"
-        >
-          Token usage
-        </h1>
-        <p class="m-0 font-serif italic text-[16px] leading-relaxed text-graphite">
-          <template v-if="data">
-            {{ formatDay(data.period.start) }} – {{ formatDay(data.period.end) }} · Updated
-            {{ formatDateTime(data.updated_at) }}
-          </template>
-          <template v-else>Token consumption and remaining allowance for the Gemini API.</template>
-        </p>
       </section>
 
       <!-- Loading / error without data -->
@@ -319,7 +300,7 @@ onBeforeUnmount(() => {
         v-if="!data && loading"
         role="status"
         aria-live="polite"
-        class="text-[13px] text-stone-gray animate-pulse"
+        class="font-mono text-[12px] text-stone-gray animate-pulse"
       >
         Loading usage…
       </div>
@@ -327,10 +308,10 @@ onBeforeUnmount(() => {
       <div
         v-else-if="!data && error"
         role="alert"
-        class="flex items-center justify-between gap-4 p-4 rounded-lg bg-warm-white border border-silver text-[13px] text-charcoal"
+        class="flex items-center justify-between gap-4 px-4 py-3 rounded-[3px] bg-warm-white border border-border-gray text-[12.5px] text-charcoal"
       >
-        <div class="flex flex-col gap-1">
-          <span class="text-[11px] uppercase tracking-[0.08em] font-semibold text-black">
+        <div class="flex flex-col gap-0.5">
+          <span class="font-mono text-[10.5px] uppercase tracking-[0.06em] font-semibold text-black">
             Unable to load usage
           </span>
           <span class="text-graphite">{{ error }}</span>
@@ -343,7 +324,7 @@ onBeforeUnmount(() => {
         <div
           v-if="error"
           role="alert"
-          class="px-4 py-2.5 rounded-lg bg-warm-white border border-silver text-[13px] text-graphite"
+          class="px-3.5 py-2 rounded-[3px] bg-warm-white border border-border-gray text-[12.5px] text-graphite"
         >
           Showing last known figures. {{ error }}
         </div>
@@ -351,19 +332,19 @@ onBeforeUnmount(() => {
         <!-- Budget -->
         <section
           aria-labelledby="usage-budget"
-          class="p-5 rounded-xl bg-warm-white border border-border-gray flex flex-col gap-3"
+          class="p-4 rounded-[3px] bg-warm-white border border-border-gray flex flex-col gap-2.5"
         >
           <h2
             id="usage-budget"
-            class="m-0 text-[11px] uppercase tracking-[0.08em] text-stone-gray font-medium"
+            class="m-0 font-mono text-[10.5px] uppercase tracking-[0.06em] text-stone-gray font-medium"
           >
             {{ data.budget.label }}
           </h2>
-          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span class="font-serif text-[clamp(32px,4vw,44px)] leading-none tabular-nums">
+          <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <span class="font-mono text-[28px] sm:text-[32px] font-semibold leading-none tabular-nums">
               {{ formatCompact(data.budget.used_tokens) }}
             </span>
-            <span class="text-[14px] text-stone-gray">
+            <span class="text-[13px] text-stone-gray">
               <template v-if="data.budget.limit_tokens !== null">
                 of {{ formatCompact(data.budget.limit_tokens) }} tokens used
                 <template v-if="budgetRatio !== null">
@@ -381,7 +362,7 @@ onBeforeUnmount(() => {
             :label="data.budget.label"
           />
           <div
-            class="flex flex-wrap justify-between gap-x-4 gap-y-1 text-[12px] text-stone-gray tabular-nums"
+            class="flex flex-wrap justify-between gap-x-4 gap-y-1 font-mono text-[11px] text-stone-gray tabular-nums"
           >
             <span v-if="data.budget.remaining_tokens !== null">
               {{ formatFull(data.budget.remaining_tokens) }} tokens remaining
@@ -391,30 +372,32 @@ onBeforeUnmount(() => {
         </section>
 
         <!-- Totals -->
-        <section aria-labelledby="usage-totals" class="flex flex-col gap-3">
-          <h2 id="usage-totals" class="m-0 font-serif text-[22px] font-normal text-black">
-            This period
-          </h2>
+        <section aria-labelledby="usage-totals" class="flex flex-col gap-2.5">
+          <div class="flex items-baseline justify-between gap-2">
+            <h2 id="usage-totals" class="m-0 font-sans text-[14px] font-semibold text-black">
+              Token totals
+            </h2>
+            <span v-if="data.totals.cost_usd != null" class="font-mono text-[11.5px] text-stone-gray">
+              Est. cost {{ formatUsd(data.totals.cost_usd) }}
+            </span>
+          </div>
           <dl
-            class="m-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-border-gray border border-border-gray rounded-xl overflow-hidden"
+            class="m-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-border-gray border border-border-gray rounded-[3px] overflow-hidden"
           >
-            <div v-for="c in totalsCards" :key="c.label" class="bg-white p-4 flex flex-col gap-1">
-              <dt class="text-[11px] uppercase tracking-[0.08em] text-stone-gray font-medium">
+            <div v-for="c in totalsCards" :key="c.label" class="bg-white px-3.5 py-3 flex flex-col gap-1">
+              <dt class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray font-medium">
                 {{ c.label }}
               </dt>
-              <dd class="m-0 text-[20px] font-medium tabular-nums" :title="formatFull(c.value)">
+              <dd class="m-0 font-mono text-[17px] font-medium tabular-nums" :title="formatFull(c.value)">
                 {{ formatCompact(c.value) }}
               </dd>
             </div>
           </dl>
-          <p v-if="data.totals.cost_usd != null" class="m-0 text-[12px] text-stone-gray">
-            Estimated cost: {{ formatUsd(data.totals.cost_usd) }}
-          </p>
         </section>
 
         <!-- Daily chart -->
-        <section v-if="data.daily.length" aria-labelledby="usage-daily" class="flex flex-col gap-3">
-          <h2 id="usage-daily" class="m-0 font-serif text-[22px] font-normal text-black">
+        <section v-if="data.daily.length" aria-labelledby="usage-daily" class="flex flex-col gap-2.5">
+          <h2 id="usage-daily" class="m-0 font-sans text-[14px] font-semibold text-black">
             Daily tokens
           </h2>
           <figure class="m-0">
@@ -422,7 +405,7 @@ onBeforeUnmount(() => {
               ref="chartEl"
               role="img"
               :aria-label="`Daily token usage from ${formatDay(data.daily[0]?.date)} to ${formatDay(data.daily[data.daily.length - 1]?.date)}`"
-              class="w-full h-[280px] bg-white border border-light-gray rounded-lg"
+              class="w-full h-[260px] bg-white border border-border-gray rounded-[3px]"
             ></div>
           </figure>
         </section>
@@ -431,31 +414,31 @@ onBeforeUnmount(() => {
         <section
           v-if="data.quotas.length"
           aria-labelledby="usage-quotas"
-          class="flex flex-col gap-3"
+          class="flex flex-col gap-2.5"
         >
-          <div class="flex flex-col gap-1">
-            <h2 id="usage-quotas" class="m-0 font-serif text-[22px] font-normal text-black">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="usage-quotas" class="m-0 font-sans text-[14px] font-semibold text-black">
               Rate limits &amp; quotas
             </h2>
-            <p class="m-0 text-[12px] text-stone-gray">
-              Reported by Google Cloud; figures may lag by a few minutes.
-            </p>
+            <span class="font-mono text-[11px] text-stone-gray">
+              Google Cloud metrics · may lag a few minutes
+            </span>
           </div>
-          <ul role="list" class="m-0 p-0 list-none grid grid-cols-1 md:grid-cols-2 gap-3">
+          <ul role="list" class="m-0 p-0 list-none grid grid-cols-1 md:grid-cols-2 gap-2.5">
             <li
               v-for="q in data.quotas"
               :key="q.id"
-              class="p-4 rounded-xl border border-border-gray bg-white flex flex-col gap-2"
+              class="px-3.5 py-3 rounded-[3px] border border-border-gray bg-white flex flex-col gap-2"
             >
               <div class="flex items-start justify-between gap-3">
                 <div class="flex flex-col gap-0.5 min-w-0">
-                  <span class="text-[13px] font-medium text-black">{{ q.label }}</span>
-                  <span class="text-[11px] text-stone-gray">
+                  <span class="text-[12.5px] font-medium text-black">{{ q.label }}</span>
+                  <span class="font-mono text-[10.5px] text-stone-gray">
                     <template v-if="q.model">{{ q.model }} · </template>{{ q.unit }}
                     {{ windowLabels[q.window] }}
                   </span>
                 </div>
-                <span class="shrink-0 text-[12px] text-graphite tabular-nums">
+                <span class="shrink-0 font-mono text-[11.5px] text-graphite tabular-nums">
                   {{ formatCompact(q.used) }}
                   <span class="text-stone-gray">
                     / {{ q.limit !== null ? formatCompact(q.limit) : '∞' }}
@@ -468,7 +451,7 @@ onBeforeUnmount(() => {
                 :limit="q.limit"
                 :label="`${q.label}${q.model ? `, ${q.model}` : ''}`"
               />
-              <span v-if="q.resets_at" class="text-[11px] text-stone-gray">
+              <span v-if="q.resets_at" class="font-mono text-[10.5px] text-stone-gray">
                 Resets {{ formatDateTime(q.resets_at) }}
               </span>
             </li>
@@ -479,38 +462,38 @@ onBeforeUnmount(() => {
         <section
           v-if="data.by_model.length"
           aria-labelledby="usage-models"
-          class="flex flex-col gap-3"
+          class="flex flex-col gap-2.5"
         >
-          <h2 id="usage-models" class="m-0 font-serif text-[22px] font-normal text-black">
+          <h2 id="usage-models" class="m-0 font-sans text-[14px] font-semibold text-black">
             By model
           </h2>
-          <div class="overflow-x-auto border border-border-gray rounded-xl">
-            <table class="w-full border-collapse text-[13px] tabular-nums">
-              <thead class="bg-sand text-[11px] uppercase tracking-[0.08em] text-stone-gray">
+          <div class="overflow-x-auto border border-border-gray rounded-[3px]">
+            <table class="w-full border-collapse text-[12.5px] tabular-nums">
+              <thead class="bg-warm-white font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray">
                 <tr>
-                  <th scope="col" class="text-left font-medium px-4 py-2.5">Model</th>
-                  <th scope="col" class="text-right font-medium px-4 py-2.5">Requests</th>
-                  <th scope="col" class="text-right font-medium px-4 py-2.5">Input</th>
-                  <th scope="col" class="text-right font-medium px-4 py-2.5">Output</th>
-                  <th scope="col" class="text-right font-medium px-4 py-2.5">Cached</th>
-                  <th scope="col" class="text-right font-medium px-4 py-2.5">Thinking</th>
-                  <th scope="col" class="text-right font-medium px-4 py-2.5">Total</th>
+                  <th scope="col" class="text-left font-medium px-3.5 py-2">Model</th>
+                  <th scope="col" class="text-right font-medium px-3.5 py-2">Requests</th>
+                  <th scope="col" class="text-right font-medium px-3.5 py-2">Input</th>
+                  <th scope="col" class="text-right font-medium px-3.5 py-2">Output</th>
+                  <th scope="col" class="text-right font-medium px-3.5 py-2">Cached</th>
+                  <th scope="col" class="text-right font-medium px-3.5 py-2">Thinking</th>
+                  <th scope="col" class="text-right font-medium px-3.5 py-2">Total</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="m in data.by_model" :key="m.model" class="border-t border-border-gray">
                   <th
                     scope="row"
-                    class="text-left font-medium text-black px-4 py-2.5 whitespace-nowrap"
+                    class="text-left font-mono text-[12px] font-medium text-black px-3.5 py-2 whitespace-nowrap"
                   >
                     {{ m.model }}
                   </th>
-                  <td class="text-right px-4 py-2.5">{{ formatFull(m.requests) }}</td>
-                  <td class="text-right px-4 py-2.5">{{ formatCompact(m.input_tokens) }}</td>
-                  <td class="text-right px-4 py-2.5">{{ formatCompact(m.output_tokens) }}</td>
-                  <td class="text-right px-4 py-2.5">{{ formatCompact(m.cached_tokens) }}</td>
-                  <td class="text-right px-4 py-2.5">{{ formatCompact(m.thinking_tokens) }}</td>
-                  <td class="text-right px-4 py-2.5 font-medium text-black">
+                  <td class="text-right font-mono px-3.5 py-2">{{ formatFull(m.requests) }}</td>
+                  <td class="text-right font-mono px-3.5 py-2">{{ formatCompact(m.input_tokens) }}</td>
+                  <td class="text-right font-mono px-3.5 py-2">{{ formatCompact(m.output_tokens) }}</td>
+                  <td class="text-right font-mono px-3.5 py-2">{{ formatCompact(m.cached_tokens) }}</td>
+                  <td class="text-right font-mono px-3.5 py-2">{{ formatCompact(m.thinking_tokens) }}</td>
+                  <td class="text-right font-mono px-3.5 py-2 font-medium text-black">
                     {{ formatCompact(m.total_tokens) }}
                   </td>
                 </tr>
@@ -521,56 +504,49 @@ onBeforeUnmount(() => {
       </template>
 
       <!-- S3 Object Cache & Telemetry (independent of LLM usage availability) -->
-      <section aria-labelledby="cache-telemetry" class="flex flex-col gap-4 pt-6 border-t border-border-gray">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div class="flex flex-col gap-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <AppBadge variant="subtle">Object Cache</AppBadge>
-              <span
-                v-if="cacheStats"
-                :class="[
-                  'font-mono text-[10.5px] font-semibold px-2 py-0.5 rounded border',
-                  cacheStats.enabled
-                    ? 'bg-[#f2faf7] border-[#b7dfd4] text-[#156551]'
-                    : 'bg-sand border-border-gray text-graphite',
-                ]"
-              >
-                {{ cacheStats.enabled ? 'Enabled' : 'Disabled' }} ·
-                {{ cacheStats.backend || 'unknown' }}
-              </span>
-              <span
-                v-if="cacheStats?.circuit_breaker_state"
-                :class="[
-                  'font-mono text-[10.5px] font-semibold px-2 py-0.5 rounded border',
-                  circuitBreakerBadgeClass,
-                ]"
-              >
-                Circuit: {{ cacheStats.circuit_breaker_state }}
-              </span>
-            </div>
-            <h2 id="cache-telemetry" class="m-0 font-serif text-[22px] font-normal text-black">
-              S3 Object Cache &amp; Telemetry
+      <section aria-labelledby="cache-telemetry" class="flex flex-col gap-3 pt-6 border-t border-border-gray">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 id="cache-telemetry" class="m-0 font-sans text-[14px] font-semibold text-black">
+              S3 Object Cache
             </h2>
-            <p class="m-0 text-[12px] text-stone-gray font-mono">
-              <template v-if="cacheStats?.bucket">
-                s3://{{ cacheStats.bucket }}/{{ cacheStats.prefix || '' }}
-              </template>
-              <template v-else-if="cacheStats">
-                Backend: {{ cacheStats.backend || 'null' }}
-                <template v-if="cacheStats.prefix"> · prefix {{ cacheStats.prefix }}</template>
-              </template>
-              <template v-else>
-                Multi-tier macro data cache hit rate, conditional 304 revalidations, and S3/R2 operation counters.
-              </template>
-            </p>
+            <span
+              v-if="cacheStats"
+              :class="[
+                'font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border',
+                cacheStats.enabled
+                  ? 'border-chart-emerald/35 text-chart-emerald bg-chart-emerald/5'
+                  : 'bg-sand border-border-gray text-graphite',
+              ]"
+            >
+              {{ cacheStats.enabled ? 'ENABLED' : 'DISABLED' }} · {{ cacheStats.backend || 'unknown' }}
+            </span>
+            <span
+              v-if="cacheStats?.circuit_breaker_state"
+              :class="[
+                'font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border uppercase',
+                circuitBreakerBadgeClass,
+              ]"
+            >
+              circuit: {{ cacheStats.circuit_breaker_state }}
+            </span>
           </div>
+          <span v-if="cacheStats" class="font-mono text-[11px] text-stone-gray">
+            <template v-if="cacheStats.bucket">
+              s3://{{ cacheStats.bucket }}/{{ cacheStats.prefix || '' }}
+            </template>
+            <template v-else>
+              {{ cacheStats.backend || 'null'
+              }}<template v-if="cacheStats.prefix"> · {{ cacheStats.prefix }}</template>
+            </template>
+          </span>
         </div>
 
         <div
           v-if="!cacheStats && cacheLoading"
           role="status"
           aria-live="polite"
-          class="text-[13px] text-stone-gray animate-pulse"
+          class="font-mono text-[12px] text-stone-gray animate-pulse"
         >
           Loading cache telemetry…
         </div>
@@ -578,10 +554,10 @@ onBeforeUnmount(() => {
         <div
           v-else-if="!cacheStats && cacheError"
           role="alert"
-          class="flex items-center justify-between gap-4 p-4 rounded-lg bg-warm-white border border-silver text-[13px] text-charcoal"
+          class="flex items-center justify-between gap-4 px-4 py-3 rounded-[3px] bg-warm-white border border-border-gray text-[12.5px] text-charcoal"
         >
-          <div class="flex flex-col gap-1">
-            <span class="text-[11px] uppercase tracking-[0.08em] font-semibold text-black">
+          <div class="flex flex-col gap-0.5">
+            <span class="font-mono text-[10.5px] uppercase tracking-[0.06em] font-semibold text-black">
               Cache telemetry unavailable
             </span>
             <span class="text-graphite">{{ cacheError }}</span>
@@ -593,24 +569,24 @@ onBeforeUnmount(() => {
           <div
             v-if="cacheError"
             role="alert"
-            class="px-4 py-2.5 rounded-lg bg-warm-white border border-silver text-[13px] text-graphite"
+            class="px-3.5 py-2 rounded-[3px] bg-warm-white border border-border-gray text-[12.5px] text-graphite"
           >
             Showing last known cache telemetry. {{ cacheError }}
           </div>
 
           <!-- Primary Cache KPI Strip -->
           <dl
-            class="m-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-border-gray border border-border-gray rounded-xl overflow-hidden"
+            class="m-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-border-gray border border-border-gray rounded-[3px] overflow-hidden"
           >
             <div
               v-for="card in cacheKpiCards"
               :key="card.label"
-              class="bg-white p-4 flex flex-col gap-1"
+              class="bg-white px-3.5 py-3 flex flex-col gap-1"
             >
-              <dt class="text-[11px] uppercase tracking-[0.08em] text-stone-gray font-medium">
+              <dt class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray font-medium">
                 {{ card.label }}
               </dt>
-              <dd class="m-0 text-[20px] font-medium tabular-nums" :title="card.title">
+              <dd class="m-0 font-mono text-[17px] font-medium tabular-nums" :title="card.title">
                 {{ card.display }}
               </dd>
             </div>
@@ -618,33 +594,33 @@ onBeforeUnmount(() => {
 
           <!-- R2 / GCS / S3 Operation Counters -->
           <div
-            class="p-4 rounded-xl bg-warm-white border border-border-gray grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums"
+            class="px-3.5 py-3 rounded-[3px] bg-warm-white border border-border-gray grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums"
           >
             <div class="flex flex-col gap-0.5">
-              <span class="text-[11px] uppercase tracking-[0.08em] text-stone-gray font-medium">
+              <span class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray font-medium">
                 Class A Ops (PUT / LIST / DEL)
               </span>
-              <span class="text-[18px] font-medium text-black" :title="formatFull(cacheS3Ops.class_a)">
+              <span class="font-mono text-[16px] font-medium text-black" :title="formatFull(cacheS3Ops.class_a)">
                 {{ formatFull(cacheS3Ops.class_a) }}
               </span>
             </div>
             <div class="flex flex-col gap-0.5">
-              <span class="text-[11px] uppercase tracking-[0.08em] text-stone-gray font-medium">
+              <span class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray font-medium">
                 Class B Ops (GET / HEAD)
               </span>
-              <span class="text-[18px] font-medium text-black" :title="formatFull(cacheS3Ops.class_b)">
+              <span class="font-mono text-[16px] font-medium text-black" :title="formatFull(cacheS3Ops.class_b)">
                 {{ formatFull(cacheS3Ops.class_b) }}
               </span>
             </div>
             <div class="flex flex-col gap-0.5">
-              <span class="text-[11px] uppercase tracking-[0.08em] text-stone-gray font-medium">
+              <span class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray font-medium">
                 S3 Errors
               </span>
               <span
                 :class="[
-                  'text-[18px] font-medium',
+                  'font-mono text-[16px] font-medium',
                   cacheS3Ops.errors > 0 || cacheTotals.s3_errors > 0
-                    ? 'text-[#9e331c]'
+                    ? 'text-chart-vermilion'
                     : 'text-black',
                 ]"
               >
@@ -655,19 +631,19 @@ onBeforeUnmount(() => {
 
           <!-- Per-Tier Breakdown -->
           <div v-if="cacheTierRows.length" class="flex flex-col gap-2">
-            <h3 class="m-0 text-[12px] uppercase tracking-[0.08em] text-stone-gray font-medium">
+            <h3 class="m-0 font-mono text-[10.5px] uppercase tracking-[0.06em] text-stone-gray font-medium">
               By cache tier
             </h3>
-            <div class="overflow-x-auto border border-border-gray rounded-xl">
-              <table class="w-full border-collapse text-[13px] tabular-nums">
-                <thead class="bg-sand text-[11px] uppercase tracking-[0.08em] text-stone-gray">
+            <div class="overflow-x-auto border border-border-gray rounded-[3px]">
+              <table class="w-full border-collapse text-[12.5px] tabular-nums">
+                <thead class="bg-warm-white font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray">
                   <tr>
-                    <th scope="col" class="text-left font-medium px-4 py-2.5">Tier</th>
-                    <th scope="col" class="text-right font-medium px-4 py-2.5">Hits</th>
-                    <th scope="col" class="text-right font-medium px-4 py-2.5">Misses</th>
-                    <th scope="col" class="text-right font-medium px-4 py-2.5">304 Not Modified</th>
-                    <th scope="col" class="text-right font-medium px-4 py-2.5">Stale rescues</th>
-                    <th scope="col" class="text-right font-medium px-4 py-2.5">Hit rate</th>
+                    <th scope="col" class="text-left font-medium px-3.5 py-2">Tier</th>
+                    <th scope="col" class="text-right font-medium px-3.5 py-2">Hits</th>
+                    <th scope="col" class="text-right font-medium px-3.5 py-2">Misses</th>
+                    <th scope="col" class="text-right font-medium px-3.5 py-2">304 Not Modified</th>
+                    <th scope="col" class="text-right font-medium px-3.5 py-2">Stale rescues</th>
+                    <th scope="col" class="text-right font-medium px-3.5 py-2">Hit rate</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -678,15 +654,15 @@ onBeforeUnmount(() => {
                   >
                     <th
                       scope="row"
-                      class="text-left font-mono text-[12px] font-medium text-black px-4 py-2.5 whitespace-nowrap"
+                      class="text-left font-mono text-[12px] font-medium text-black px-3.5 py-2 whitespace-nowrap"
                     >
                       {{ row.tier }}
                     </th>
-                    <td class="text-right px-4 py-2.5">{{ formatFull(row.hits) }}</td>
-                    <td class="text-right px-4 py-2.5">{{ formatFull(row.misses) }}</td>
-                    <td class="text-right px-4 py-2.5">{{ formatFull(row.revalidated_304) }}</td>
-                    <td class="text-right px-4 py-2.5">{{ formatFull(row.stale_rescues) }}</td>
-                    <td class="text-right px-4 py-2.5 font-medium text-black">
+                    <td class="text-right font-mono px-3.5 py-2">{{ formatFull(row.hits) }}</td>
+                    <td class="text-right font-mono px-3.5 py-2">{{ formatFull(row.misses) }}</td>
+                    <td class="text-right font-mono px-3.5 py-2">{{ formatFull(row.revalidated_304) }}</td>
+                    <td class="text-right font-mono px-3.5 py-2">{{ formatFull(row.stale_rescues) }}</td>
+                    <td class="text-right font-mono px-3.5 py-2 font-medium text-black">
                       {{ row.hit_rate_pct.toFixed(1) }}%
                     </td>
                   </tr>

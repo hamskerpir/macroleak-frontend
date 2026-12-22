@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import CommandPaletteModal from '@/components/CommandPaletteModal.vue'
 import ReportColumn from '@/components/ReportColumn.vue'
 import WorkbenchSidebar, {
   type SovereignCountryCode,
@@ -13,7 +14,6 @@ import {
   getReport,
   deleteReport,
   streamReport,
-  type QueryArg,
   type ReportSummary,
   type ReportDetail,
   type StreamStage,
@@ -35,245 +35,10 @@ import {
 import { useUsage } from '@/composables/useUsage'
 
 const route = useRoute()
+const router = useRouter()
 const { refresh: refreshUsage } = useUsage()
 
-const H: Record<string, string> = {
-  source: 'Data provider the request is routed to.',
-  series_id: 'Unique identifier of the time series within the provider.',
-  geo: 'Geographic area code (country or currency union).',
-  frequency: 'Sampling interval of observations: A annual, Q quarterly, M monthly.',
-  units:
-    'Transformation applied: lin = level, pc1 = % change from a year ago, pch = % change from previous period.',
-  aggregation:
-    'How higher-frequency values are combined into the chosen frequency (avg, eop, sum).',
-  start: 'First observation date included in the query.',
-  end: 'Last observation date included in the query.',
-  seasonal_adj: 'Whether seasonal patterns have been removed from the series (SA) or not (NSA).',
-}
-
-const makeArgs = (o: Record<string, string>): QueryArg[] =>
-  Object.entries(o).map(([key, value]) => ({ key, value, help: H[key] || '' }))
-
-const computeDiffs = (vals: number[]): Array<number | null> =>
-  vals.map((v, i) => (i > 0 ? +(v - (vals[i - 1] ?? 0)).toFixed(1) : null))
-
-const years = [
-  '2014',
-  '2015',
-  '2016',
-  '2017',
-  '2018',
-  '2019',
-  '2020',
-  '2021',
-  '2022',
-  '2023',
-  '2024',
-  '2025',
-]
-
-const cpiValues = [1.6, 0.1, 1.3, 2.1, 2.4, 1.8, 1.2, 4.7, 8.0, 4.1, 2.9, 2.7]
-const cpiArgs = makeArgs({
-  source: 'FRED',
-  series_id: 'CPIAUCSL',
-  geo: 'US',
-  frequency: 'A',
-  units: 'pc1',
-  aggregation: 'avg',
-  seasonal_adj: 'SA',
-  start: '2014-01-01',
-  end: '2025-12-31',
-})
-
-const gdpValues = [1.4, 2.0, 1.9, 2.6, 1.8, 1.6, -6.1, 5.9, 3.5, 0.4, 0.9, 1.3]
-const gdpArgs = makeArgs({
-  source: 'Eurostat',
-  series_id: 'nama_10_gdp',
-  geo: 'EA20',
-  frequency: 'A',
-  units: 'pch',
-  seasonal_adj: 'NSA',
-  start: '2014',
-  end: '2025',
-})
-
-const unempValues = [6.2, 5.3, 4.9, 4.4, 3.9, 3.7, 8.1, 5.3, 3.6, 3.6, 4.0, 4.2]
-const unempArgs = makeArgs({
-  source: 'FRED',
-  series_id: 'UNRATE',
-  geo: 'US',
-  frequency: 'A',
-  units: 'lin',
-  aggregation: 'avg',
-  seasonal_adj: 'SA',
-  start: '2014-01-01',
-  end: '2025-12-31',
-})
-
-const baseReports: Record<'cpi' | 'gdp' | 'unemp', ReportDetail> = {
-  cpi: {
-    id: 'cpi',
-    date: 'Today',
-    kicker: 'Prices · United States',
-    title: 'US consumer price inflation, 2014–2025',
-    dek: 'Annual inflation stayed below 2.5% for most of the decade before peaking at 8.0% in 2022.',
-    dataset: 'Consumer Price Index for All Urban Consumers',
-    source: 'U.S. Bureau of Labor Statistics via FRED',
-    unit: '%',
-    args: cpiArgs,
-    datasets: [
-      {
-        filename: 'us_cpi_inflation.csv',
-        dataset: 'CPIAUCSL',
-        title: 'Consumer Price Index for All Urban Consumers',
-        source: 'U.S. Bureau of Labor Statistics via FRED',
-        source_url: 'https://fred.stlouisfed.org/series/CPIAUCSL',
-        unit: '%',
-        csv_url: '',
-        row_count: years.length,
-        args: cpiArgs,
-      },
-    ],
-    charts: [
-      {
-        id: 'cpi-level',
-        title: 'CPI inflation, % change from a year earlier',
-        chart_type: 'area',
-        transform: 'yoy_pct',
-        unit: '%',
-        source: 'U.S. Bureau of Labor Statistics via FRED',
-        dataset_filename: 'us_cpi_inflation.csv',
-        categories: years,
-        series: [{ name: 'US CPI inflation', type: 'area', data: cpiValues }],
-      },
-      {
-        id: 'cpi-diff',
-        title: 'Change in the inflation rate, percentage points',
-        chart_type: 'bar',
-        transform: 'pop_diff',
-        unit: 'pp',
-        source: 'U.S. Bureau of Labor Statistics via FRED',
-        dataset_filename: 'us_cpi_inflation.csv',
-        categories: years,
-        series: [{ name: 'Annual change', type: 'bar', data: computeDiffs(cpiValues) }],
-      },
-    ],
-    about: [
-      'The Consumer Price Index measures the average change over time in prices paid by urban consumers for a market basket of goods and services.',
-    ],
-    analysis: [
-      'Inflation averaged 1.6% between 2014 and 2020 before peaking at 8.0% in 2022 and easing toward 2.7% in 2025.',
-    ],
-  },
-  gdp: {
-    id: 'gdp',
-    date: 'Yesterday',
-    kicker: 'Output · Euro area',
-    title: 'Euro area real GDP growth, 2014–2025',
-    dek: 'Growth recovered quickly after the 2020 contraction, then slowed to below 1% in 2023 and 2024.',
-    dataset: 'GDP and main components, chain-linked volumes',
-    source: 'Eurostat',
-    unit: '%',
-    args: gdpArgs,
-    datasets: [
-      {
-        filename: 'ea20_real_gdp.csv',
-        dataset: 'nama_10_gdp',
-        title: 'GDP and main components, chain-linked volumes',
-        source: 'Eurostat',
-        source_url: 'https://ec.europa.eu/eurostat/databrowser/view/nama_10_gdp/default/table',
-        unit: '%',
-        csv_url: '',
-        row_count: years.length,
-        args: gdpArgs,
-      },
-    ],
-    charts: [
-      {
-        id: 'gdp-growth',
-        title: 'Real GDP, % change from previous year',
-        chart_type: 'area',
-        transform: 'yoy_pct',
-        unit: '%',
-        source: 'Eurostat',
-        dataset_filename: 'ea20_real_gdp.csv',
-        categories: years,
-        series: [{ name: 'Euro area (EA20)', type: 'area', data: gdpValues }],
-      },
-      {
-        id: 'gdp-diff',
-        title: 'Change in growth rate, percentage points',
-        chart_type: 'bar',
-        transform: 'pop_diff',
-        unit: 'pp',
-        source: 'Eurostat',
-        dataset_filename: 'ea20_real_gdp.csv',
-        categories: years,
-        series: [{ name: 'Annual change', type: 'bar', data: computeDiffs(gdpValues) }],
-      },
-    ],
-    about: [
-      'Real gross domestic product measures the value of final goods and services produced in the euro area, adjusted for price changes using chain-linked volumes.',
-    ],
-    analysis: [
-      'The 2020 contraction of 6.1% was followed by a 5.9% rebound in 2021, before growth slowed to 0.4% in 2023.',
-    ],
-  },
-  unemp: {
-    id: 'unemp',
-    date: 'Nov 2',
-    kicker: 'Labour · United States',
-    title: 'US unemployment rate, 2014–2025',
-    dek: 'Unemployment fell steadily to 3.7% by 2019, spiked in 2020 and returned to pre-pandemic lows by 2022.',
-    dataset: 'Civilian Unemployment Rate',
-    source: 'U.S. Bureau of Labor Statistics via FRED',
-    unit: '%',
-    args: unempArgs,
-    datasets: [
-      {
-        filename: 'us_unemployment.csv',
-        dataset: 'UNRATE',
-        title: 'Civilian Unemployment Rate',
-        source: 'U.S. Bureau of Labor Statistics via FRED',
-        source_url: 'https://fred.stlouisfed.org/series/UNRATE',
-        unit: '%',
-        csv_url: '',
-        row_count: years.length,
-        args: unempArgs,
-      },
-    ],
-    charts: [
-      {
-        id: 'unemp-level',
-        title: 'Unemployment rate, % of labour force',
-        chart_type: 'area',
-        transform: 'level',
-        unit: '%',
-        source: 'U.S. Bureau of Labor Statistics via FRED',
-        dataset_filename: 'us_unemployment.csv',
-        categories: years,
-        series: [{ name: 'US unemployment rate', type: 'area', data: unempValues }],
-      },
-      {
-        id: 'unemp-diff',
-        title: 'Annual change, percentage points',
-        chart_type: 'bar',
-        transform: 'pop_diff',
-        unit: 'pp',
-        source: 'U.S. Bureau of Labor Statistics via FRED',
-        dataset_filename: 'us_unemployment.csv',
-        categories: years,
-        series: [{ name: 'Annual change', type: 'bar', data: computeDiffs(unempValues) }],
-      },
-    ],
-    about: [
-      'The unemployment rate is the number of unemployed people as a share of the labour force, based on the monthly Current Population Survey.',
-    ],
-    analysis: [
-      'The labour market tightened rapidly after 2021, with a gradual rise since 2023 bringing the rate to 4.2%.',
-    ],
-  },
-}
+const paletteOpen = ref(false)
 
 // =========================================================================
 // Multi-Column Slide-View State
@@ -550,7 +315,6 @@ const loadPlaybooks = async () => {
 // =========================================================================
 const savedSummaries = ref<ReportSummary[]>([])
 const reportCache = ref<Record<string, ReportDetail>>({})
-const localDemoReports = ref<ReportDetail[]>([baseReports.cpi, baseReports.gdp, baseReports.unemp])
 
 const draft = ref('')
 const loading = ref(false)
@@ -581,42 +345,26 @@ const persistedIds = computed(() => new Set(savedSummaries.value.map((r) => r.id
 
 const isPersistedReport = (id: string | null): boolean => {
   if (!id) return false
-  if (persistedIds.value.has(id)) return true
-  return !localDemoReports.value.some((d) => d.id === id)
+  return persistedIds.value.has(id)
 }
 
-const sidebarReports = computed<SidebarReportItem[]>(() => {
-  const persisted: SidebarReportItem[] = savedSummaries.value.map((r) => ({
+const sidebarReports = computed<SidebarReportItem[]>(() =>
+  savedSummaries.value.map((r) => ({
     id: r.id,
     title: r.title,
     date: r.date,
     deletable: true,
-  }))
-  const demos: SidebarReportItem[] = localDemoReports.value
-    .filter((d) => !persistedIds.value.has(d.id))
-    .map((d) => ({
-      id: d.id,
-      title: d.title,
-      date: d.date,
-      deletable: true,
-    }))
-  return [...persisted, ...demos]
-})
+  })),
+)
 
 const getColumnSummary = (col: WorkspaceColumn): ReportSummary | null => {
   if (!col.reportId) return null
-  return (
-    savedSummaries.value.find((r) => r.id === col.reportId) ??
-    localDemoReports.value.find((r) => r.id === col.reportId) ??
-    null
-  )
+  return savedSummaries.value.find((r) => r.id === col.reportId) ?? null
 }
 
 const getColumnReport = (col: WorkspaceColumn): ReportDetail | null => {
   if (!col.reportId) return null
-  const cached = reportCache.value[col.reportId]
-  if (cached) return cached
-  return localDemoReports.value.find((r) => r.id === col.reportId) ?? null
+  return reportCache.value[col.reportId] ?? null
 }
 
 const getColumnMatchedPlaybook = (col: WorkspaceColumn): PlaybookInfo | null => {
@@ -802,7 +550,6 @@ const selectReportForColumn = async (col: WorkspaceColumn, id: string) => {
   col.lastPlaybookId = null
 
   if (reportCache.value[id]) return
-  if (localDemoReports.value.some((r) => r.id === id)) return
   if (!persistedIds.value.has(id)) return
 
   col.detailLoading = true
@@ -907,8 +654,6 @@ const handleDeleteReport = async (id: string) => {
     const nextCache = { ...reportCache.value }
     delete nextCache[id]
     reportCache.value = nextCache
-  } else {
-    localDemoReports.value = localDemoReports.value.filter((r) => r.id !== id)
   }
 
   for (const col of columns.value) {
@@ -1004,16 +749,151 @@ watch(
   },
 )
 
-onMounted(() => {
+// =========================================================================
+// URL Slide State Sync (`?s=m1_tot_rgdi:CZ:10y,m1_tot_rgdi:DE:10y`) & ⌘K
+// =========================================================================
+let isRestoringFromUrl = false
+
+const encodeSlidesQuery = (): string => {
+  const parts: string[] = []
+  for (const col of columns.value) {
+    if (col.lastPlaybookId) {
+      parts.push(`${col.lastPlaybookId}:${col.country}:${col.horizon}`)
+    } else if (col.reportId) {
+      parts.push(`rep:${col.reportId}`)
+    }
+  }
+  return parts.join(',')
+}
+
+const syncSlidesToUrl = () => {
+  if (isRestoringFromUrl) return
+  const encoded = encodeSlidesQuery()
+  const current = readQueryString(route.query.s) ?? ''
+  if (encoded === current) return
+  const nextQuery = { ...route.query }
+  delete nextQuery.playbook
+  if (encoded) {
+    nextQuery.s = encoded
+  } else {
+    delete nextQuery.s
+  }
+  void router.replace({ query: nextQuery })
+}
+
+watch(
+  () =>
+    columns.value
+      .map((c) => `${c.id}|${c.lastPlaybookId ?? ''}|${c.reportId ?? ''}|${c.country}|${c.horizon}`)
+      .join(';'),
+  () => {
+    syncSlidesToUrl()
+  },
+)
+
+const restoreSlidesFromUrl = async (): Promise<boolean> => {
+  const raw = readQueryString(route.query.s)
+  if (!raw) return false
+  const tokens = raw
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 4)
+  if (tokens.length === 0) return false
+
+  isRestoringFromUrl = true
+  try {
+    const builtCols: WorkspaceColumn[] = []
+    const tasks: Array<Promise<void>> = []
+
+    for (const tok of tokens) {
+      if (tok.startsWith('rep:')) {
+        const repId = tok.slice(4).trim()
+        if (!repId) continue
+        const col = makeColumn({ country: selectedCountry.value, peer: selectedPeer.value, horizon: selectedPlaybookHorizon.value })
+        builtCols.push(col)
+        tasks.push(selectReportForColumn(col, repId))
+        continue
+      }
+      const [pbIdRaw, countryRaw, horizonRaw] = tok.split(':')
+      const pbId = (pbIdRaw || '').trim().toLowerCase()
+      const pb = playbooks.value.find(
+        (p) => p.id.toLowerCase() === pbId || p.module_code.toLowerCase() === pbId,
+      )
+      if (!pb) continue
+      const cCode = countryRaw?.toUpperCase()
+      const effCountry: SovereignCountryCode =
+        cCode && isSovereignCountryCode(cCode) ? cCode : selectedCountry.value
+      const effHorizon: PlaybookHorizonCode =
+        horizonRaw && ['5y', '10y', '15y', 'max'].includes(horizonRaw.toLowerCase())
+          ? (horizonRaw.toLowerCase() as PlaybookHorizonCode)
+          : selectedPlaybookHorizon.value
+      const effPeer: PeerComparatorCode = effCountry === 'EA' ? 'DE' : 'EA'
+      const col = makeColumn({
+        country: effCountry,
+        peer: effPeer,
+        horizon: effHorizon,
+        lastPlaybookId: pb.id,
+      })
+      builtCols.push(col)
+      tasks.push(launchPlaybookForColumn(col, pb, { country: effCountry }))
+    }
+
+    if (builtCols.length > 0) {
+      columns.value = builtCols
+      activeColumnId.value = builtCols[0]!.id
+      selectedCountry.value = builtCols[0]!.country
+      selectedPeer.value = builtCols[0]!.peer
+      selectedPlaybookHorizon.value = builtCols[0]!.horizon
+      await Promise.allSettled(tasks)
+      return true
+    }
+    return false
+  } finally {
+    isRestoringFromUrl = false
+  }
+}
+
+const handleGlobalKeydown = (e: KeyboardEvent) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    paletteOpen.value = !paletteOpen.value
+  }
+}
+
+const handleOpenPaletteEvent = () => {
+  paletteOpen.value = true
+}
+
+const handlePaletteLaunchPlaybook = ({
+  playbook,
+  newColumn,
+}: {
+  playbook: PlaybookInfo
+  newColumn: boolean
+}) => {
+  if (newColumn && activeColumn.value.reportId) {
+    addComparisonColumn({ country: selectedCountry.value, horizon: selectedPlaybookHorizon.value })
+  }
+  void launchPlaybook(playbook)
+}
+
+onMounted(async () => {
   setCacheBypassed(false)
   if (typeof window !== 'undefined') {
     mediaQuery = window.matchMedia('(min-width: 768px)')
     mediaQuery.addEventListener('change', handleMediaChange)
+    window.addEventListener('keydown', handleGlobalKeydown)
+    window.addEventListener('macroleak:open-palette', handleOpenPaletteEvent)
   }
 
   void loadPlaybooks()
   void loadSavedReports(false)
-  handleRoutePlaybookQuery()
+
+  const restored = await restoreSlidesFromUrl()
+  if (!restored) {
+    handleRoutePlaybookQuery()
+  }
 })
 
 onBeforeUnmount(() => {
@@ -1024,6 +904,10 @@ onBeforeUnmount(() => {
   playbookControllersByCol.clear()
   if (mediaQuery) {
     mediaQuery.removeEventListener('change', handleMediaChange)
+  }
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleGlobalKeydown)
+    window.removeEventListener('macroleak:open-palette', handleOpenPaletteEvent)
   }
 })
 </script>
@@ -1212,8 +1096,8 @@ onBeforeUnmount(() => {
             @dragover="onColumnDragOver(col.id, $event)"
             @drop="onColumnDrop(col.id, $event)"
             :class="[
-              'h-full shrink-0 transition-[width,opacity]',
-              columns.length === 1 ? 'w-[90%] min-w-[340px]' : 'w-[45%] min-w-[520px]',
+              'h-full transition-[width,opacity]',
+              columns.length === 1 ? 'flex-1 min-w-[340px]' : 'w-1/2 min-w-[500px] shrink-0',
               draggingColumnId === col.id ? 'opacity-55' : '',
               dragOverColumnId === col.id && draggingColumnId !== col.id
                 ? 'ring-2 ring-inset ring-black'
@@ -1269,25 +1153,42 @@ onBeforeUnmount(() => {
           </div>
         </template>
 
-        <!-- Right 1/10-Width `+` Add Comparison Slide Rail -->
+        <!-- Sleek 28px Right-Edge `+` Add Comparison Slide Strip -->
         <button
           type="button"
           aria-label="Add comparison slide column"
-          title="Add a new side-by-side comparison column"
+          title="Add side-by-side comparison column"
           @click="addComparisonColumn()"
-          class="w-[10%] min-w-[76px] max-w-[140px] shrink-0 h-full flex flex-col items-center justify-center gap-2 border-l border-dashed border-silver bg-warm-white/60 hover:bg-sand/80 hover:border-black text-stone-gray hover:text-black transition cursor-pointer group select-none"
+          class="w-7 shrink-0 h-full flex items-start justify-center pt-3 border-l border-border-gray bg-warm-white/60 hover:bg-sand text-stone-gray hover:text-black transition cursor-pointer select-none"
         >
-          <span
+          <svg
             aria-hidden="true"
-            class="w-10 h-10 rounded-full border border-silver bg-white group-hover:border-black group-hover:bg-black group-hover:text-white flex items-center justify-center text-[22px] font-light leading-none transition shadow-2xs"
+            width="13"
+            height="13"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
           >
-            +
-          </span>
-          <span class="font-mono text-[10px] uppercase tracking-[0.08em] font-semibold">
-            Compare
-          </span>
+            <path d="M8 3.5v9M3.5 8h9" />
+          </svg>
         </button>
       </div>
     </main>
+
+    <!-- Global ⌘K Command Palette -->
+    <CommandPaletteModal
+      :open="paletteOpen"
+      :playbooks="playbooks"
+      :saved-reports="sidebarReports"
+      :selected-country="selectedCountry"
+      :lang="playbookLang"
+      @close="paletteOpen = false"
+      @launch-playbook="handlePaletteLaunchPlaybook"
+      @select-country="selectPlaybookCountry"
+      @select-report="selectReport"
+      @run-query="runSuggestionQuery"
+    />
   </div>
 </template>

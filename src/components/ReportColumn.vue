@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
-import * as echarts from 'echarts'
+import * as echarts from '@/charts/echarts/echarts'
 import AppButton from '@/components/AppButton.vue'
 import ChartLayersControl from '@/components/ChartLayersControl.vue'
 import ChartLightboxModal from '@/components/ChartLightboxModal.vue'
@@ -1022,45 +1022,34 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <!-- State 1: Empty / Picker Column -->
+    <!-- State 1: Utilitarian Playbook Index / Comparison Picker -->
     <div
       v-if="!report && !summary"
-      class="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center p-5 sm:p-8"
+      class="flex-1 min-h-0 overflow-y-auto px-5 py-6 sm:px-8"
     >
-      <div class="w-full max-w-[520px] flex flex-col gap-5">
-        <div class="flex flex-col items-center text-center gap-2">
-          <div class="font-mono text-[10.5px] uppercase tracking-[0.1em] text-stone-gray">
-            {{
-              columnCount > 1
-                ? `Comparison Slide ${columnIndex + 1} · ${pickerCountry} · ${columnHorizon.toUpperCase()}`
-                : `Sovereign Macro Workbench · ${pickerCountry} · ${columnHorizon.toUpperCase()}`
-            }}
-          </div>
-          <h1 class="m-0 font-serif font-normal text-[24px] sm:text-[28px] leading-tight text-black">
-            {{ columnCount > 1 ? 'Compare Side-by-Side' : 'Chart-First Macro Analysis' }}
+      <div class="w-full max-w-[720px] mx-auto flex flex-col gap-5">
+        <div class="pb-3 border-b border-border-gray flex flex-wrap items-baseline justify-between gap-2">
+          <h1 class="m-0 font-sans font-semibold text-[18px] tracking-tight text-black">
+            {{ columnCount > 1 ? 'Compare' : 'Playbooks' }}
           </h1>
-          <p class="m-0 text-[13px] leading-relaxed text-stone-gray max-w-[440px]">
-            {{
-              columnCount > 1
-                ? 'Pick a country to compare against the active playbook, or select any playbook / saved report from the left navigator.'
-                : 'Select any of the 11 sovereign playbooks from the left navigator for instant 0-LLM charts, or press ⌘K to run a custom query.'
-            }}
-          </p>
+          <span class="font-mono text-[11px] text-stone-gray tabular-nums">
+            {{ pickerCountry }} · {{ columnHorizon.toUpperCase() }}
+          </span>
         </div>
 
         <!-- 1-Click Country Comparison (when comparing against a sibling column's playbook) -->
         <div
           v-if="columnCount > 1 && compareSourcePlaybook"
-          class="rounded-xl border border-border-gray bg-warm-white p-3.5 flex flex-col gap-2.5"
+          class="border-b border-border-gray pb-4 flex flex-col gap-2.5"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="font-mono text-[10.5px] uppercase tracking-[0.07em] font-semibold text-charcoal">
-              Compare · {{ lang === 'ru' ? compareSourcePlaybook.title_ru : compareSourcePlaybook.title }}
+            <span class="text-[13px] font-medium text-black">
+              {{ lang === 'ru' ? compareSourcePlaybook.title_ru : compareSourcePlaybook.title }}
             </span>
             <select
               v-model="pickerCountry"
               aria-label="Choose country for comparison slide"
-              class="rounded-md border border-border-gray bg-white px-2 py-1 font-mono text-[11px] font-semibold text-black cursor-pointer"
+              class="rounded-[3px] border border-border-gray bg-white px-2 py-1 font-mono text-[11px] font-medium text-black cursor-pointer"
             >
               <optgroup
                 v-for="group in SOVEREIGN_COUNTRY_GROUPS"
@@ -1085,7 +1074,7 @@ onBeforeUnmount(() => {
               type="button"
               :disabled="Boolean(executingPlaybookId)"
               @click="emit('launch-playbook', { playbook: compareSourcePlaybook, country: code })"
-              class="px-2.5 py-1 rounded-md border border-border-gray bg-white hover:border-black hover:bg-black hover:text-white font-mono text-[11px] font-semibold text-charcoal transition cursor-pointer disabled:opacity-55"
+              class="px-2.5 py-1 rounded-[3px] border border-border-gray bg-white hover:border-black hover:bg-black hover:text-white font-mono text-[11px] font-medium text-charcoal transition cursor-pointer disabled:opacity-55"
             >
               {{ code }}
             </button>
@@ -1093,100 +1082,55 @@ onBeforeUnmount(() => {
               type="button"
               :disabled="Boolean(executingPlaybookId)"
               @click="emit('launch-playbook', { playbook: compareSourcePlaybook, country: pickerCountry })"
-              class="ml-auto px-3 py-1 rounded-md bg-black text-white font-mono text-[11px] font-semibold hover:bg-charcoal transition cursor-pointer border-none disabled:opacity-55"
+              class="ml-auto px-3 py-1 rounded-[3px] bg-black text-white font-mono text-[11px] font-medium hover:bg-charcoal transition cursor-pointer border-none disabled:opacity-55"
             >
-              Run {{ pickerCountry }} →
+              Open {{ pickerCountry }} →
             </button>
           </div>
         </div>
 
-        <!-- Quick Playbook Grid / M0 CTA -->
-        <div
-          v-if="columnCount > 1"
-          class="rounded-xl border border-border-gray bg-white p-3.5 flex flex-col gap-2"
-        >
-          <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-stone-gray font-semibold">
-            Or launch any playbook ({{ pickerCountry }})
-          </span>
-          <div class="grid grid-cols-2 gap-1.5">
-            <button
-              v-for="pb in playbooks.slice(0, 8)"
-              :key="`col-pb-${pb.id}`"
-              type="button"
-              :disabled="Boolean(executingPlaybookId)"
-              @click="emit('launch-playbook', { playbook: pb, country: pickerCountry })"
-              class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border-gray bg-warm-white hover:border-black hover:bg-white text-left transition cursor-pointer disabled:opacity-55"
-            >
-              <span class="text-[11.5px] font-medium text-charcoal truncate">
-                {{ lang === 'ru' ? pb.title_ru : pb.title }}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Single-column primary CTA -->
-        <div v-else class="flex flex-wrap items-center justify-center gap-2">
+        <!-- Utilitarian Playbook Index Table -->
+        <div class="flex flex-col divide-y divide-light-gray border-b border-border-gray">
           <button
-            v-if="matrixPlaybook"
+            v-for="pb in playbooks"
+            :key="`col-pb-${pb.id}`"
             type="button"
             :disabled="Boolean(executingPlaybookId)"
-            @click="emit('launch-playbook', { playbook: matrixPlaybook })"
-            class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-black text-white font-mono text-[11.5px] font-semibold hover:bg-charcoal transition cursor-pointer border-none disabled:opacity-60"
+            @click="emit('launch-playbook', { playbook: pb, country: pickerCountry })"
+            class="group w-full py-2.5 px-1 flex items-baseline justify-between gap-4 text-left bg-transparent border-none hover:bg-warm-white transition cursor-pointer disabled:opacity-55"
           >
-            <span
-              v-if="executingPlaybookId === matrixPlaybook.id"
-              class="inline-block w-2.5 h-2.5 rounded-full border-2 border-white border-t-transparent animate-spin"
-            ></span>
-            <span>
-              {{
-                executingPlaybookId === matrixPlaybook.id
-                  ? 'Executing…'
-                  : `Run Regime Matrix (${columnCountry})`
-              }}
+            <div class="min-w-0 flex flex-col gap-0.5">
+              <span class="text-[13px] font-medium text-black group-hover:text-chart-cobalt transition-colors">
+                {{ lang === 'ru' ? pb.title_ru : pb.title }}
+              </span>
+              <span class="text-[12px] text-stone-gray line-clamp-1">
+                {{ lang === 'ru' ? pb.subtitle_ru : pb.subtitle }}
+              </span>
+            </div>
+            <span class="font-mono text-[11px] text-stone-gray shrink-0 group-hover:text-black">
+              {{ executingPlaybookId === pb.id ? 'Running…' : `${pickerCountry} →` }}
             </span>
           </button>
         </div>
 
-        <!-- Saved Reports Quick Pick (for comparison columns) -->
+        <!-- Saved Reports Quick Pick -->
         <div
-          v-if="columnCount > 1 && savedReports.length > 0"
+          v-if="savedReports.length > 0"
           class="flex flex-col gap-1.5"
         >
-          <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-stone-gray">
-            Recent saved reports
+          <span class="font-mono text-[11px] uppercase tracking-[0.06em] text-stone-gray">
+            Recent reports
           </span>
-          <div class="flex flex-col gap-1 max-h-[160px] overflow-y-auto">
+          <div class="flex flex-col divide-y divide-light-gray max-h-[180px] overflow-y-auto border-y border-light-gray">
             <button
               v-for="item in savedReports.slice(0, 6)"
               :key="`col-rep-${item.id}`"
               type="button"
               @click="emit('select-report', item.id)"
-              class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-light-gray bg-white hover:border-black text-left transition cursor-pointer"
+              class="flex items-center justify-between gap-2 px-1 py-2 bg-transparent border-none hover:bg-warm-white text-left transition cursor-pointer"
             >
-              <span class="text-[12px] text-charcoal truncate">{{ item.title }}</span>
-              <span class="font-mono text-[10px] text-stone-gray shrink-0">{{ item.date }}</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Custom query suggestions (single column) -->
-        <div
-          v-if="columnCount === 1"
-          class="w-full pt-3 border-t border-light-gray flex flex-col gap-2 text-center"
-        >
-          <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-stone-gray">
-            Or try a custom query
-          </span>
-          <div class="flex flex-wrap items-center justify-center gap-1.5">
-            <button
-              v-for="s in suggestions"
-              :key="s"
-              type="button"
-              :disabled="isStreaming"
-              @click="emit('run-suggestion', s)"
-              class="px-2.5 py-1 rounded-lg border border-border-gray bg-warm-white hover:border-black hover:bg-white text-[12px] text-charcoal transition cursor-pointer"
-            >
-              {{ s }}
+              <span class="text-[13px] text-charcoal truncate">{{ item.title }}</span>
+              <span class="font-mono text-[11px] text-stone-gray shrink-0 tabular-nums">{{ item.date }}</span>
             </button>
           </div>
         </div>
@@ -1276,13 +1220,36 @@ onBeforeUnmount(() => {
                 ⋮⋮
               </span>
               <h1
-                class="m-0 font-serif font-normal text-[18px] sm:text-[20px] leading-snug text-black select-text min-w-0"
+                class="m-0 font-sans font-semibold text-[17px] sm:text-[18px] tracking-tight leading-snug text-black select-text min-w-0"
               >
                 {{ displayReportTitle }}
               </h1>
             </div>
 
             <div class="flex items-center gap-0.5 shrink-0 pt-0.5">
+              <!-- Split / Add Comparison Column Icon Button -->
+              <button
+                type="button"
+                aria-label="Compare side-by-side"
+                title="Open a side-by-side comparison column"
+                @click.stop="emit('duplicate-compare')"
+                class="w-6 h-6 inline-flex items-center justify-center rounded-[3px] bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-pointer"
+              >
+                <svg
+                  aria-hidden="true"
+                  width="13"
+                  height="13"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="2" y="2.5" width="12" height="11" rx="1" />
+                  <path d="M8 2.5v11" />
+                </svg>
+              </button>
               <!-- Refresh Icon Button -->
               <button
                 v-if="matchedPlaybook"
@@ -1345,8 +1312,11 @@ onBeforeUnmount(() => {
                 <!-- Hover Technical Info Popover -->
                 <div
                   role="tooltip"
-                  class="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute right-0 top-full mt-1.5 z-30 w-[230px] rounded-lg border border-border-gray bg-white p-2.5 shadow-lg font-mono text-[10.5px] text-charcoal flex flex-col gap-1.5"
+                  class="invisible opacity-0 pointer-events-none group-hover:visible group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:visible group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity duration-150 absolute right-0 top-full pt-1.5 z-30"
                 >
+                  <div
+                    class="w-[230px] rounded-[3px] border border-silver bg-white p-2.5 shadow-md font-mono text-[10.5px] text-charcoal select-text flex flex-col gap-1.5"
+                  >
                   <div class="flex items-center justify-between gap-2 pb-1 border-b border-light-gray">
                     <span class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold">
                       Technical Info
@@ -1376,6 +1346,7 @@ onBeforeUnmount(() => {
                   <div v-if="report.date" class="flex items-center justify-between gap-2">
                     <span class="text-stone-gray">Date</span>
                     <span>{{ report.date }}</span>
+                  </div>
                   </div>
                 </div>
               </div>
@@ -1424,15 +1395,15 @@ onBeforeUnmount(() => {
             :key="chartDomKey(chart, origIdx)"
             :ref="(el) => setFigureRef(chartDomKey(chart, origIdx), el)"
             :class="[
-              'm-0 py-1 flex flex-col gap-1.5 transition',
+              'group/fig m-0 py-1.5 flex flex-col gap-1.5 transition',
               highlightedChartKey === chartDomKey(chart, origIdx)
-                ? 'rounded-lg ring-2 ring-charcoal/20 bg-warm-white/50 px-1.5'
+                ? 'rounded-[3px] ring-1 ring-charcoal/25 bg-warm-white/60 px-1.5'
                 : '',
             ]"
           >
-            <!-- Card Header: Title + Subtle Icon Actions (Export, Expand) + Badges -->
-            <div class="flex flex-col gap-2">
-              <figcaption class="flex flex-col gap-1.5 min-w-0">
+            <!-- Card Header: Title + Subtle Icon Actions (Info, Export, Expand) -->
+            <div class="flex flex-col gap-1.5">
+              <figcaption class="flex flex-col gap-1 min-w-0">
                 <!-- Title & Units + Right-Aligned Borderless Icon Actions -->
                 <div class="flex items-start justify-between gap-2 min-w-0">
                   <div class="flex flex-col gap-0.5 min-w-0">
@@ -1442,16 +1413,17 @@ onBeforeUnmount(() => {
 
                     <div
                       v-if="longUnitLabel(chart, origIdx) || longSecondaryUnitLabel(chart, origIdx)"
-                      class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-stone-gray"
+                      class="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-stone-gray"
                     >
                       <span v-if="longUnitLabel(chart, origIdx)">
-                        Unit: {{ longUnitLabel(chart, origIdx) }}
+                        {{ longUnitLabel(chart, origIdx) }}
                       </span>
                       <span v-if="longSecondaryUnitLabel(chart, origIdx)">
+                        ·
                         {{
                           isScatterChartPayload(chart)
                             ? longSecondaryUnitLabel(chart, origIdx)
-                            : `Right axis: ${longSecondaryUnitLabel(chart, origIdx)}`
+                            : `Right: ${longSecondaryUnitLabel(chart, origIdx)}`
                         }}
                       </span>
                     </div>
@@ -1489,8 +1461,11 @@ onBeforeUnmount(() => {
 
                       <div
                         role="tooltip"
-                        class="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute right-0 top-full mt-1.5 z-30 w-[260px] rounded-lg border border-border-gray bg-white p-2.5 shadow-lg font-mono text-[10.5px] text-charcoal flex flex-col gap-2"
+                        class="invisible opacity-0 pointer-events-none group-hover:visible group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:visible group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity duration-150 absolute right-0 top-full pt-1.5 z-30"
                       >
+                        <div
+                          class="w-[260px] rounded-[3px] border border-silver bg-white p-2.5 shadow-md font-mono text-[10.5px] text-charcoal select-text flex flex-col gap-2"
+                        >
                         <div v-if="chart.source" class="flex flex-col gap-1">
                           <span
                             class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
@@ -1520,13 +1495,14 @@ onBeforeUnmount(() => {
                               :key="badge.key"
                               :title="badge.tooltip"
                               :class="[
-                                'font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap',
+                                'font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap',
                                 diagnosticBadgeClass(badge.tone),
                               ]"
                             >
                               {{ badge.label }}
                             </span>
                           </div>
+                        </div>
                         </div>
                       </div>
                     </div>

@@ -4,8 +4,8 @@ body {
   margin: 0;
   padding: 0;
   height: 100%;
-  background-color: var(--white, #ffffff);
-  color: var(--black, #1c1c1c);
+  background-color: var(--color-white, #ffffff);
+  color: var(--color-black, #1c1c1c);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -23,13 +23,13 @@ body {
 }
 
 a {
-  color: var(--black, #1c1c1c);
+  color: var(--color-black, #1c1c1c);
   text-decoration: none;
   transition: color 0.15s ease;
 }
 
 a:hover {
-  color: var(--medium-gray, #555555);
+  color: var(--color-medium-gray, #555555);
 }
 
 button {

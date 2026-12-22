@@ -293,10 +293,10 @@ const applyFullDiagnostics = () => {
 </script>
 
 <template>
-  <!-- Compact Right-Side Vertical Rail Layout -->
+  <!-- Quiet Right-Side Vertical Rail Layout -->
   <div
     v-if="layout === 'rail'"
-    class="relative shrink-0 w-8 flex flex-col items-center gap-2 pt-0.5 select-none"
+    class="relative shrink-0 w-7 flex flex-col items-center gap-2 pt-0.5 select-none opacity-45 group-hover/fig:opacity-100 focus-within:opacity-100 transition-opacity duration-150"
   >
     <!-- Layers Icon Button -->
     <button
@@ -307,10 +307,10 @@ const applyFullDiagnostics = () => {
       :title="`Layers (${activeCount} active)`"
       @click.stop="isOpen = !isOpen"
       :class="[
-        'relative w-8 h-8 inline-flex items-center justify-center rounded-md border transition cursor-pointer',
+        'relative w-7 h-7 inline-flex items-center justify-center rounded-[3px] border-none transition cursor-pointer',
         isOpen || activeCount > 0
-          ? 'bg-black border-black text-white'
-          : 'bg-white border-border-gray text-graphite hover:border-smoke hover:text-black',
+          ? 'bg-black text-white'
+          : 'bg-transparent text-stone-gray hover:bg-sand hover:text-black',
       ]"
     >
       <svg
@@ -341,7 +341,7 @@ const applyFullDiagnostics = () => {
       v-if="canUsePlot"
       role="group"
       aria-label="Chart render engine"
-      class="w-8 flex flex-col items-stretch rounded-md border border-border-gray bg-sand p-0.5 gap-0.5"
+      class="w-7 flex flex-col items-stretch gap-0.5 pt-1 border-t border-light-gray"
     >
       <button
         type="button"
@@ -378,7 +378,7 @@ const applyFullDiagnostics = () => {
       v-if="canHorizonZoom"
       role="group"
       aria-label="Chart time horizon"
-      class="w-8 flex flex-col items-stretch rounded-md border border-border-gray bg-sand p-0.5 gap-0.5"
+      class="w-7 flex flex-col items-stretch gap-0.5 pt-1 border-t border-light-gray"
     >
       <button
         v-for="h in horizonPresets"
@@ -402,7 +402,7 @@ const applyFullDiagnostics = () => {
     <div
       v-if="isOpen && hasAnyLayerToggle"
       @click.stop
-      class="absolute right-full top-0 mr-2 z-30 w-[290px] sm:w-[320px] max-h-[360px] overflow-y-auto p-3 rounded-lg bg-white border border-border-gray shadow-lg flex flex-col gap-3"
+      class="absolute right-full top-0 mr-2 z-30 w-[290px] sm:w-[320px] max-h-[360px] overflow-y-auto p-3 rounded-[3px] bg-white border border-silver shadow-lg flex flex-col gap-3"
     >
       <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-light-gray">
         <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-stone-gray font-semibold">

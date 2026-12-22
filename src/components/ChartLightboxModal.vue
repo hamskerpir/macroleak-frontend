@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
-import * as echarts from 'echarts'
-import AppButton from '@/components/AppButton.vue'
+import * as echarts from '@/charts/echarts/echarts'
 import ChartLayersControl from '@/components/ChartLayersControl.vue'
 import ObservablePlotChart, {
   type ChartRenderEngine,
@@ -168,60 +167,41 @@ onBeforeUnmount(() => {
       aria-modal="true"
       :aria-label="chart.title"
       @click.self="emit('close')"
-      class="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6"
+      class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-6"
     >
       <div
-        class="w-[min(96vw,1480px)] max-h-[94vh] bg-white rounded-2xl border border-silver shadow-2xl flex flex-col overflow-hidden"
+        class="w-[min(96vw,1480px)] max-h-[94vh] bg-white rounded-[3px] border border-silver shadow-xl flex flex-col overflow-hidden"
       >
-        <!-- Widescreen Presentation Header -->
+        <!-- Header -->
         <header
-          class="px-5 py-3.5 border-b border-border-gray bg-warm-white flex flex-wrap items-start justify-between gap-3 shrink-0"
+          class="px-5 py-3 border-b border-border-gray bg-white flex flex-wrap items-start justify-between gap-3 shrink-0"
         >
-          <div class="flex flex-col gap-1 min-w-0">
-            <div class="flex flex-wrap items-center gap-2">
-              <span
-                class="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] px-2 py-0.5 rounded bg-sand border border-border-gray text-charcoal"
-              >
-                Fig. {{ chartIndex + 1 }} · 16:9 Presentation View
-              </span>
-              <span
-                v-if="chart.unit"
-                class="font-mono text-[11px] px-2 py-0.5 rounded bg-white border border-border-gray text-graphite"
-              >
-                {{ rebased ? `Index (${rebaseBasePeriod || 'start'} = 100)` : chart.unit }}
-              </span>
-              <span
-                v-if="chart.generated_by_skill"
-                class="font-mono text-[11px] px-2 py-0.5 rounded bg-sand border border-border-gray text-chart-cobalt"
-              >
-                Skill: {{ chart.generated_by_skill }}
-              </span>
-              <span
-                v-if="chart.renderer_hint"
-                class="font-mono text-[10.5px] px-2 py-0.5 rounded bg-white border border-border-gray text-chart-emerald"
-              >
-                {{ chart.renderer_hint }}
-              </span>
-            </div>
-            <h2 class="m-0 font-serif font-normal text-[20px] sm:text-[23px] leading-snug text-black">
+          <div class="flex flex-col gap-0.5 min-w-0">
+            <h2 class="m-0 font-sans font-semibold text-[17px] sm:text-[19px] leading-snug tracking-[-0.01em] text-black">
               {{ chart.title }}
             </h2>
+            <span
+              v-if="chart.unit"
+              class="font-mono text-[11px] text-stone-gray"
+            >
+              {{ rebased ? `Index (${rebaseBasePeriod || 'start'} = 100)` : chart.unit }}
+            </span>
           </div>
 
-          <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
             <!-- Dual-Engine Switcher: ECharts | Plot SVG -->
             <div
               v-if="canUsePlot"
               role="group"
               aria-label="Chart visualization engine"
-              class="inline-flex items-center rounded-lg border border-border-gray bg-sand p-0.5"
+              class="inline-flex items-center rounded-[3px] border border-border-gray bg-warm-white p-0.5"
             >
               <button
                 type="button"
                 :aria-pressed="activeEngine === 'echarts'"
                 @click="emit('update:engine', 'echarts')"
                 :class="[
-                  'px-2.5 py-1 rounded-md font-mono text-[11px] font-medium transition cursor-pointer border-none',
+                  'px-2 py-0.5 rounded-[2px] font-mono text-[11px] font-medium transition-colors cursor-pointer border-none',
                   activeEngine === 'echarts'
                     ? 'bg-white text-black shadow-2xs'
                     : 'bg-transparent text-stone-gray hover:text-black',
@@ -234,7 +214,7 @@ onBeforeUnmount(() => {
                 :aria-pressed="activeEngine === 'plot'"
                 @click="emit('update:engine', 'plot')"
                 :class="[
-                  'px-2.5 py-1 rounded-md font-mono text-[11px] font-medium transition cursor-pointer border-none',
+                  'px-2 py-0.5 rounded-[2px] font-mono text-[11px] font-medium transition-colors cursor-pointer border-none',
                   activeEngine === 'plot'
                     ? 'bg-white text-black shadow-2xs'
                     : 'bg-transparent text-stone-gray hover:text-black',
@@ -244,28 +224,55 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <AppButton variant="compact" @click="emit('export-csv')" title="Export aligned CSV panel">
-              Export CSV
-            </AppButton>
-            <AppButton
-              v-if="canUsePlot"
-              variant="compact"
-              @click="emit('export-svg')"
-              title="Download pure publication-grade vector SVG"
+            <div class="inline-flex items-center rounded-[3px] border border-border-gray divide-x divide-border-gray bg-white">
+              <button
+                type="button"
+                @click="emit('export-csv')"
+                title="Export aligned CSV panel"
+                class="px-2 py-1 font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition-colors cursor-pointer"
+              >
+                CSV
+              </button>
+              <button
+                v-if="canUsePlot"
+                type="button"
+                @click="emit('export-svg')"
+                title="Download vector SVG"
+                class="px-2 py-1 font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition-colors cursor-pointer"
+              >
+                SVG
+              </button>
+              <button
+                v-if="activeEngine === 'echarts'"
+                type="button"
+                @click="downloadHighResPng"
+                title="Save 2x PNG snapshot"
+                class="px-2 py-1 font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition-colors cursor-pointer"
+              >
+                PNG
+              </button>
+            </div>
+
+            <button
+              type="button"
+              aria-label="Close fullscreen chart"
+              title="Close (Esc)"
+              @click="emit('close')"
+              class="w-7 h-7 inline-flex items-center justify-center rounded-[3px] text-stone-gray hover:text-black hover:bg-warm-white transition-colors cursor-pointer"
             >
-              Save SVG
-            </AppButton>
-            <AppButton
-              v-if="activeEngine === 'echarts'"
-              variant="compact"
-              @click="downloadHighResPng"
-              title="Save 2x PNG snapshot"
-            >
-              Save PNG
-            </AppButton>
-            <AppButton variant="outline" @click="emit('close')" class="!px-3 !py-1.5 !text-[12px]">
-              Close (Esc)
-            </AppButton>
+              <svg
+                aria-hidden="true"
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+              >
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
           </div>
         </header>
 
@@ -277,7 +284,7 @@ onBeforeUnmount(() => {
             canSpreadFill ||
             (chart.available_layers && chart.available_layers.length > 0)
           "
-          class="px-5 py-2.5 border-b border-light-gray bg-white flex flex-wrap items-start justify-between gap-3 shrink-0"
+          class="px-5 py-2 border-b border-light-gray bg-warm-white/60 flex flex-wrap items-center justify-between gap-2 shrink-0"
         >
           <div class="flex flex-wrap items-center gap-2">
             <!-- Horizon Quick-Zoom Pills -->
@@ -285,7 +292,7 @@ onBeforeUnmount(() => {
               v-if="canHorizonZoom"
               role="group"
               aria-label="Chart time horizon"
-              class="inline-flex items-center rounded-lg border border-border-gray bg-sand p-0.5"
+              class="inline-flex items-center rounded-[3px] border border-border-gray bg-white p-0.5"
             >
               <button
                 v-for="h in HORIZON_OPTIONS"
@@ -293,9 +300,9 @@ onBeforeUnmount(() => {
                 type="button"
                 @click="emit('update:horizon', h)"
                 :class="[
-                  'px-2.5 py-1 rounded-md font-mono text-[11px] font-medium transition cursor-pointer border-none',
+                  'px-2 py-0.5 rounded-[2px] font-mono text-[11px] font-medium transition-colors cursor-pointer border-none',
                   horizon === h
-                    ? 'bg-white text-black shadow-2xs'
+                    ? 'bg-sand text-black'
                     : 'bg-transparent text-stone-gray hover:text-black',
                 ]"
               >
@@ -310,33 +317,13 @@ onBeforeUnmount(() => {
               :aria-pressed="rebased"
               @click="emit('update:rebased', !rebased)"
               :class="[
-                'px-2.5 py-1 rounded-lg border font-mono text-[11px] font-medium transition cursor-pointer',
+                'px-2 py-1 rounded-[3px] border font-mono text-[11px] font-medium transition-colors cursor-pointer',
                 rebased
                   ? 'bg-black border-black text-white'
                   : 'bg-white border-border-gray text-charcoal hover:border-smoke',
               ]"
             >
               Rebase 100{{ rebased && rebaseBasePeriod ? ` (${rebaseBasePeriod})` : '' }}
-            </button>
-
-            <!-- 2-Line Spread Fill Toggle -->
-            <button
-              v-if="canSpreadFill"
-              type="button"
-              :aria-pressed="spreadFill"
-              @click="emit('update:spreadFill', !spreadFill)"
-              :class="[
-                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer',
-                spreadFill
-                  ? 'bg-black border-black text-white'
-                  : 'bg-white border-border-gray text-charcoal hover:border-smoke',
-              ]"
-            >
-              <span
-                aria-hidden="true"
-                class="inline-block w-2 h-2 rounded-full bg-gradient-to-r from-chart-emerald to-chart-vermilion"
-              ></span>
-              Spread Fill
             </button>
           </div>
 
@@ -355,10 +342,10 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 16:9 High-Resolution ECharts / Observable Plot Stage -->
-        <div class="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 bg-white flex flex-col gap-2.5">
+        <div class="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 bg-white flex flex-col gap-2">
           <div
             v-if="activeEngine === 'plot'"
-            class="w-full aspect-video max-h-[68vh] min-h-[360px] bg-white border border-light-gray rounded-xl overflow-hidden"
+            class="w-full aspect-video max-h-[68vh] min-h-[360px] bg-white border border-light-gray rounded-[3px] overflow-hidden"
           >
             <ObservablePlotChart
               :chart="preparedChart ?? chart"
@@ -370,22 +357,16 @@ onBeforeUnmount(() => {
           <div
             v-else
             ref="canvasEl"
-            class="w-full aspect-video max-h-[68vh] min-h-[360px] bg-white border border-light-gray rounded-xl"
+            class="w-full aspect-video max-h-[68vh] min-h-[360px] bg-white border border-light-gray rounded-[3px]"
           ></div>
 
           <footer
-            class="flex flex-wrap items-center justify-between gap-2 text-[12px] text-stone-gray px-1"
+            class="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-stone-gray px-0.5"
           >
-            <span v-if="chart.source">Source: {{ chart.source }}</span>
-            <span v-if="activeEngine === 'plot'" class="font-mono text-[11px] ml-auto">
-              Esc to exit
+            <span v-if="chart.source" class="font-mono text-[11px] select-text">
+              {{ chart.source }}
             </span>
-            <span v-else-if="chart.chart_type === 'heatmap'" class="font-mono text-[11px] ml-auto">
-              Diverging robust Z-score scale (−3.0σ cold · 0σ neutral · +3.0σ hot) · Esc to exit fullscreen
-            </span>
-            <span v-else class="font-mono text-[11px] ml-auto">
-              Ctrl + wheel to zoom · Esc to exit fullscreen
-            </span>
+            <span class="font-mono text-[10.5px] ml-auto text-stone-gray/80">Esc</span>
           </footer>
         </div>
       </div>

@@ -332,20 +332,20 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4 select-text" style="user-select: text">
+  <div class="flex flex-col border-t border-border-gray select-text" style="user-select: text">
     <!-- Collapsible Notes Section (collapsed by default) -->
     <section
       v-if="hasNotes"
       aria-label="Report notes"
-      class="rounded-xl border border-border-gray bg-warm-white overflow-hidden"
+      class="border-b border-border-gray"
     >
-      <div class="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          :aria-expanded="notesExpanded"
-          @click="notesExpanded = !notesExpanded"
-          class="inline-flex items-center gap-2 bg-transparent border-none p-0 text-left cursor-pointer group"
-        >
+      <button
+        type="button"
+        :aria-expanded="notesExpanded"
+        @click="notesExpanded = !notesExpanded"
+        class="w-full py-2.5 flex items-center justify-between gap-2 bg-transparent border-none text-left cursor-pointer group"
+      >
+        <span class="inline-flex items-center gap-2">
           <span
             aria-hidden="true"
             :class="[
@@ -356,25 +356,16 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
             ▸
           </span>
           <span
-            class="text-[11.5px] uppercase tracking-[0.08em] font-semibold text-charcoal group-hover:text-black transition"
+            class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-graphite group-hover:text-black transition"
           >
             Notes ({{ notesCount }})
           </span>
-        </button>
-
-        <button
-          type="button"
-          :aria-expanded="notesExpanded"
-          @click="notesExpanded = !notesExpanded"
-          class="px-2.5 py-1 rounded-md border border-border-gray bg-white hover:border-smoke text-[11.5px] font-medium text-charcoal transition cursor-pointer"
-        >
-          {{ notesExpanded ? 'Hide' : 'Show' }}
-        </button>
-      </div>
+        </span>
+      </button>
 
       <div
         v-if="notesExpanded"
-        class="px-3.5 pb-3.5 pt-2.5 border-t border-light-gray flex flex-col gap-3 select-text"
+        class="pb-3.5 pl-4 flex flex-col gap-3 select-text"
         style="user-select: text"
       >
         <div
@@ -412,15 +403,15 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
     <section
       v-if="normalizedDatasets.length > 0"
       aria-label="Report datasets"
-      class="rounded-xl border border-border-gray bg-warm-white overflow-hidden"
+      class="border-b border-border-gray"
     >
-      <div class="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          :aria-expanded="datasetsExpanded"
-          @click="datasetsExpanded = !datasetsExpanded"
-          class="inline-flex items-center gap-2 bg-transparent border-none p-0 text-left cursor-pointer group"
-        >
+      <button
+        type="button"
+        :aria-expanded="datasetsExpanded"
+        @click="datasetsExpanded = !datasetsExpanded"
+        class="w-full py-2.5 flex items-center justify-between gap-2 bg-transparent border-none text-left cursor-pointer group"
+      >
+        <span class="inline-flex items-center gap-2">
           <span
             aria-hidden="true"
             :class="[
@@ -431,7 +422,7 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
             ▸
           </span>
           <span
-            class="text-[11.5px] uppercase tracking-[0.08em] font-semibold text-charcoal group-hover:text-black transition"
+            class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-graphite group-hover:text-black transition"
           >
             Datasets ({{ normalizedDatasets.length }})
           </span>
@@ -441,27 +432,18 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
           >
             {{ datasetOriginCounts.source }} source · {{ datasetOriginCounts.derived }} derived
           </span>
-        </button>
-
-        <button
-          type="button"
-          :aria-expanded="datasetsExpanded"
-          @click="datasetsExpanded = !datasetsExpanded"
-          class="px-2.5 py-1 rounded-md border border-border-gray bg-white hover:border-smoke text-[11.5px] font-medium text-charcoal transition cursor-pointer"
-        >
-          {{ datasetsExpanded ? 'Hide' : 'Show' }}
-        </button>
-      </div>
+        </span>
+      </button>
 
       <div
         v-if="datasetsExpanded"
-        class="px-3.5 pb-3.5 pt-2.5 border-t border-light-gray flex flex-col gap-2.5 select-text"
+        class="pb-3.5 pl-4 flex flex-col divide-y divide-light-gray select-text"
         style="user-select: text"
       >
         <article
           v-for="(ds, idx) in normalizedDatasets"
           :key="`${report.id}-ds-${ds.filename || ds.dataset || idx}`"
-          class="rounded-lg border border-border-gray bg-white p-3 flex flex-col gap-2.5"
+          class="py-3 first:pt-0.5 flex flex-col gap-2"
         >
           <div class="flex flex-wrap items-start justify-between gap-2.5">
             <div class="flex flex-col gap-1 min-w-0 flex-1">
@@ -552,83 +534,60 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
       </div>
     </section>
 
-    <!-- (b) Methodology & Lineage (full text selection & copyability) -->
+    <!-- (b) Methodology & Lineage (flat hairline layout, full text selection) -->
     <section
       aria-label="Methodology and lineage"
-      class="rounded-xl border border-border-gray bg-warm-white p-3.5 flex flex-col gap-3 select-text"
+      class="py-3 border-b border-border-gray flex flex-col gap-2.5 select-text"
       style="user-select: text"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="m-0 text-[11.5px] uppercase tracking-[0.08em] font-semibold text-charcoal">
+        <h3 class="m-0 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-graphite">
           Methodology &amp; Lineage
         </h3>
-        <span
-          :class="[
-            'font-mono text-[10.5px] font-medium px-2 py-0.5 rounded-full border',
-            executionModeBadge.tone === 'emerald'
-              ? 'bg-chart-emerald/10 border-chart-emerald/30 text-chart-emerald'
-              : executionModeBadge.tone === 'cobalt'
-                ? 'bg-chart-cobalt/10 border-chart-cobalt/30 text-chart-cobalt'
-                : 'bg-sand border-border-gray text-graphite',
-          ]"
-        >
-          {{ executionModeBadge.label }}
+        <span class="font-mono text-[11px] text-stone-gray tabular-nums">
+          {{ formattedTimestamp }}
+          <span v-if="totalSkillDurationMs !== null"> · {{ totalSkillDurationMs }} ms</span>
         </span>
       </div>
 
-      <!-- Process Metadata Grid -->
+      <!-- Flat Process Metadata Grid -->
       <dl
-        class="m-0 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-light-gray bg-white p-3 text-[12px]"
+        class="m-0 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-[12px]"
       >
         <div class="flex flex-col gap-0.5 min-w-0">
-          <dt class="text-[10.5px] uppercase tracking-[0.06em] text-stone-gray font-medium">
+          <dt class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray">
             Report ID
           </dt>
-          <dd class="m-0 font-mono text-[11.5px] text-black break-all">
+          <dd class="m-0 font-mono text-[11px] text-black break-all">
             {{ report.id }}
           </dd>
         </div>
 
-        <div class="flex flex-col gap-0.5 min-w-0">
-          <dt class="text-[10.5px] uppercase tracking-[0.06em] text-stone-gray font-medium">
-            Generated / Timing
+        <div v-if="report.prompt || report.kicker" class="flex flex-col gap-0.5 min-w-0">
+          <dt class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray">
+            Context
           </dt>
-          <dd class="m-0 font-mono text-[11.5px] text-charcoal">
-            {{ formattedTimestamp }}
-            <span v-if="totalSkillDurationMs !== null" class="text-stone-gray">
-              · {{ totalSkillDurationMs }} ms skills
-            </span>
-          </dd>
-        </div>
-
-        <div v-if="report.prompt || report.kicker" class="flex flex-col gap-0.5 min-w-0 sm:col-span-2">
-          <dt class="text-[10.5px] uppercase tracking-[0.06em] text-stone-gray font-medium">
-            Playbook / Query
-          </dt>
-          <dd class="m-0 text-[12.5px] text-charcoal leading-snug">
+          <dd class="m-0 text-[12px] text-charcoal leading-snug">
             {{ report.prompt || report.kicker }}
           </dd>
         </div>
 
         <div v-if="citations.length > 0" class="flex flex-col gap-1 min-w-0 sm:col-span-2">
-          <dt class="text-[10.5px] uppercase tracking-[0.06em] text-stone-gray font-medium">
-            Citations &amp; Sources
+          <dt class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray">
+            Sources
           </dt>
-          <dd class="m-0 flex flex-wrap items-center gap-1.5">
+          <dd class="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
             <template v-for="(cit, cIdx) in citations" :key="`${cit.source}-${cIdx}`">
               <a
                 v-if="cit.url"
                 :href="cit.url"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sand border border-border-gray text-[11.5px] text-charcoal hover:border-smoke hover:text-black transition no-underline"
+                class="text-charcoal underline decoration-silver underline-offset-3 hover:text-black hover:decoration-black transition"
               >
-                {{ cit.source }} <span aria-hidden="true">↗</span>
+                {{ cit.source }} ↗
               </a>
-              <span
-                v-else
-                class="inline-flex items-center px-2 py-0.5 rounded bg-sand border border-border-gray text-[11.5px] text-charcoal"
-              >
+              <span v-else class="text-charcoal">
                 {{ cit.source }}
               </span>
             </template>
@@ -639,7 +598,7 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
       <!-- Methodology Notes (report.about) -->
       <div
         v-if="report.about && report.about.length > 0"
-        class="flex flex-col gap-1.5 text-[12.5px] leading-relaxed text-graphite"
+        class="flex flex-col gap-1.5 text-[12.5px] leading-relaxed text-graphite pt-1"
       >
         <p
           v-for="(note, nIdx) in report.about"
@@ -655,16 +614,16 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
     <section
       v-if="parsedSkills.length > 0"
       aria-label="Analytical skills"
-      class="rounded-xl border border-border-gray bg-warm-white overflow-hidden select-text"
+      class="border-b border-border-gray select-text"
       style="user-select: text"
     >
-      <div class="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          :aria-expanded="skillsExpanded"
-          @click="skillsExpanded = !skillsExpanded"
-          class="inline-flex items-center gap-2 bg-transparent border-none p-0 text-left cursor-pointer group"
-        >
+      <button
+        type="button"
+        :aria-expanded="skillsExpanded"
+        @click="skillsExpanded = !skillsExpanded"
+        class="w-full py-2.5 flex items-center justify-between gap-2 bg-transparent border-none text-left cursor-pointer group"
+      >
+        <span class="inline-flex items-center gap-2">
           <span
             aria-hidden="true"
             :class="[
@@ -675,34 +634,25 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
             ▸
           </span>
           <span
-            class="text-[11.5px] uppercase tracking-[0.08em] font-semibold text-charcoal group-hover:text-black transition"
+            class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-graphite group-hover:text-black transition"
           >
             Analytical Skills ({{ parsedSkills.length }})
           </span>
           <span class="font-mono text-[11px] text-stone-gray">
             {{ parsedSkills.filter((p) => p.skill.status === 'executed').length }} executed
           </span>
-        </button>
-
-        <button
-          type="button"
-          :aria-expanded="skillsExpanded"
-          @click="skillsExpanded = !skillsExpanded"
-          class="px-2.5 py-1 rounded-md border border-border-gray bg-white hover:border-smoke text-[11.5px] font-medium text-charcoal transition cursor-pointer"
-        >
-          {{ skillsExpanded ? 'Hide' : 'Show' }}
-        </button>
-      </div>
+        </span>
+      </button>
 
       <div
         v-if="skillsExpanded"
-        class="px-3.5 pb-3.5 pt-2.5 border-t border-light-gray flex flex-col gap-2.5 select-text"
+        class="pb-3.5 pl-4 flex flex-col divide-y divide-light-gray select-text"
         style="user-select: text"
       >
         <article
           v-for="(card, sIdx) in parsedSkills"
           :key="`${card.skill.skill_id}-${sIdx}`"
-          class="rounded-lg border border-border-gray bg-white p-3 flex flex-col gap-2.5"
+          class="py-3 first:pt-0.5 flex flex-col gap-2"
         >
           <!-- Skill Card Header -->
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -814,16 +764,16 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
     <section
       v-if="diagnosticsSummary.length > 0"
       aria-label="Series diagnostics"
-      class="rounded-xl border border-border-gray bg-warm-white overflow-hidden select-text"
+      class="border-b border-border-gray select-text"
       style="user-select: text"
     >
-      <div class="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          :aria-expanded="diagnosticsExpanded"
-          @click="diagnosticsExpanded = !diagnosticsExpanded"
-          class="inline-flex items-center gap-2 bg-transparent border-none p-0 text-left cursor-pointer group"
-        >
+      <button
+        type="button"
+        :aria-expanded="diagnosticsExpanded"
+        @click="diagnosticsExpanded = !diagnosticsExpanded"
+        class="w-full py-2.5 flex items-center justify-between gap-2 bg-transparent border-none text-left cursor-pointer group"
+      >
+        <span class="inline-flex items-center gap-2">
           <span
             aria-hidden="true"
             :class="[
@@ -834,67 +784,56 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
             ▸
           </span>
           <span
-            class="text-[11.5px] uppercase tracking-[0.08em] font-semibold text-charcoal group-hover:text-black transition"
+            class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-graphite group-hover:text-black transition"
           >
             Series Diagnostics ({{ diagnosticsSummary.length }})
           </span>
-        </button>
-
-        <button
-          type="button"
-          :aria-expanded="diagnosticsExpanded"
-          @click="diagnosticsExpanded = !diagnosticsExpanded"
-          class="px-2.5 py-1 rounded-md border border-border-gray bg-white hover:border-smoke text-[11.5px] font-medium text-charcoal transition cursor-pointer"
-        >
-          {{ diagnosticsExpanded ? 'Hide' : 'Show' }}
-        </button>
-      </div>
+        </span>
+      </button>
 
       <div
         v-if="diagnosticsExpanded"
-        class="px-3.5 pb-3.5 pt-2.5 border-t border-light-gray grid grid-cols-1 sm:grid-cols-2 gap-2.5 select-text"
+        class="pb-3.5 pl-4 overflow-x-auto select-text"
         style="user-select: text"
       >
-        <article
-          v-for="(diag, dIdx) in diagnosticsSummary"
-          :key="`${diag.filename}-${diag.series_name}-${dIdx}`"
-          class="rounded-lg border border-border-gray bg-white p-3 flex flex-col gap-2"
-        >
-          <div class="flex flex-wrap items-start justify-between gap-2">
-            <div class="flex flex-col gap-0.5 min-w-0">
-              <span class="font-sans text-[12.5px] font-semibold text-black leading-snug">
-                {{ diag.series_name }}
-              </span>
-              <span class="font-mono text-[10.5px] text-stone-gray truncate">
-                {{ diag.filename }}
-              </span>
-            </div>
-            <span
-              class="font-mono text-[10.5px] px-2 py-0.5 rounded-full bg-sand border border-border-gray text-charcoal shrink-0"
+        <table class="w-full border-collapse text-left text-[12px]">
+          <thead>
+            <tr class="border-b border-border-gray font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray">
+              <th class="py-1.5 pr-3 font-medium">Series</th>
+              <th class="py-1.5 pr-3 font-medium">Stationarity</th>
+              <th class="py-1.5 pr-3 font-medium">Nature</th>
+              <th class="py-1.5 font-medium">Breaks / Seasonality</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-light-gray">
+            <tr
+              v-for="(diag, dIdx) in diagnosticsSummary"
+              :key="`${diag.filename}-${diag.series_name}-${dIdx}`"
             >
-              {{ diag.stationarity_verdict }}
-            </span>
-          </div>
-
-          <div class="rounded-md border border-light-gray overflow-hidden">
-            <table class="w-full border-collapse text-left">
-              <tbody>
-                <tr
-                  v-for="(row, rIdx) in diagnosticMetrics(diag)"
-                  :key="`${diag.series_name}-dm-${rIdx}`"
-                  class="border-t first:border-t-0 border-light-gray"
+              <td class="py-1.5 pr-3 align-top">
+                <div class="font-medium text-black leading-snug">{{ diag.series_name }}</div>
+                <div class="font-mono text-[10.5px] text-stone-gray">{{ diag.filename }}</div>
+              </td>
+              <td class="py-1.5 pr-3 font-mono text-[11px] text-charcoal align-top whitespace-nowrap">
+                {{ diag.stationarity_verdict }}
+              </td>
+              <td class="py-1.5 pr-3 font-mono text-[11px] text-stone-gray align-top whitespace-nowrap">
+                {{ diag.nature || '—' }}
+              </td>
+              <td class="py-1.5 font-mono text-[11px] text-stone-gray align-top">
+                <span v-if="diag.break_periods && diag.break_periods.length">
+                  {{ diag.break_periods.join(', ') }}
+                </span>
+                <span v-else>—</span>
+                <span
+                  v-if="typeof diag.seasonality_strength === 'number' && Number.isFinite(diag.seasonality_strength)"
                 >
-                  <td class="px-2 py-1 text-[11px] text-graphite w-[45%]">
-                    {{ row.label }}
-                  </td>
-                  <td class="px-2 py-1 font-mono text-[11px] text-black break-words">
-                    {{ row.value }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </article>
+                  · seas {{ Math.round(diag.seasonality_strength * 100) }}%
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </section>
   </div>

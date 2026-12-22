@@ -1,4 +1,4 @@
-import * as echarts from 'echarts'
+import * as echarts from '@/charts/echarts/echarts'
 import type {
   ChartAnnotation,
   ChartLayerMeta,

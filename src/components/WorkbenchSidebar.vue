@@ -225,25 +225,18 @@ const playbookTooltip = (id: string): string => {
   >
     <!-- Top Header + Collapse Button -->
     <div
-      class="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-border-gray/80 shrink-0"
+      class="flex items-center justify-between gap-2 px-3 py-2 border-b border-border-gray/80 shrink-0"
     >
-      <div class="flex items-center gap-1.5 min-w-0">
-        <span class="font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-black">
-          Workbench
-        </span>
-        <span
-          class="font-mono text-[9.5px] px-1.5 py-0.5 rounded bg-white border border-border-gray text-chart-emerald font-semibold"
-        >
-          0-LLM
-        </span>
-      </div>
+      <span class="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-graphite">
+        Navigator
+      </span>
 
       <button
         type="button"
         aria-label="Collapse workbench sidebar"
         title="Collapse sidebar so charts take full width"
         @click="emit('update:open', false)"
-        class="inline-flex items-center justify-center w-7 h-7 rounded-md text-stone-gray hover:text-black hover:bg-pebble transition cursor-pointer bg-transparent border-none"
+        class="inline-flex items-center justify-center w-6 h-6 rounded-[3px] text-stone-gray opacity-65 hover:opacity-100 hover:text-black hover:bg-pebble transition cursor-pointer bg-transparent border-none"
       >
         <svg
           aria-hidden="true"
@@ -307,7 +300,7 @@ const playbookTooltip = (id: string): string => {
             aria-label="Target sovereign economy"
             :value="selectedCountry"
             @change="onCountryChange"
-            class="w-full rounded-lg border border-border-gray bg-white px-2 py-1 font-mono text-[11px] font-medium text-black hover:border-black focus:outline-none focus:border-black transition cursor-pointer"
+            class="w-full rounded-[3px] border border-border-gray bg-white px-2 py-1 font-mono text-[11px] font-medium text-black hover:border-smoke focus:outline-none focus:border-black transition cursor-pointer"
           >
             <optgroup
               v-for="group in SOVEREIGN_COUNTRY_GROUPS"
@@ -334,7 +327,7 @@ const playbookTooltip = (id: string): string => {
             aria-label="Peer comparator economy"
             :value="selectedPeer"
             @change="onPeerChange"
-            class="w-full rounded-lg border border-border-gray bg-white px-2 py-1 font-mono text-[11px] font-medium text-black hover:border-black focus:outline-none focus:border-black transition cursor-pointer"
+            class="w-full rounded-[3px] border border-border-gray bg-white px-2 py-1 font-mono text-[11px] font-medium text-black hover:border-smoke focus:outline-none focus:border-black transition cursor-pointer"
           >
             <optgroup
               v-for="group in SOVEREIGN_COUNTRY_GROUPS"
@@ -361,7 +354,7 @@ const playbookTooltip = (id: string): string => {
           <div
             role="group"
             aria-label="Playbook historical horizon"
-            class="grid grid-cols-4 rounded-lg border border-border-gray bg-white p-0.5"
+            class="grid grid-cols-4 rounded-[3px] border border-border-gray bg-white p-0.5"
           >
             <button
               v-for="h in PLAYBOOK_HORIZONS"
@@ -370,7 +363,7 @@ const playbookTooltip = (id: string): string => {
               :aria-pressed="selectedHorizon === h.code"
               @click="emit('update:selectedHorizon', h.code)"
               :class="[
-                'py-0.5 rounded font-mono text-[10px] font-medium transition cursor-pointer border-none text-center',
+                'py-0.5 rounded-[2px] font-mono text-[11px] font-medium transition cursor-pointer border-none text-center',
                 selectedHorizon === h.code
                   ? 'bg-black text-white'
                   : 'bg-transparent text-stone-gray hover:text-black',
@@ -400,28 +393,16 @@ const playbookTooltip = (id: string): string => {
             :aria-current="activePlaybookId === item.playbookId ? 'page' : undefined"
             @click="handleLaunch(item.playbookId)"
             :class="[
-              'w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-left transition cursor-pointer border disabled:opacity-65',
+              'w-full flex items-center justify-between gap-2 pl-2.5 pr-2 py-1.5 rounded-[3px] text-left transition cursor-pointer border-y-0 border-r-0 border-l-2 disabled:opacity-65',
               executingPlaybookId === item.playbookId
-                ? 'bg-white border-black text-black shadow-2xs'
+                ? 'bg-white border-l-black text-black font-medium'
                 : activePlaybookId === item.playbookId
-                  ? 'bg-pebble border-silver/70 text-black font-medium'
-                  : 'bg-transparent border-transparent text-charcoal hover:bg-pebble/60 hover:text-black',
+                  ? 'bg-white border-l-black text-black font-medium'
+                  : 'bg-transparent border-l-transparent text-charcoal hover:bg-pebble/60 hover:text-black',
             ]"
           >
-            <span class="flex items-center gap-2 min-w-0">
-              <span
-                :class="[
-                  'shrink-0 w-7 text-center font-mono text-[10px] font-bold py-0.5 rounded',
-                  executingPlaybookId === item.playbookId || activePlaybookId === item.playbookId
-                    ? 'bg-black text-white'
-                    : 'bg-white border border-border-gray text-graphite',
-                ]"
-              >
-                {{ item.code }}
-              </span>
-              <span class="text-[12.5px] leading-tight truncate">
-                {{ lang === 'ru' ? item.shortRu : item.shortEn }}
-              </span>
+            <span class="text-[13px] leading-snug truncate">
+              {{ lang === 'ru' ? item.shortRu : item.shortEn }}
             </span>
 
             <span

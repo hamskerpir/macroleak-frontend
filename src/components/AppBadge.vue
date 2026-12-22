@@ -21,15 +21,15 @@ const emit = defineEmits<{
     type="button"
     @click="emit('click', $event)"
     :class="[
-      'font-sans inline-flex items-center transition select-none cursor-pointer',
+      'font-sans inline-flex items-center transition-colors select-none cursor-pointer rounded-[2px]',
       variant === 'suggestion' &&
-        'px-2.5 py-1 border border-border-gray bg-sand rounded-full text-[12px] text-dark-charcoal hover:border-smoke',
+        'px-2 py-0.5 border border-border-gray bg-sand text-[11.5px] text-dark-charcoal hover:border-smoke',
       variant === 'selected' &&
-        'px-3 py-1 border border-black bg-black text-white rounded-full text-[12px]',
+        'px-2 py-0.5 border border-black bg-black text-white text-[11.5px]',
       variant === 'kicker' &&
-        'text-[11px] uppercase tracking-[0.08em] text-stone-gray font-medium px-2 py-0.5 rounded bg-sand border border-border-gray',
+        'font-mono text-[10.5px] uppercase tracking-[0.06em] text-stone-gray font-medium px-1.5 py-0.5 bg-sand border border-border-gray',
       variant === 'subtle' &&
-        'text-[11px] uppercase tracking-[0.08em] text-stone-gray font-medium',
+        'font-mono text-[10.5px] uppercase tracking-[0.06em] text-stone-gray font-medium',
     ]"
   >
     <slot />
@@ -37,11 +37,11 @@ const emit = defineEmits<{
   <span
     v-else
     :class="[
-      'font-sans inline-flex items-center transition select-none',
+      'font-sans inline-flex items-center select-none rounded-[2px]',
       variant === 'kicker' &&
-        'text-[11px] uppercase tracking-[0.08em] text-stone-gray font-medium px-2 py-0.5 rounded bg-sand border border-border-gray',
+        'font-mono text-[10.5px] uppercase tracking-[0.06em] text-stone-gray font-medium px-1.5 py-0.5 bg-sand border border-border-gray',
       variant === 'subtle' &&
-        'text-[11px] uppercase tracking-[0.08em] text-stone-gray font-medium',
+        'font-mono text-[10.5px] uppercase tracking-[0.06em] text-stone-gray font-medium',
     ]"
   >
     <slot />

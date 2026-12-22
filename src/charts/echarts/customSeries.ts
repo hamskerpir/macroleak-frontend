@@ -1,4 +1,4 @@
-import * as echarts from 'echarts'
+import * as echarts from '@/charts/echarts/echarts'
 
 export const CUSTOM_SERIES_BAND_RIBBON = 'macroBandRibbon'
 export const CUSTOM_SERIES_DIFFERENCE_RIBBON = 'macroDifferenceRibbon'

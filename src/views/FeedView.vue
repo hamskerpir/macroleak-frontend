@@ -1,238 +1,113 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import {
+  fetchLiveFeed,
+  translateFeedItems,
+  type FeedCategory,
+  type FeedItem,
+  type FeedResponse,
+  type FeedSourceCode,
+  type TranslatedFeedItem,
+} from '@/api/feed'
 
-type SourceCode = 'ECB' | 'CNB' | 'Fed' | 'NBP' | 'BIS' | 'OECD'
-type SourceFilter = 'All' | SourceCode
-type Category = 'Policy' | 'Forecast' | 'Speech' | 'Research'
+type SourceFilter = 'All' | FeedSourceCode
 type FeedLanguage = 'EN' | 'RU'
 
-interface FeedItem {
-  id: string
-  source: SourceCode
-  category: Category
-  publishedAgo: string
-  publishedTime: string
-  titleEn: string
-  summaryEn: string
-  titleRu: string
-  summaryRu: string
-  tags: string[]
-}
-
-interface WatchlistRow {
-  label: string
-  sublabel: string
-  value: string
-  change: string
-  direction: 'up' | 'down' | 'flat'
-}
-
-interface PlaybookLink {
-  code: string
-  title: string
-  description: string
-  to: string
-}
-
-const sourceFilters: SourceFilter[] = ['All', 'ECB', 'CNB', 'Fed', 'NBP', 'BIS', 'OECD']
-const categories: Category[] = ['Policy', 'Forecast', 'Speech', 'Research']
+const sourceFilters: SourceFilter[] = ['All', 'ECB', 'Fed', 'BIS', 'CNB', 'OECD']
+const categories: FeedCategory[] = ['Policy', 'Forecast', 'Speech', 'Research']
 
 const selectedSource = ref<SourceFilter>('All')
-const selectedCategory = ref<Category | null>(null)
+const selectedCategory = ref<FeedCategory | null>(null)
 const language = ref<FeedLanguage>('EN')
 
-const sourceBadgeClass: Record<SourceCode, string> = {
-  ECB: 'text-chart-cobalt bg-chart-cobalt/10 border-chart-cobalt/25',
-  CNB: 'text-chart-vermilion bg-chart-vermilion/10 border-chart-vermilion/25',
-  Fed: 'text-chart-slate bg-chart-slate/10 border-chart-slate/25',
-  NBP: 'text-chart-berry bg-chart-berry/10 border-chart-berry/25',
-  BIS: 'text-chart-plum bg-chart-plum/10 border-chart-plum/25',
-  OECD: 'text-chart-emerald bg-chart-emerald/10 border-chart-emerald/25',
+const feedData = ref<FeedResponse | null>(null)
+const loading = ref(false)
+const error = ref<string | null>(null)
+
+const translations = ref<Record<string, TranslatedFeedItem>>({})
+const translating = ref(false)
+const translateError = ref<string | null>(null)
+
+let abortController: AbortController | null = null
+
+const loadFeed = async (refresh = false) => {
+  abortController?.abort()
+  const ctrl = new AbortController()
+  abortController = ctrl
+  loading.value = true
+  error.value = null
+  try {
+    feedData.value = await fetchLiveFeed({ refresh, signal: ctrl.signal })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return
+    error.value = err instanceof Error ? err.message : 'Unable to load central bank RSS feeds.'
+  } finally {
+    if (abortController === ctrl) abortController = null
+    loading.value = false
+  }
 }
 
-const feedItems: FeedItem[] = [
-  {
-    id: 'ecb-dfr-hold',
-    source: 'ECB',
-    category: 'Policy',
-    publishedAgo: '18m ago',
-    publishedTime: '14:15 CET',
-    titleEn: 'Governing Council holds Deposit Facility Rate at 2.50% amid sticky services inflation',
-    summaryEn:
-      'Domestic price pressures remain elevated as negotiated wage growth cools only gradually; future rate decisions stay strictly data-dependent and meeting-by-meeting.',
-    titleRu:
-      'Совет управляющих ЕЦБ сохранил ставку по депозитам на уровне 2,50% на фоне устойчивой инфляции в услугах',
-    summaryRu:
-      'Внутреннее ценовое давление остаётся повышенным при постепенном замедлении роста зарплат; дальнейшие шаги будут зависеть от поступающих данных.',
-    tags: ['EUR', 'DFR 2.50%', 'Services HICP'],
-  },
-  {
-    id: 'cnb-mpr-q4',
-    source: 'CNB',
-    category: 'Forecast',
-    publishedAgo: '52m ago',
-    publishedTime: '13:40 CET',
-    titleEn: 'Monetary Policy Report: Czech GDP seen expanding 2.3% as real household incomes recover',
-    summaryEn:
-      'The Bank Board flags pro-inflationary risks from services and housing imputed rent while external demand from Germany remains subdued through H1.',
-    titleRu:
-      'Доклад о ДКП ЧНБ: рост ВВП Чехии прогнозируется на уровне 2,3% по мере восстановления реальных доходов',
-    summaryRu:
-      'Правление отмечает проинфляционные риски в секторе услуг и жилье при сохранении слабого внешнего спроса со стороны Германии в первом полугодии.',
-    tags: ['CZK', '2W Repo', 'GDP Outlook'],
-  },
-  {
-    id: 'fed-bs-speech',
-    source: 'Fed',
-    category: 'Speech',
-    publishedAgo: '2h ago',
-    publishedTime: '12:10 CET',
-    titleEn: 'FOMC remarks on balance sheet runoff pace and Treasury term premia repricing',
-    summaryEn:
-      'Officials emphasize monitoring reserve scarcity indicators and money-market repo spreads before tapering quantitative tightening further.',
-    titleRu:
-      'Выступление члена FOMC о темпах сокращения баланса и переоценке срочной премии по казначейским облигациям',
-    summaryRu:
-      'Регулятор подчёркивает необходимость отслеживать индикаторы достаточности резервов и спреды РЕПО перед замедлением QT.',
-    tags: ['USD', 'QT', 'UST Term Premia'],
-  },
-  {
-    id: 'nbp-mpc-rate',
-    source: 'NBP',
-    category: 'Policy',
-    publishedAgo: '3h ago',
-    publishedTime: '11:00 CET',
-    titleEn: 'Monetary Policy Council keeps reference rate unchanged at 5.75% on fiscal and wage risks',
-    summaryEn:
-      'Tight labour market conditions and partial unfreezing of regulated energy tariffs keep core CPI above target band despite strong zloty appreciation.',
-    titleRu:
-      'Совет по ДКП НБП сохранил базовую ставку на уровне 5,75% из-за фискальных и зарплатных рисков',
-    summaryRu:
-      'Напряжённый рынок труда и корректировка энерготарифов удерживают базовую инфляцию выше целевого диапазона, несмотря на крепкий злотый.',
-    tags: ['PLN', 'Reference Rate', 'Core CPI'],
-  },
-  {
-    id: 'bis-nbfi-review',
-    source: 'BIS',
-    category: 'Research',
-    publishedAgo: '5h ago',
-    publishedTime: '09:30 CET',
-    titleEn: 'Quarterly Review: Non-bank leverage, FX swap funding, and sovereign yield co-movement',
-    summaryEn:
-      'Cross-border bond funds and hedged institutional mandates increasingly transmit US duration shocks into Euro Area and CEE sovereign curves.',
-    titleRu:
-      'Квартальный обзор БМР: леверидж небанковских институтов, валютные свопы и синхронность суверенных кривых',
-    summaryRu:
-      'Трансграничные облигационные фонды и хеджируемые мандаты усиливают перенос шоков дюрации США на суверенные рынки еврозоны и ЦВЕ.',
-    tags: ['NBFI', 'FX Swaps', 'Sovereign Curves'],
-  },
-  {
-    id: 'oecd-interim-outlook',
-    source: 'OECD',
-    category: 'Forecast',
-    publishedAgo: '7h ago',
-    publishedTime: '07:45 CET',
-    titleEn: 'Interim Economic Outlook: Divergent disinflation and fiscal consolidation paths across Europe',
-    summaryEn:
-      'Debt-service ratios are projected to edge higher through 2027 as low-coupon sovereign issuance rolls over at structurally higher yields.',
-    titleRu:
-      'Промежуточный прогноз ОЭСР: расхождение траекторий дезинфляции и фискальной консолидации в Европе',
-    summaryRu:
-      'Расходы на обслуживание долга продолжат расти до 2027 года по мере рефинансирования выпусков с низким купоном по более высоким доходностям.',
-    tags: ['Fiscal', 'Debt Service', 'EA / CEE'],
-  },
-  {
-    id: 'ecb-rstar-keynote',
-    source: 'ECB',
-    category: 'Speech',
-    publishedAgo: '9h ago',
-    publishedTime: '05:30 CET',
-    titleEn: 'Executive Board keynote: Productivity, terms-of-trade shocks, and neutral rate uncertainty',
-    summaryEn:
-      'Model-based estimates of r* span a wide range, cautioning against over-reliance on point estimates when calibrating policy restrictiveness.',
-    titleRu:
-      'Доклад члена Правления ЕЦБ: производительность, шоки условий торговли и неопределённость нейтральной ставки',
-    summaryRu:
-      'Модельные оценки r* имеют широкий разброс, что требует осторожности при калибровке жёсткости ДКП на основе точечных оценок.',
-    tags: ['r*', 'Terms of Trade', 'Productivity'],
-  },
-]
-
-const watchlist: WatchlistRow[] = [
-  {
-    label: 'ECB DFR',
-    sublabel: 'Euro Area Deposit',
-    value: '2.50%',
-    change: '0 bp',
-    direction: 'flat',
-  },
-  {
-    label: 'CNB 2W Repo',
-    sublabel: 'Czech National Bank',
-    value: '3.75%',
-    change: '-25 bp',
-    direction: 'down',
-  },
-  {
-    label: 'Fed Funds',
-    sublabel: 'US Target Range',
-    value: '4.25–4.50%',
-    change: '0 bp',
-    direction: 'flat',
-  },
-  {
-    label: 'EUR/CZK',
-    sublabel: 'Spot FX',
-    value: '25.14',
-    change: '+0.12%',
-    direction: 'up',
-  },
-  {
-    label: 'EA 10Y-2Y',
-    sublabel: 'Bund Curve Spread',
-    value: '+34 bp',
-    change: '+3 bp',
-    direction: 'up',
-  },
-]
-
-const playbooks: PlaybookLink[] = [
-  {
-    code: 'M0',
-    title: 'Regime Matrix',
-    description: 'Cross-country macro regime & cycle positioning',
-    to: '/desk?playbook=m0_regime_matrix',
-  },
-  {
-    code: 'M1',
-    title: 'Terms of Trade & RGDI',
-    description: 'External price shocks & real gross domestic income',
-    to: '/desk?playbook=m1_tot_rgdi',
-  },
-  {
-    code: 'M4',
-    title: 'Godley Snowball',
-    description: 'Sectoral balances & public debt r−g dynamics',
-    to: '/desk?playbook=m4_godley_snowball',
-  },
-  {
-    code: 'M8',
-    title: 'Competitiveness & BoP',
-    description: 'Unit labour costs, REER & external funding',
-    to: '/desk?playbook=m8_competitiveness_bop',
-  },
-]
-
-const filteredFeed = computed(() =>
-  feedItems.filter((item) => {
+const filteredFeed = computed<FeedItem[]>(() => {
+  const list = feedData.value?.items ?? []
+  return list.filter((item) => {
     const matchesSource = selectedSource.value === 'All' || item.source === selectedSource.value
     const matchesCategory = !selectedCategory.value || item.category === selectedCategory.value
     return matchesSource && matchesCategory
-  }),
-)
+  })
+})
 
-const toggleCategory = (cat: Category) => {
+const ensureRussianTranslations = async () => {
+  if (language.value !== 'RU') return
+  const missing = filteredFeed.value
+    .slice(0, 20)
+    .filter((item) => !translations.value[item.id])
+    .map((item) => ({ id: item.id, title: item.title, summary: item.summary }))
+
+  if (missing.length === 0) return
+
+  translating.value = true
+  translateError.value = null
+  try {
+    const res = await translateFeedItems(missing)
+    const next = { ...translations.value }
+    for (const tr of res.translations) {
+      next[tr.id] = tr
+    }
+    translations.value = next
+  } catch (err) {
+    translateError.value =
+      err instanceof Error ? err.message : 'Translation unavailable (check API key).'
+  } finally {
+    translating.value = false
+  }
+}
+
+watch([language, filteredFeed], () => {
+  if (language.value === 'RU') {
+    void ensureRussianTranslations()
+  }
+})
+
+const displayTitle = (item: FeedItem): string =>
+  language.value === 'RU' ? translations.value[item.id]?.title_ru || item.title : item.title
+
+const displaySummary = (item: FeedItem): string =>
+  language.value === 'RU' ? translations.value[item.id]?.summary_ru || item.summary : item.summary
+
+const formatDate = (iso: string): string => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+const toggleCategory = (cat: FeedCategory) => {
   selectedCategory.value = selectedCategory.value === cat ? null : cat
 }
 
@@ -240,316 +115,269 @@ const resetFilters = () => {
   selectedSource.value = 'All'
   selectedCategory.value = null
 }
+
+const quickPlaybooks = [
+  { title: 'Regime Matrix', to: '/?playbook=m0_regime_matrix' },
+  { title: 'Terms of Trade & RGDI', to: '/?playbook=m1_tot_rgdi' },
+  { title: 'Godley & Debt Snowball', to: '/?playbook=m4_godley_snowball' },
+  { title: 'Competitiveness & BoP', to: '/?playbook=m8_competitiveness_bop' },
+]
+
+onMounted(() => {
+  void loadFeed(false)
+})
+
+onBeforeUnmount(() => {
+  abortController?.abort()
+})
 </script>
 
 <template>
-  <div class="min-h-full bg-warm-white text-black font-sans">
-    <main class="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
-      <div
-        class="grid grid-cols-1 lg:grid-cols-[minmax(0,68fr)_minmax(0,32fr)] gap-6 lg:gap-7 items-start"
-      >
-        <!-- Left Column (~68%): Central Bank & Macro Feed -->
+  <div class="min-h-full bg-white text-black font-sans">
+    <main class="max-w-[1180px] mx-auto px-4 sm:px-6 py-6">
+      <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_280px] gap-8 items-start">
+        <!-- Main Column: Live Central Bank RSS Feed -->
         <section aria-labelledby="feed-heading" class="min-w-0 flex flex-col gap-4">
-          <!-- Feed Header + Language Toggle -->
           <div
-            class="flex flex-wrap items-end justify-between gap-3 pb-3 border-b border-border-gray"
+            class="flex flex-wrap items-baseline justify-between gap-3 pb-3 border-b border-border-gray"
           >
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <h1
-                  id="feed-heading"
-                  class="m-0 font-serif text-[22px] sm:text-[24px] font-bold tracking-tight leading-tight text-black"
-                >
-                  Central Bank &amp; Macro Feed
-                </h1>
-                <span
-                  class="font-mono text-[11px] text-stone-gray bg-sand border border-border-gray px-1.5 py-0.5 rounded"
-                >
-                  {{ filteredFeed.length }}
-                </span>
-              </div>
-              <p class="m-0 mt-1 text-[12.5px] text-stone-gray">
-                Official monetary policy decisions, projections, speeches &amp; institutional
-                research.
-              </p>
+            <div class="flex items-baseline gap-2.5">
+              <h1 id="feed-heading" class="m-0 font-serif text-[22px] font-bold tracking-tight text-black">
+                Central Bank Feed
+              </h1>
+              <span class="font-mono text-[11px] text-stone-gray tabular-nums">
+                {{ filteredFeed.length }} items
+              </span>
             </div>
 
-            <!-- Language Toggle: EN | RU (LLM) -->
-            <div
-              role="group"
-              aria-label="Feed language"
-              class="inline-flex items-center p-0.5 rounded-lg bg-sand border border-border-gray shrink-0"
-            >
+            <div class="flex items-center gap-2">
               <button
                 type="button"
-                @click="language = 'EN'"
-                class="px-2.5 py-1 rounded-md text-[12px] font-medium transition cursor-pointer"
-                :class="
-                  language === 'EN'
-                    ? 'bg-white text-black shadow-2xs border border-border-gray'
-                    : 'text-stone-gray hover:text-black border border-transparent'
-                "
+                :disabled="loading"
+                @click="loadFeed(true)"
+                class="px-2 py-1 rounded-[3px] border border-border-gray bg-white hover:border-smoke font-mono text-[11px] text-graphite hover:text-black transition cursor-pointer disabled:opacity-50"
               >
-                EN
+                {{ loading ? 'Loading…' : 'Refresh' }}
               </button>
-              <button
-                type="button"
-                @click="language = 'RU'"
-                class="px-2.5 py-1 rounded-md text-[12px] font-medium transition cursor-pointer inline-flex items-center gap-1.5"
-                :class="
-                  language === 'RU'
-                    ? 'bg-white text-black shadow-2xs border border-border-gray'
-                    : 'text-stone-gray hover:text-black border border-transparent'
-                "
+
+              <div
+                role="group"
+                aria-label="Feed language"
+                class="inline-flex items-center p-0.5 rounded-[3px] bg-sand border border-border-gray"
               >
-                <span>RU</span>
-                <span
-                  class="font-mono text-[10px] uppercase tracking-[0.04em] px-1 py-px rounded bg-chart-cobalt/10 text-chart-cobalt"
+                <button
+                  type="button"
+                  @click="language = 'EN'"
+                  :class="[
+                    'px-2 py-0.5 rounded-[2px] font-mono text-[11px] transition cursor-pointer border-none',
+                    language === 'EN'
+                      ? 'bg-white text-black font-semibold'
+                      : 'bg-transparent text-stone-gray hover:text-black',
+                  ]"
                 >
-                  LLM
-                </span>
-              </button>
+                  EN
+                </button>
+                <button
+                  type="button"
+                  @click="language = 'RU'"
+                  :class="[
+                    'px-2 py-0.5 rounded-[2px] font-mono text-[11px] transition cursor-pointer border-none',
+                    language === 'RU'
+                      ? 'bg-white text-black font-semibold'
+                      : 'bg-transparent text-stone-gray hover:text-black',
+                  ]"
+                >
+                  RU
+                </button>
+              </div>
             </div>
           </div>
 
-          <!-- Filter Bar: Source Pills + Category Chips -->
-          <div class="flex flex-col gap-2.5">
-            <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Source filter">
+          <!-- Source & Category Filter Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Source filter">
               <button
                 v-for="src in sourceFilters"
                 :key="src"
                 type="button"
                 @click="selectedSource = src"
-                class="px-3 py-1 rounded-full text-[12px] font-medium border transition cursor-pointer"
-                :class="
+                :class="[
+                  'px-2.5 py-1 rounded-[3px] font-mono text-[11px] border transition cursor-pointer',
                   selectedSource === src
-                    ? 'bg-black text-white border-black'
-                    : 'bg-white text-dark-charcoal border-border-gray hover:border-smoke hover:bg-sand'
-                "
+                    ? 'bg-black text-white border-black font-semibold'
+                    : 'bg-white text-graphite border-border-gray hover:border-smoke hover:text-black',
+                ]"
               >
                 {{ src }}
               </button>
             </div>
 
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Category filter">
-                <span
-                  class="text-[11px] uppercase tracking-[0.06em] text-stone-gray font-medium mr-1"
-                >
-                  Category
-                </span>
-                <button
-                  v-for="cat in categories"
-                  :key="cat"
-                  type="button"
-                  @click="toggleCategory(cat)"
-                  class="px-2.5 py-0.5 rounded text-[11.5px] font-medium border transition cursor-pointer"
-                  :class="
-                    selectedCategory === cat
-                      ? 'bg-charcoal text-white border-charcoal'
-                      : 'bg-sand text-graphite border-border-gray hover:border-smoke hover:text-black'
-                  "
-                >
-                  {{ cat }}
-                </button>
-              </div>
-
-              <span
-                v-if="language === 'RU'"
-                class="inline-flex items-center gap-1.5 text-[11px] font-mono text-chart-cobalt bg-chart-cobalt/8 border border-chart-cobalt/20 px-2 py-0.5 rounded"
+            <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Category filter">
+              <button
+                v-for="cat in categories"
+                :key="cat"
+                type="button"
+                @click="toggleCategory(cat)"
+                :class="[
+                  'px-2 py-0.5 rounded-[3px] text-[11px] border transition cursor-pointer',
+                  selectedCategory === cat
+                    ? 'bg-charcoal text-white border-charcoal'
+                    : 'bg-warm-white text-stone-gray border-border-gray hover:text-black',
+                ]"
               >
-                <span class="w-1.5 h-1.5 rounded-full bg-chart-cobalt" aria-hidden="true" />
-                RU LLM translation preview
-              </span>
+                {{ cat }}
+              </button>
             </div>
           </div>
 
-          <!-- Feed List -->
+          <!-- Status / Error Banners -->
           <div
-            v-if="filteredFeed.length > 0"
-            class="bg-white border border-border-gray rounded-xl divide-y divide-border-gray overflow-hidden"
+            v-if="translating"
+            class="font-mono text-[11px] text-stone-gray animate-pulse"
+          >
+            Translating visible headlines to Russian…
+          </div>
+          <div
+            v-if="translateError"
+            class="font-mono text-[11px] text-chart-vermilion"
+          >
+            {{ translateError }}
+          </div>
+          <div
+            v-if="error"
+            role="alert"
+            class="p-3 rounded-[3px] border border-silver bg-warm-white text-[13px] text-charcoal flex items-center justify-between gap-3"
+          >
+            <span>{{ error }}</span>
+            <button
+              type="button"
+              @click="loadFeed(true)"
+              class="px-2.5 py-1 rounded-[3px] border border-silver bg-white font-mono text-[11px] cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+
+          <!-- Loading Skeleton -->
+          <div v-if="loading && !feedData" class="divide-y divide-light-gray border-t border-border-gray">
+            <div v-for="i in 6" :key="i" class="py-4 animate-pulse flex flex-col gap-2">
+              <div class="h-3 w-36 bg-sand rounded-[2px]"></div>
+              <div class="h-4 w-3/4 bg-sand rounded-[2px]"></div>
+              <div class="h-3 w-1/2 bg-light-gray rounded-[2px]"></div>
+            </div>
+          </div>
+
+          <!-- Live Feed List -->
+          <div
+            v-else-if="filteredFeed.length > 0"
+            class="divide-y divide-border-gray border-t border-border-gray"
           >
             <article
               v-for="item in filteredFeed"
               :key="item.id"
-              class="group px-4 sm:px-5 py-4 hover:bg-warm-white transition-colors"
+              class="py-3.5 group"
             >
-              <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span
-                    class="inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-mono font-semibold tracking-[0.04em]"
-                    :class="sourceBadgeClass[item.source]"
-                  >
-                    {{ item.source }}
-                  </span>
-                  <span
-                    class="text-[11px] uppercase tracking-[0.06em] font-medium text-stone-gray"
-                  >
-                    {{ item.category }}
-                  </span>
-                  <span
-                    v-if="language === 'RU'"
-                    class="font-mono text-[10px] uppercase tracking-[0.04em] px-1.5 py-px rounded bg-sand border border-border-gray text-chart-cobalt"
-                  >
-                    RU · LLM
-                  </span>
+              <div class="flex items-center justify-between gap-2 mb-1 font-mono text-[11px] text-stone-gray">
+                <div class="flex items-center gap-2">
+                  <span class="font-semibold text-black">{{ item.source }}</span>
+                  <span>·</span>
+                  <span class="uppercase tracking-[0.04em]">{{ item.category }}</span>
                 </div>
-
-                <time class="font-mono text-[11px] text-stone-gray tabular-nums">
-                  {{ item.publishedAgo }} · {{ item.publishedTime }}
+                <time v-if="item.published_at" class="tabular-nums">
+                  {{ formatDate(item.published_at) }}
                 </time>
               </div>
 
-              <h2
-                class="m-0 font-serif text-[16.5px] sm:text-[17.5px] font-bold leading-snug text-black group-hover:text-chart-cobalt transition-colors"
-              >
-                {{ language === 'EN' ? item.titleEn : item.titleRu }}
+              <h2 class="m-0 font-serif text-[16px] font-bold leading-snug text-black">
+                <a
+                  v-if="item.url"
+                  :href="item.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-black hover:text-chart-cobalt transition-colors"
+                >
+                  {{ displayTitle(item) }}
+                </a>
+                <span v-else>{{ displayTitle(item) }}</span>
               </h2>
 
-              <p class="m-0 mt-1.5 text-[13.5px] leading-relaxed text-graphite line-clamp-2">
-                {{ language === 'EN' ? item.summaryEn : item.summaryRu }}
+              <p
+                v-if="displaySummary(item)"
+                class="m-0 mt-1 text-[13px] leading-relaxed text-graphite line-clamp-2"
+              >
+                {{ displaySummary(item) }}
               </p>
-
-              <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
-                <span
-                  v-for="tag in item.tags"
-                  :key="tag"
-                  class="font-mono text-[11px] text-stone-gray bg-sand border border-border-gray px-2 py-0.5 rounded"
-                >
-                  {{ tag }}
-                </span>
-              </div>
             </article>
           </div>
 
           <!-- Empty State -->
           <div
-            v-else
-            class="bg-white border border-border-gray rounded-xl p-8 text-center flex flex-col items-center gap-2"
+            v-else-if="!loading"
+            class="py-10 text-center border-t border-border-gray flex flex-col items-center gap-2"
           >
-            <p class="m-0 text-[13.5px] text-graphite">
-              No feed items match the current source and category filters.
+            <p class="m-0 text-[13px] text-stone-gray">
+              No feed items match the current filters.
             </p>
             <button
               type="button"
               @click="resetFilters"
-              class="mt-1 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-sand hover:bg-pebble border border-border-gray text-black transition cursor-pointer"
+              class="px-2.5 py-1 rounded-[3px] border border-border-gray bg-white font-mono text-[11px] text-charcoal hover:border-black cursor-pointer"
             >
               Reset filters
             </button>
           </div>
         </section>
 
-        <!-- Right Column (~32%): Watchlist & Sovereign Workbench -->
-        <aside class="min-w-0 flex flex-col gap-5 lg:sticky lg:top-6">
-          <!-- Macro Watchlist / Pulse Card -->
-          <section
-            aria-labelledby="watchlist-heading"
-            class="bg-white border border-border-gray rounded-xl overflow-hidden"
-          >
-            <div
-              class="px-4 py-3 border-b border-border-gray flex items-center justify-between gap-2 bg-warm-white"
-            >
-              <h2
-                id="watchlist-heading"
-                class="m-0 font-serif text-[15px] font-bold tracking-tight text-black"
-              >
-                Macro Watchlist
-              </h2>
-              <span class="font-mono text-[10.5px] uppercase tracking-[0.06em] text-stone-gray">
-                Pulse · Mock
-              </span>
-            </div>
-
-            <div class="divide-y divide-border-gray">
+        <!-- Right Rail: Source Status & Workbench Shortcuts -->
+        <aside class="min-w-0 flex flex-col gap-6 lg:sticky lg:top-6 border-t lg:border-t-0 lg:border-l border-border-gray pt-5 lg:pt-0 lg:pl-6">
+          <section class="flex flex-col gap-2">
+            <h2 class="m-0 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-graphite">
+              Feed Sources
+            </h2>
+            <div v-if="feedData" class="flex flex-col gap-1 font-mono text-[11px]">
               <div
-                v-for="row in watchlist"
-                :key="row.label"
-                class="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-warm-white transition-colors"
+                v-for="src in feedData.sources_ok"
+                :key="`ok-${src}`"
+                class="flex items-center justify-between text-charcoal"
               >
-                <div class="min-w-0">
-                  <div class="text-[13px] font-semibold text-black leading-tight">
-                    {{ row.label }}
-                  </div>
-                  <div class="text-[11px] text-stone-gray truncate">
-                    {{ row.sublabel }}
-                  </div>
-                </div>
-
-                <div class="text-right shrink-0 font-mono tabular-nums">
-                  <div class="text-[13px] font-semibold text-black leading-tight">
-                    {{ row.value }}
-                  </div>
-                  <div
-                    class="text-[11px] font-medium"
-                    :class="
-                      row.direction === 'up'
-                        ? 'text-chart-emerald'
-                        : row.direction === 'down'
-                          ? 'text-chart-vermilion'
-                          : 'text-stone-gray'
-                    "
-                  >
-                    {{ row.change }}
-                  </div>
-                </div>
+                <span>{{ src }}</span>
+                <span class="text-chart-emerald">LIVE</span>
+              </div>
+              <div
+                v-for="src in feedData.sources_failed"
+                :key="`fail-${src}`"
+                class="flex items-center justify-between text-stone-gray"
+              >
+                <span>{{ src }}</span>
+                <span>UNAVAILABLE</span>
+              </div>
+              <div v-if="feedData.updated_at" class="pt-1.5 mt-1 border-t border-light-gray text-[10px] text-stone-gray tabular-nums">
+                Updated {{ formatDate(feedData.updated_at) }}
               </div>
             </div>
           </section>
 
-          <!-- Sovereign Workbench Quick-Launch Card -->
-          <section
-            aria-labelledby="workbench-heading"
-            class="bg-white border border-border-gray rounded-xl overflow-hidden"
-          >
-            <div
-              class="px-4 py-3 border-b border-border-gray flex items-center justify-between gap-2 bg-warm-white"
-            >
-              <h2
-                id="workbench-heading"
-                class="m-0 font-serif text-[15px] font-bold tracking-tight text-black"
-              >
-                Sovereign Workbench
+          <section class="flex flex-col gap-2 pt-4 border-t border-border-gray">
+            <div class="flex items-center justify-between">
+              <h2 class="m-0 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-graphite">
+                Workbench
               </h2>
               <RouterLink
-                to="/desk"
-                class="font-mono text-[11px] font-medium text-chart-cobalt hover:underline"
+                to="/"
+                class="font-mono text-[11px] text-chart-cobalt hover:underline"
               >
-                All playbooks →
+                Open →
               </RouterLink>
             </div>
-
-            <div class="divide-y divide-border-gray">
+            <div class="flex flex-col divide-y divide-light-gray">
               <RouterLink
-                v-for="pb in playbooks"
-                :key="pb.code"
+                v-for="pb in quickPlaybooks"
+                :key="pb.to"
                 :to="pb.to"
-                class="group px-4 py-3 flex items-start justify-between gap-3 hover:bg-warm-white transition-colors"
+                class="py-2 flex items-center justify-between text-[13px] text-charcoal hover:text-black transition"
               >
-                <div class="flex items-start gap-2.5 min-w-0">
-                  <span
-                    class="mt-0.5 inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-sand border border-border-gray font-mono text-[11px] font-semibold text-charcoal shrink-0"
-                  >
-                    {{ pb.code }}
-                  </span>
-                  <div class="min-w-0">
-                    <div
-                      class="text-[13px] font-semibold text-black group-hover:text-chart-cobalt transition-colors leading-snug"
-                    >
-                      {{ pb.title }}
-                    </div>
-                    <div class="text-[11.5px] text-stone-gray leading-snug mt-0.5">
-                      {{ pb.description }}
-                    </div>
-                  </div>
-                </div>
-
-                <span
-                  class="text-[13px] text-smoke group-hover:text-black group-hover:translate-x-0.5 transition shrink-0 mt-0.5"
-                  aria-hidden="true"
-                >
-                  →
-                </span>
+                <span>{{ pb.title }}</span>
+                <span class="font-mono text-[11px] text-stone-gray">→</span>
               </RouterLink>
             </div>
           </section>
