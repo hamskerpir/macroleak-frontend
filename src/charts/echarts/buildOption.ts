@@ -147,7 +147,7 @@ export function canHorizonZoomChart(chart: ChartPayload): boolean {
   if (isHeatmapChartPayload(chart)) {
     return chart.categories.length > 10 && isCalendarCategoryAxis(chart.categories)
   }
-  return chart.categories.length >= 4
+  return chart.categories.length >= 4 && isCalendarCategoryAxis(chart.categories)
 }
 
 export function isZoomable(chart: ChartPayload): boolean {

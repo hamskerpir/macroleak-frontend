@@ -135,6 +135,25 @@ const PLAYBOOK_DOMAINS: PlaybookDomainGroup[] = [
       },
     ],
   },
+  {
+    id: 'labor-tax-structure',
+    labelEn: 'Labor & Tax Structure',
+    labelRu: 'Рынок труда и налоги',
+    items: [
+      {
+        playbookId: 'm11_hidden_labor_slack',
+        code: 'M11',
+        shortEn: 'Beveridge & Slack',
+        shortRu: 'Беверидж и резерв труда',
+      },
+      {
+        playbookId: 'm12_tax_scale_tfp',
+        code: 'M12',
+        shortEn: 'Tax Wedge & Firm Scale',
+        shortRu: 'Налоги, ИП и масштаб фирм',
+      },
+    ],
+  },
 ]
 
 const props = defineProps<{
