@@ -15,8 +15,36 @@ const activeTab = ref<'concepts' | 'playbooks'>('concepts')
 const search = ref('')
 const selectedCategory = ref<string>('all')
 const selectedSource = ref<string>('all')
+const expandedConcepts = ref<Record<string, boolean>>({})
 
 let abortController: AbortController | null = null
+
+const TRANSFORM_LABELS: Record<string, string> = {
+  level: 'Level',
+  yoy_pct: 'YoY %',
+  qoq_pct: 'QoQ %',
+  mom_pct: 'MoM %',
+  diff1: 'First difference',
+  log_diff: 'Log difference',
+  pct_gdp: '% of GDP',
+  index: 'Index',
+}
+
+const formatLabel = (raw: string | null | undefined): string => {
+  if (!raw) return ''
+  const mapped = TRANSFORM_LABELS[raw.toLowerCase()]
+  if (mapped) return mapped
+  return raw
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (ch, idx) => (idx === 0 ? ch.toUpperCase() : ch))
+}
+
+const toggleBindings = (conceptId: string) => {
+  expandedConcepts.value = {
+    ...expandedConcepts.value,
+    [conceptId]: !expandedConcepts.value[conceptId],
+  }
+}
 
 const loadCatalog = async () => {
   abortController?.abort()
@@ -62,7 +90,7 @@ const filteredPlaybooks = computed(() => {
   const q = search.value.trim().toLowerCase()
   if (!q) return list
   return list.filter((p) =>
-    `${p.id} ${p.title} ${p.title_ru} ${p.subtitle} ${p.theory_note} ${p.category}`
+    `${p.title} ${p.title_ru} ${p.subtitle} ${p.theory_note} ${p.category}`
       .toLowerCase()
       .includes(q),
   )
@@ -79,36 +107,37 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="min-h-full bg-white text-black font-sans">
-    <main class="max-w-[1180px] mx-auto px-4 sm:px-6 py-6 flex flex-col gap-5">
-      <!-- Header -->
-      <div class="pb-3 border-b border-border-gray flex flex-wrap items-baseline justify-between gap-3">
-        <div class="flex items-baseline gap-3">
-          <h1 class="m-0 font-sans font-semibold text-[19px] tracking-tight text-black">
+    <main class="max-w-[1120px] mx-auto px-5 py-6 flex flex-col gap-5">
+      <!-- Page Header & Underline Section Tabs -->
+      <header class="border-b border-border-gray flex flex-wrap items-end justify-between gap-4">
+        <div class="pb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 class="m-0 font-sans font-semibold text-[18px] tracking-tight leading-snug text-black">
             Dataset &amp; methodology reference
           </h1>
-          <span v-if="catalog" class="font-mono text-[11px] text-stone-gray tabular-nums">
+          <span v-if="catalog" class="text-[12px] text-stone-gray tabular-nums">
             {{ catalog.concept_count }} concepts, {{ catalog.playbook_count }} playbooks
           </span>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Reference sections"
-          class="inline-flex items-center p-0.5 rounded-[3px] bg-sand border border-border-gray"
-        >
+        <div role="tablist" aria-label="Reference sections" class="flex items-center gap-5">
           <button
             type="button"
             role="tab"
             :aria-selected="activeTab === 'concepts'"
             @click="activeTab = 'concepts'"
             :class="[
-              'px-2.5 py-1 rounded-[2px] font-mono text-[11px] transition cursor-pointer border-none',
+              'relative pb-3 p-0 bg-transparent border-none font-sans text-[13px] transition-colors cursor-pointer',
               activeTab === 'concepts'
-                ? 'bg-white text-black font-semibold'
-                : 'bg-transparent text-stone-gray hover:text-black',
+                ? 'text-black font-semibold'
+                : 'text-stone-gray hover:text-black',
             ]"
           >
             Concepts
+            <span
+              v-if="activeTab === 'concepts'"
+              class="absolute inset-x-0 -bottom-px h-[1.5px] bg-black"
+              aria-hidden="true"
+            />
           </button>
           <button
             type="button"
@@ -116,42 +145,51 @@ onBeforeUnmount(() => {
             :aria-selected="activeTab === 'playbooks'"
             @click="activeTab = 'playbooks'"
             :class="[
-              'px-2.5 py-1 rounded-[2px] font-mono text-[11px] transition cursor-pointer border-none',
+              'relative pb-3 p-0 bg-transparent border-none font-sans text-[13px] transition-colors cursor-pointer',
               activeTab === 'playbooks'
-                ? 'bg-white text-black font-semibold'
-                : 'bg-transparent text-stone-gray hover:text-black',
+                ? 'text-black font-semibold'
+                : 'text-stone-gray hover:text-black',
             ]"
           >
             Playbooks
+            <span
+              v-if="activeTab === 'playbooks'"
+              class="absolute inset-x-0 -bottom-px h-[1.5px] bg-black"
+              aria-hidden="true"
+            />
           </button>
         </div>
-      </div>
+      </header>
 
       <!-- Filter & Search Row -->
       <div class="flex flex-wrap items-center gap-2">
         <input
           v-model="search"
           type="text"
-          placeholder="Filter concepts or dataset codes"
-          class="flex-1 min-w-[240px] h-8 px-2.5 rounded-[3px] border border-border-gray bg-white text-[13px] text-black placeholder:text-stone-gray focus:outline-none focus:border-black"
+          :placeholder="
+            activeTab === 'concepts'
+              ? 'Filter concepts, dataset codes, or descriptions'
+              : 'Filter playbooks or methodology notes'
+          "
+          class="flex-1 min-w-[240px] h-8 px-2.5 rounded-[3px] border border-border-gray bg-white font-sans text-[13px] text-black placeholder:text-stone-gray focus:outline-none focus:border-black"
         />
 
         <template v-if="activeTab === 'concepts' && catalog">
           <select
             v-model="selectedCategory"
             aria-label="Filter by category"
-            class="h-8 px-2 rounded-[3px] border border-border-gray bg-white font-mono text-[11px] text-charcoal cursor-pointer"
+            class="h-8 px-2.5 rounded-[3px] border border-border-gray bg-white font-sans text-[12px] text-charcoal cursor-pointer focus:outline-none focus:border-black"
           >
             <option value="all">All categories</option>
             <option v-for="cat in catalog.categories" :key="cat" :value="cat">
-              {{ cat }}
+              {{ formatLabel(cat) }}
             </option>
           </select>
 
           <select
             v-model="selectedSource"
             aria-label="Filter by source"
-            class="h-8 px-2 rounded-[3px] border border-border-gray bg-white font-mono text-[11px] text-charcoal cursor-pointer"
+            class="h-8 px-2.5 rounded-[3px] border border-border-gray bg-white font-sans text-[12px] text-charcoal cursor-pointer focus:outline-none focus:border-black"
           >
             <option value="all">All sources</option>
             <option v-for="src in catalog.sources" :key="src" :value="src">
@@ -165,63 +203,86 @@ onBeforeUnmount(() => {
       <div
         v-if="error"
         role="alert"
-        class="p-3 rounded-[3px] border border-silver bg-warm-white text-[13px] text-charcoal flex items-center justify-between"
+        class="py-2.5 px-3 rounded-[3px] border border-border-gray bg-warm-white text-[12px] text-charcoal flex items-center justify-between gap-3"
       >
         <span>{{ error }}</span>
         <button
           type="button"
           @click="loadCatalog"
-          class="px-2.5 py-1 rounded-[3px] border border-silver bg-white font-mono text-[11px] cursor-pointer"
+          class="px-2.5 py-1 rounded-[3px] border border-border-gray bg-white font-sans text-[12px] font-medium text-black hover:border-smoke cursor-pointer"
         >
           Retry
         </button>
       </div>
-      <div v-else-if="loading && !catalog" class="font-mono text-[12px] text-stone-gray animate-pulse">
-        Loading canonical catalog…
+      <div v-else-if="loading && !catalog" class="text-[12px] text-stone-gray">
+        Loading reference catalog…
       </div>
 
       <!-- Concepts Table -->
-      <div v-else-if="activeTab === 'concepts'" class="overflow-x-auto border-t border-border-gray">
+      <div v-else-if="activeTab === 'concepts'" class="overflow-x-auto">
         <table class="w-full border-collapse text-left">
           <thead>
-            <tr class="border-b border-border-gray font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray">
-              <th class="py-2 pr-4 font-medium">Concept</th>
-              <th class="py-2 pr-4 font-medium">Unit / Transform</th>
-              <th class="py-2 pr-4 font-medium">Datasets &amp; Sources</th>
-              <th class="py-2 font-medium">Coverage</th>
+            <tr class="border-b border-border-gray font-sans text-[11px] text-stone-gray">
+              <th scope="col" class="pb-2 pr-5 font-medium">Concept</th>
+              <th scope="col" class="pb-2 pr-5 font-medium">Unit &amp; form</th>
+              <th scope="col" class="pb-2 pr-5 font-medium">Upstream bindings</th>
+              <th scope="col" class="pb-2 font-medium">Economies</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-light-gray text-[13px]">
-            <tr v-for="c in filteredConcepts" :key="c.concept_id" class="hover:bg-warm-white/70">
-              <td class="py-2.5 pr-4 align-top max-w-[320px]">
-                <div class="font-medium text-black leading-snug">{{ c.title }}</div>
-                <div class="font-mono text-[11px] mt-0.5 flex flex-wrap items-center gap-x-2">
-                  <span class="text-charcoal">{{ c.concept_id }}</span>
-                  <span class="text-stone-gray">{{ c.category }}</span>
+          <tbody class="divide-y divide-light-gray">
+            <tr
+              v-for="c in filteredConcepts"
+              :key="c.concept_id"
+              class="hover:bg-warm-white/60 transition-colors"
+            >
+              <td class="py-3 pr-5 align-top max-w-[340px]">
+                <div class="text-[13px] font-medium text-black leading-snug">{{ c.title }}</div>
+                <div class="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[11px] text-stone-gray">
+                  <span>{{ formatLabel(c.category) }}</span>
+                  <span class="font-mono">{{ c.concept_id }}</span>
                 </div>
-                <p v-if="c.description" class="m-0 mt-1 text-[12px] text-graphite leading-snug">
+                <p v-if="c.description" class="m-0 mt-1 text-[12px] text-graphite leading-relaxed">
                   {{ c.description }}
                 </p>
               </td>
-              <td class="py-2.5 pr-4 align-top font-mono text-[11px] text-charcoal whitespace-nowrap">
-                <div>{{ c.unit }}</div>
-                <div class="text-stone-gray mt-0.5 flex items-center gap-x-2">
-                  <span>{{ c.preferred_transform }}</span>
-                  <span class="text-stone-gray/70">{{ c.nature_hint }}</span>
+
+              <td class="py-3 pr-5 align-top whitespace-nowrap text-[12px]">
+                <div class="text-charcoal">{{ c.unit }}</div>
+                <div class="mt-0.5 text-[11px] text-stone-gray">
+                  {{ formatLabel(c.preferred_transform)
+                  }}<template v-if="c.nature_hint">, {{ formatLabel(c.nature_hint).toLowerCase() }}</template>
                 </div>
               </td>
-              <td class="py-2.5 pr-4 align-top font-mono text-[11px] text-charcoal">
-                <div v-for="(b, idx) in c.bindings.slice(0, 4)" :key="idx" class="leading-relaxed">
-                  <span class="font-semibold text-black">{{ b.source }}</span>
-                  <span class="text-stone-gray">:</span>
-                  <span>{{ b.dataset }}</span>
-                  <span class="text-stone-gray"> ({{ b.freq_hint }})</span>
+
+              <td class="py-3 pr-5 align-top">
+                <div
+                  v-for="(b, idx) in expandedConcepts[c.concept_id]
+                    ? c.bindings
+                    : c.bindings.slice(0, 4)"
+                  :key="idx"
+                  class="leading-relaxed flex flex-wrap items-baseline gap-x-1.5 text-[12px]"
+                >
+                  <span class="font-medium text-black">{{ b.source }}</span>
+                  <span class="font-mono text-[11px] text-charcoal">{{ b.dataset }}</span>
+                  <span v-if="b.freq_hint" class="text-[11px] text-stone-gray">
+                    ({{ b.freq_hint }})
+                  </span>
                 </div>
-                <div v-if="c.bindings.length > 4" class="text-[10.5px] text-stone-gray">
-                  +{{ c.bindings.length - 4 }} more bindings
-                </div>
+                <button
+                  v-if="c.bindings.length > 4"
+                  type="button"
+                  @click="toggleBindings(c.concept_id)"
+                  class="mt-0.5 p-0 bg-transparent border-none font-sans text-[11px] text-chart-cobalt hover:underline cursor-pointer"
+                >
+                  {{
+                    expandedConcepts[c.concept_id]
+                      ? 'Show fewer'
+                      : `+${c.bindings.length - 4} more`
+                  }}
+                </button>
               </td>
-              <td class="py-2.5 align-top font-mono text-[11px] text-stone-gray max-w-[180px]">
+
+              <td class="py-3 align-top font-mono text-[11px] text-stone-gray leading-relaxed max-w-[190px]">
                 {{ c.regions.join(', ') }}
               </td>
             </tr>
@@ -229,33 +290,30 @@ onBeforeUnmount(() => {
         </table>
       </div>
 
-      <!-- Playbooks Methodology Table -->
-      <div v-else class="divide-y divide-border-gray border-t border-border-gray">
+      <!-- Playbooks Methodology List -->
+      <div v-else class="divide-y divide-light-gray">
         <article
           v-for="pb in filteredPlaybooks"
           :key="pb.id"
-          class="py-3.5 flex flex-col gap-1.5"
+          class="py-4 flex flex-col gap-1"
         >
           <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <div class="flex items-baseline gap-2.5">
-              <h2 class="m-0 font-sans font-semibold text-[15px] text-black">
+            <h2 class="m-0 font-sans font-semibold text-[15px] leading-snug">
+              <RouterLink
+                :to="`/?playbook=${pb.id}`"
+                class="text-black hover:text-chart-cobalt transition-colors"
+              >
                 {{ pb.title }}
-              </h2>
-              <span class="font-mono text-[11px] text-stone-gray">
-                {{ pb.id }}
-              </span>
-            </div>
-            <RouterLink
-              :to="`/?playbook=${pb.id}`"
-              class="font-mono text-[11px] text-chart-cobalt hover:underline"
-            >
-              Open in Workbench →
-            </RouterLink>
+              </RouterLink>
+            </h2>
+            <span v-if="pb.category" class="text-[12px] text-stone-gray">
+              {{ formatLabel(pb.category) }}
+            </span>
           </div>
-          <p class="m-0 text-[13px] text-charcoal">
+          <p class="m-0 text-[13px] text-charcoal max-w-[820px]">
             {{ pb.subtitle }}
           </p>
-          <p v-if="pb.theory_note" class="m-0 text-[12px] text-graphite leading-relaxed">
+          <p v-if="pb.theory_note" class="m-0 mt-0.5 text-[12px] text-graphite leading-relaxed max-w-[820px]">
             {{ pb.theory_note }}
           </p>
         </article>

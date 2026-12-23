@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from '@/charts/echarts/echarts'
-import AppButton from '@/components/AppButton.vue'
 import UsageMeter from '@/components/UsageMeter.vue'
 import {
   useUsage,
@@ -70,38 +69,52 @@ const cacheS3Ops = computed(() => {
   }
 })
 
-const cacheKpiCards = computed(() => {
+const cacheSummaryMetrics = computed(() => {
   const t = cacheTotals.value
+  const ops = cacheS3Ops.value
+  const errCount = Math.max(ops.errors, t.s3_errors)
   return [
     {
       label: 'Hit rate',
       display: `${t.hit_rate_pct.toFixed(1)}%`,
       title: `${t.hit_rate_pct.toFixed(2)}% cache hit rate`,
+      alert: false,
     },
     {
-      label: 'Cache hits',
+      label: 'Hits',
       display: formatCompact(t.hits),
       title: formatFull(t.hits),
+      alert: false,
     },
     {
-      label: 'Cache misses',
+      label: 'Misses',
       display: formatCompact(t.misses),
       title: formatFull(t.misses),
+      alert: false,
     },
     {
-      label: '304 Not Modified',
+      label: '304 revalidated',
       display: formatCompact(t.revalidated_304),
       title: formatFull(t.revalidated_304),
+      alert: false,
     },
     {
-      label: 'Stale-If-Error',
+      label: 'Stale rescues',
       display: formatCompact(t.stale_rescues),
       title: formatFull(t.stale_rescues),
+      alert: false,
     },
     {
-      label: 'Bypasses',
-      display: formatCompact(t.bypasses),
-      title: formatFull(t.bypasses),
+      label: 'Write / read ops',
+      display: `${formatCompact(ops.class_a)} / ${formatCompact(ops.class_b)}`,
+      title: `Class A (PUT/LIST/DEL): ${formatFull(ops.class_a)}, Class B (GET/HEAD): ${formatFull(ops.class_b)}`,
+      alert: false,
+    },
+    {
+      label: 'Storage errors',
+      display: formatFull(errCount),
+      title: `${formatFull(errCount)} object storage errors`,
+      alert: errCount > 0,
     },
   ]
 })
@@ -127,24 +140,38 @@ const cacheTierRows = computed(() => {
   })
 })
 
-const circuitBreakerBadgeClass = computed(() => {
-  const state = (cacheStats.value?.circuit_breaker_state ?? '').toLowerCase()
-  if (state === 'closed') return 'border-chart-emerald/35 text-chart-emerald bg-chart-emerald/5'
-  if (state === 'half_open') return 'border-chart-amber/35 text-chart-amber bg-chart-amber/5'
-  if (state === 'open') return 'border-chart-vermilion/35 text-chart-vermilion bg-chart-vermilion/5'
-  return 'bg-sand border-border-gray text-graphite'
+const cacheStatusSummary = computed(() => {
+  const s = cacheStats.value
+  if (!s) return ''
+  const parts: string[] = []
+  const backendName = s.backend ? s.backend.toUpperCase() : ''
+  if (s.enabled) {
+    parts.push(backendName ? `Active (${backendName})` : 'Active')
+  } else {
+    parts.push('Disabled')
+  }
+  const cb = (s.circuit_breaker_state ?? '').toLowerCase()
+  if (cb === 'closed') parts.push('circuit normal')
+  else if (cb === 'half_open') parts.push('circuit recovering')
+  else if (cb === 'open') parts.push('circuit open')
+  return parts.join(', ')
+})
+
+const isCircuitDegraded = computed(() => {
+  const cb = (cacheStats.value?.circuit_breaker_state ?? '').toLowerCase()
+  return cb === 'open' || cb === 'half_open'
 })
 
 const windowLabels: Record<'minute' | 'day' | 'month', string> = {
-  minute: 'per minute',
-  day: 'per day',
-  month: 'per month',
+  minute: 'Per minute',
+  day: 'Per day',
+  month: 'Per month',
 }
 
-const totalsCards = computed(() => {
+const totalsMetrics = computed(() => {
   const t = data.value?.totals
   if (!t) return []
-  const cards = [
+  return [
     { label: 'Requests', value: t.requests },
     { label: 'Total tokens', value: t.total_tokens },
     { label: 'Input', value: t.input_tokens },
@@ -152,7 +179,6 @@ const totalsCards = computed(() => {
     { label: 'Cached', value: t.cached_tokens },
     { label: 'Thinking', value: t.thinking_tokens },
   ]
-  return cards
 })
 
 const budgetRatio = computed(() => {
@@ -199,59 +225,61 @@ const drawChart = () => {
     resizeObserver.observe(el)
   }
 
-  const font = { fontFamily: 'IBM Plex Sans', color: '#6b6b68', fontSize: 11 }
+  const axisFont = { fontFamily: 'IBM Plex Mono', color: '#6b6b68', fontSize: 11 }
+  const labelFont = { fontFamily: 'IBM Plex Sans', color: '#4a4a48', fontSize: 11 }
   chart.setOption({
-    color: ['#1c1c1c', '#8a5a44', '#8c8c88'],
-    grid: { left: 12, right: 16, top: 36, bottom: 12, containLabel: true },
+    color: ['#1c1c1c', '#1f5aa6', '#bdbdb9'],
+    grid: { left: 4, right: 8, top: 32, bottom: 4, containLabel: true },
     legend: {
       top: 0,
       left: 0,
-      icon: 'roundRect',
-      itemWidth: 12,
-      itemHeight: 8,
-      textStyle: { ...font, color: '#4a4a48' },
+      icon: 'rect',
+      itemWidth: 10,
+      itemHeight: 6,
+      itemGap: 14,
+      textStyle: labelFont,
     },
     tooltip: {
       trigger: 'axis',
-      backgroundColor: '#fff',
-      borderColor: '#d9d9d6',
-      textStyle: { ...font, color: '#1c1c1c', fontSize: 12 },
+      backgroundColor: '#ffffff',
+      borderColor: '#e4e4e2',
+      textStyle: { fontFamily: 'IBM Plex Sans', color: '#1c1c1c', fontSize: 12 },
       valueFormatter: (v: unknown) => (typeof v === 'number' ? `${formatFull(v)} tokens` : '—'),
     },
     xAxis: {
       type: 'category',
       data: daily.map((d) => formatDay(d.date)),
-      axisLine: { lineStyle: { color: '#d9d9d6' } },
+      axisLine: { lineStyle: { color: '#e4e4e2' } },
       axisTick: { show: false },
-      axisLabel: { ...font, hideOverlap: true },
+      axisLabel: { ...axisFont, hideOverlap: true },
     },
     yAxis: {
       type: 'value',
       axisLine: { show: false },
       axisTick: { show: false },
-      splitLine: { lineStyle: { color: '#efefed' } },
-      axisLabel: { ...font, formatter: (v: number) => formatCompact(v) },
+      splitLine: { lineStyle: { color: '#f2f2f0' } },
+      axisLabel: { ...axisFont, formatter: (v: number) => formatCompact(v) },
     },
     series: [
       {
         name: 'Input',
         type: 'bar',
         stack: 'tokens',
-        barMaxWidth: 28,
+        barMaxWidth: 24,
         data: daily.map((d) => d.input_tokens),
       },
       {
         name: 'Output',
         type: 'bar',
         stack: 'tokens',
-        barMaxWidth: 28,
+        barMaxWidth: 24,
         data: daily.map((d) => d.output_tokens),
       },
       {
         name: 'Thinking',
         type: 'bar',
         stack: 'tokens',
-        barMaxWidth: 28,
+        barMaxWidth: 24,
         data: daily.map((d) => d.thinking_tokens),
       },
     ],
@@ -281,234 +309,260 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="min-h-full bg-white text-black font-sans">
-    <main class="max-w-5xl mx-auto px-5 sm:px-8 py-6 sm:py-8 flex flex-col gap-8">
+    <main class="max-w-[1120px] mx-auto px-5 py-6 flex flex-col gap-7">
       <!-- Page Header -->
-      <section class="flex flex-wrap items-end justify-between gap-4 border-b border-border-gray pb-4">
-        <div class="flex flex-col gap-1 min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <h1 class="m-0 font-sans font-semibold text-[18px] sm:text-[20px] tracking-[-0.01em] text-black">
-              System telemetry
-            </h1>
-            <span
-              v-if="data?.tier"
-              class="font-mono text-[10.5px] uppercase tracking-[0.06em] px-1.5 py-0.5 rounded-[2px] bg-sand border border-border-gray text-stone-gray"
-            >
-              {{ data.tier }}
-            </span>
-          </div>
-          <p class="m-0 font-mono text-[11.5px] text-stone-gray">
+      <header class="pb-3 border-b border-border-gray flex flex-wrap items-baseline justify-between gap-3">
+        <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 class="m-0 font-sans font-semibold text-[18px] tracking-tight leading-snug text-black">
+            System telemetry
+          </h1>
+          <span class="text-[12px] text-stone-gray tabular-nums">
             <template v-if="data">
               {{ formatDay(data.period.start) }} – {{ formatDay(data.period.end) }}, updated
-              {{ formatDateTime(data.updated_at) }}
+              {{ formatDateTime(data.updated_at) }}<template v-if="data.tier">, {{ data.tier }} tier</template>
             </template>
-            <template v-else>Gemini API token usage and S3/R2 object cache telemetry.</template>
-          </p>
+            <template v-else>API token accounting and object cache telemetry</template>
+          </span>
         </div>
 
-        <AppButton variant="compact" :disabled="loading && cacheLoading" @click="refreshAll">
-          {{ loading || cacheLoading ? 'Refreshing…' : 'Refresh' }}
-        </AppButton>
-      </section>
+        <button
+          type="button"
+          :disabled="loading && cacheLoading"
+          aria-label="Refresh telemetry"
+          title="Refresh usage and cache metrics"
+          @click="refreshAll"
+          class="w-7 h-7 inline-flex items-center justify-center rounded-[3px] bg-transparent border-none text-stone-gray opacity-60 hover:opacity-100 hover:text-black transition cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+        >
+          <svg
+            aria-hidden="true"
+            width="13"
+            height="13"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            :class="loading || cacheLoading ? 'animate-spin' : ''"
+          >
+            <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65" />
+            <path d="M13.5 2.75v2.75h-2.75" />
+          </svg>
+        </button>
+      </header>
 
-      <!-- Loading / error without data -->
-      <div
-        v-if="!data && loading"
-        role="status"
-        aria-live="polite"
-        class="font-mono text-[12px] text-stone-gray animate-pulse"
-      >
-        Loading usage…
+      <!-- Loading / Error without data -->
+      <div v-if="!data && loading" role="status" aria-live="polite" class="text-[12px] text-stone-gray">
+        Loading usage metrics…
       </div>
 
       <div
         v-else-if="!data && error"
         role="alert"
-        class="flex items-center justify-between gap-4 px-4 py-3 rounded-[3px] bg-warm-white border border-border-gray text-[12.5px] text-charcoal"
+        class="py-2.5 px-3 rounded-[3px] border border-border-gray bg-warm-white text-[12px] text-charcoal flex items-center justify-between gap-4"
       >
-        <div class="flex flex-col gap-0.5">
-          <span class="font-mono text-[10.5px] uppercase tracking-[0.06em] font-semibold text-black">
-            Unable to load usage
-          </span>
-          <span class="text-graphite">{{ error }}</span>
-        </div>
-        <AppButton variant="compact" class="shrink-0" @click="refresh">Retry</AppButton>
+        <span>Unable to load usage: {{ error }}</span>
+        <button
+          type="button"
+          @click="refresh"
+          class="px-2.5 py-1 rounded-[3px] border border-border-gray bg-white font-sans text-[12px] font-medium text-black hover:border-smoke cursor-pointer shrink-0"
+        >
+          Retry
+        </button>
       </div>
 
       <template v-if="data">
-        <!-- Stale-data warning -->
         <div
           v-if="error"
           role="alert"
-          class="px-3.5 py-2 rounded-[3px] bg-warm-white border border-border-gray text-[12.5px] text-graphite"
+          class="py-2 px-3 rounded-[3px] bg-warm-white border border-border-gray text-[12px] text-graphite"
         >
           Showing last known figures. {{ error }}
         </div>
 
-        <!-- Budget -->
-        <section
-          aria-labelledby="usage-budget"
-          class="p-4 rounded-[3px] bg-warm-white border border-border-gray flex flex-col gap-2.5"
-        >
-          <h2
-            id="usage-budget"
-            class="m-0 font-mono text-[10.5px] uppercase tracking-[0.06em] text-stone-gray font-medium"
-          >
-            {{ data.budget.label }}
-          </h2>
-          <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-            <span class="font-mono text-[28px] sm:text-[32px] font-semibold leading-none tabular-nums">
-              {{ formatCompact(data.budget.used_tokens) }}
-            </span>
-            <span class="text-[13px] text-stone-gray">
-              <template v-if="data.budget.limit_tokens !== null">
-                of {{ formatCompact(data.budget.limit_tokens) }} tokens used
-                <template v-if="budgetRatio !== null">
-                  ({{ Math.round(budgetRatio * 100) }}%)
-                </template>
-              </template>
-              <template v-else>tokens used (no limit set)</template>
-            </span>
-          </div>
-          <UsageMeter
-            v-if="data.budget.limit_tokens !== null"
-            size="md"
-            :used="data.budget.used_tokens"
-            :limit="data.budget.limit_tokens"
-            :label="data.budget.label"
-          />
-          <div
-            class="flex flex-wrap justify-between gap-x-4 gap-y-1 font-mono text-[11px] text-stone-gray tabular-nums"
-          >
-            <span v-if="data.budget.remaining_tokens !== null">
-              {{ formatFull(data.budget.remaining_tokens) }} tokens remaining
-            </span>
-            <span v-if="data.budget.resets_at">Resets {{ formatDay(data.budget.resets_at) }}</span>
-          </div>
-        </section>
-
-        <!-- Totals -->
-        <section aria-labelledby="usage-totals" class="flex flex-col gap-2.5">
-          <div class="flex items-baseline justify-between gap-2">
-            <h2 id="usage-totals" class="m-0 font-sans text-[14px] font-semibold text-black">
-              Token totals
+        <!-- Token Totals & Allowance -->
+        <section aria-labelledby="usage-totals" class="flex flex-col gap-4">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="usage-totals" class="m-0 font-sans text-[13px] font-semibold text-black">
+              Token usage
             </h2>
-            <span v-if="data.totals.cost_usd != null" class="font-mono text-[11.5px] text-stone-gray">
-              Est. cost {{ formatUsd(data.totals.cost_usd) }}
+            <span
+              v-if="data.totals.cost_usd != null"
+              class="text-[12px] text-stone-gray tabular-nums"
+            >
+              Estimated cost: <span class="font-mono text-charcoal">{{ formatUsd(data.totals.cost_usd) }}</span>
             </span>
           </div>
-          <dl
-            class="m-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-border-gray border border-border-gray rounded-[3px] overflow-hidden"
-          >
-            <div v-for="c in totalsCards" :key="c.label" class="bg-white px-3.5 py-3 flex flex-col gap-1">
-              <dt class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray font-medium">
-                {{ c.label }}
-              </dt>
-              <dd class="m-0 font-mono text-[17px] font-medium tabular-nums" :title="formatFull(c.value)">
+
+          <dl class="m-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-6 gap-y-4">
+            <div v-for="c in totalsMetrics" :key="c.label" class="flex flex-col gap-0.5">
+              <dt class="font-sans text-[11px] text-stone-gray">{{ c.label }}</dt>
+              <dd
+                class="m-0 font-mono text-[15px] font-medium text-black tabular-nums"
+                :title="formatFull(c.value)"
+              >
                 {{ formatCompact(c.value) }}
               </dd>
             </div>
           </dl>
+
+          <!-- Compact Budget Bar (when configured) -->
+          <div
+            v-if="data.budget.limit_tokens !== null || data.budget.used_tokens > 0"
+            class="pt-3 border-t border-light-gray flex flex-col gap-1.5"
+          >
+            <div class="flex flex-wrap items-baseline justify-between gap-2 text-[12px]">
+              <span class="text-charcoal">{{ data.budget.label }}</span>
+              <span class="font-mono text-charcoal tabular-nums">
+                {{ formatCompact(data.budget.used_tokens) }}
+                <template v-if="data.budget.limit_tokens !== null">
+                  / {{ formatCompact(data.budget.limit_tokens) }} tokens<template v-if="budgetRatio !== null">
+                    ({{ Math.round(budgetRatio * 100) }}%)</template
+                  >
+                </template>
+                <template v-else>tokens used</template>
+              </span>
+            </div>
+            <UsageMeter
+              v-if="data.budget.limit_tokens !== null"
+              size="sm"
+              :used="data.budget.used_tokens"
+              :limit="data.budget.limit_tokens"
+              :label="data.budget.label"
+            />
+            <div
+              v-if="data.budget.remaining_tokens !== null || data.budget.resets_at"
+              class="flex flex-wrap justify-between gap-4 text-[11px] text-stone-gray tabular-nums"
+            >
+              <span v-if="data.budget.remaining_tokens !== null">
+                {{ formatFull(data.budget.remaining_tokens) }} remaining
+              </span>
+              <span v-if="data.budget.resets_at">Resets {{ formatDay(data.budget.resets_at) }}</span>
+            </div>
+          </div>
         </section>
 
-        <!-- Daily chart -->
-        <section v-if="data.daily.length" aria-labelledby="usage-daily" class="flex flex-col gap-2.5">
-          <h2 id="usage-daily" class="m-0 font-sans text-[14px] font-semibold text-black">
-            Daily tokens
+        <!-- Daily Volume Chart -->
+        <section
+          v-if="data.daily.length"
+          aria-labelledby="usage-daily"
+          class="flex flex-col gap-2 pt-5 border-t border-border-gray"
+        >
+          <h2 id="usage-daily" class="m-0 font-sans text-[13px] font-semibold text-black">
+            Daily token volume
           </h2>
           <figure class="m-0">
             <div
               ref="chartEl"
               role="img"
               :aria-label="`Daily token usage from ${formatDay(data.daily[0]?.date)} to ${formatDay(data.daily[data.daily.length - 1]?.date)}`"
-              class="w-full h-[260px] bg-white border border-border-gray rounded-[3px]"
-            ></div>
+              class="w-full h-[220px]"
+            />
           </figure>
         </section>
 
-        <!-- Quotas -->
+        <!-- Rate Limits & Quotas Table -->
         <section
           v-if="data.quotas.length"
           aria-labelledby="usage-quotas"
-          class="flex flex-col gap-2.5"
+          class="flex flex-col gap-3 pt-5 border-t border-border-gray"
         >
           <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="usage-quotas" class="m-0 font-sans text-[14px] font-semibold text-black">
+            <h2 id="usage-quotas" class="m-0 font-sans text-[13px] font-semibold text-black">
               Rate limits &amp; quotas
             </h2>
-            <span class="font-mono text-[11px] text-stone-gray">
-              Google Cloud metrics (may lag a few minutes)
-            </span>
+            <span class="text-[11px] text-stone-gray">Upstream metrics may lag by a few minutes</span>
           </div>
-          <ul role="list" class="m-0 p-0 list-none grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            <li
-              v-for="q in data.quotas"
-              :key="q.id"
-              class="px-3.5 py-3 rounded-[3px] border border-border-gray bg-white flex flex-col gap-2"
-            >
-              <div class="flex items-start justify-between gap-3">
-                <div class="flex flex-col gap-0.5 min-w-0">
-                  <span class="text-[12.5px] font-medium text-black">{{ q.label }}</span>
-                  <span class="font-mono text-[10.5px] text-stone-gray">
-                    <template v-if="q.model">{{ q.model }}, </template>{{ q.unit }}
-                    {{ windowLabels[q.window] }}
-                  </span>
-                </div>
-                <span class="shrink-0 font-mono text-[11.5px] text-graphite tabular-nums">
-                  {{ formatCompact(q.used) }}
-                  <span class="text-stone-gray">
-                    / {{ q.limit !== null ? formatCompact(q.limit) : '∞' }}
-                  </span>
-                </span>
-              </div>
-              <UsageMeter
-                v-if="q.limit !== null"
-                :used="q.used"
-                :limit="q.limit"
-                :label="`${q.label}${q.model ? `, ${q.model}` : ''}`"
-              />
-              <span v-if="q.resets_at" class="font-mono text-[10.5px] text-stone-gray">
-                Resets {{ formatDateTime(q.resets_at) }}
-              </span>
-            </li>
-          </ul>
+
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-left tabular-nums">
+              <thead>
+                <tr class="border-b border-border-gray font-sans text-[11px] text-stone-gray">
+                  <th scope="col" class="pb-2 pr-4 font-medium">Quota</th>
+                  <th scope="col" class="pb-2 pr-4 font-medium">Window</th>
+                  <th scope="col" class="pb-2 pr-4 font-medium text-right">Usage</th>
+                  <th scope="col" class="pb-2 pr-4 font-medium w-32">Utilization</th>
+                  <th scope="col" class="pb-2 font-medium text-right">Resets</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-light-gray text-[12px]">
+                <tr v-for="q in data.quotas" :key="q.id">
+                  <td class="py-2 pr-4 text-black">
+                    <span>{{ q.label }}</span>
+                    <span v-if="q.model" class="ml-1.5 font-mono text-[11px] text-stone-gray">
+                      {{ q.model }}
+                    </span>
+                  </td>
+                  <td class="py-2 pr-4 text-stone-gray">
+                    {{ windowLabels[q.window] }}, {{ q.unit }}
+                  </td>
+                  <td class="py-2 pr-4 text-right font-mono text-charcoal whitespace-nowrap">
+                    {{ formatCompact(q.used) }} / {{ q.limit !== null ? formatCompact(q.limit) : '—' }}
+                  </td>
+                  <td class="py-2 pr-4 align-middle">
+                    <UsageMeter
+                      v-if="q.limit !== null"
+                      :used="q.used"
+                      :limit="q.limit"
+                      :label="`${q.label}${q.model ? `, ${q.model}` : ''}`"
+                    />
+                    <span v-else class="text-[11px] text-stone-gray">—</span>
+                  </td>
+                  <td class="py-2 text-right font-mono text-[11px] text-stone-gray whitespace-nowrap">
+                    {{ q.resets_at ? formatDateTime(q.resets_at) : '—' }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
 
-        <!-- By model -->
+        <!-- By Model Table -->
         <section
           v-if="data.by_model.length"
           aria-labelledby="usage-models"
-          class="flex flex-col gap-2.5"
+          class="flex flex-col gap-3 pt-5 border-t border-border-gray"
         >
-          <h2 id="usage-models" class="m-0 font-sans text-[14px] font-semibold text-black">
-            By model
+          <h2 id="usage-models" class="m-0 font-sans text-[13px] font-semibold text-black">
+            Usage by model
           </h2>
-          <div class="overflow-x-auto border border-border-gray rounded-[3px]">
-            <table class="w-full border-collapse text-[12.5px] tabular-nums">
-              <thead class="bg-warm-white font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray">
-                <tr>
-                  <th scope="col" class="text-left font-medium px-3.5 py-2">Model</th>
-                  <th scope="col" class="text-right font-medium px-3.5 py-2">Requests</th>
-                  <th scope="col" class="text-right font-medium px-3.5 py-2">Input</th>
-                  <th scope="col" class="text-right font-medium px-3.5 py-2">Output</th>
-                  <th scope="col" class="text-right font-medium px-3.5 py-2">Cached</th>
-                  <th scope="col" class="text-right font-medium px-3.5 py-2">Thinking</th>
-                  <th scope="col" class="text-right font-medium px-3.5 py-2">Total</th>
+          <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-[12px] tabular-nums">
+              <thead>
+                <tr class="border-b border-border-gray font-sans text-[11px] text-stone-gray">
+                  <th scope="col" class="text-left font-medium pb-2 pr-4">Model</th>
+                  <th scope="col" class="text-right font-medium pb-2 px-3">Requests</th>
+                  <th scope="col" class="text-right font-medium pb-2 px-3">Input</th>
+                  <th scope="col" class="text-right font-medium pb-2 px-3">Output</th>
+                  <th scope="col" class="text-right font-medium pb-2 px-3">Cached</th>
+                  <th scope="col" class="text-right font-medium pb-2 px-3">Thinking</th>
+                  <th scope="col" class="text-right font-medium pb-2 pl-3">Total</th>
                 </tr>
               </thead>
-              <tbody>
-                <tr v-for="m in data.by_model" :key="m.model" class="border-t border-border-gray">
+              <tbody class="divide-y divide-light-gray">
+                <tr v-for="m in data.by_model" :key="m.model">
                   <th
                     scope="row"
-                    class="text-left font-mono text-[12px] font-medium text-black px-3.5 py-2 whitespace-nowrap"
+                    class="text-left font-mono font-medium text-black py-2 pr-4 whitespace-nowrap"
                   >
                     {{ m.model }}
                   </th>
-                  <td class="text-right font-mono px-3.5 py-2">{{ formatFull(m.requests) }}</td>
-                  <td class="text-right font-mono px-3.5 py-2">{{ formatCompact(m.input_tokens) }}</td>
-                  <td class="text-right font-mono px-3.5 py-2">{{ formatCompact(m.output_tokens) }}</td>
-                  <td class="text-right font-mono px-3.5 py-2">{{ formatCompact(m.cached_tokens) }}</td>
-                  <td class="text-right font-mono px-3.5 py-2">{{ formatCompact(m.thinking_tokens) }}</td>
-                  <td class="text-right font-mono px-3.5 py-2 font-medium text-black">
+                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                    {{ formatFull(m.requests) }}
+                  </td>
+                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                    {{ formatCompact(m.input_tokens) }}
+                  </td>
+                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                    {{ formatCompact(m.output_tokens) }}
+                  </td>
+                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                    {{ formatCompact(m.cached_tokens) }}
+                  </td>
+                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                    {{ formatCompact(m.thinking_tokens) }}
+                  </td>
+                  <td class="text-right font-mono font-medium text-black py-2 pl-3">
                     {{ formatCompact(m.total_tokens) }}
                   </td>
                 </tr>
@@ -518,42 +572,28 @@ onBeforeUnmount(() => {
         </section>
       </template>
 
-      <!-- S3 Object Cache & Telemetry (independent of LLM usage availability) -->
-      <section aria-labelledby="cache-telemetry" class="flex flex-col gap-3 pt-6 border-t border-border-gray">
+      <!-- Object Cache Telemetry -->
+      <section
+        aria-labelledby="cache-telemetry"
+        class="flex flex-col gap-4 pt-5 border-t border-border-gray"
+      >
         <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 id="cache-telemetry" class="m-0 font-sans text-[14px] font-semibold text-black">
-              S3 object cache
+          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h2 id="cache-telemetry" class="m-0 font-sans text-[13px] font-semibold text-black">
+              Object cache
             </h2>
             <span
               v-if="cacheStats"
               :class="[
-                'font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border',
-                cacheStats.enabled
-                  ? 'border-chart-emerald/35 text-chart-emerald bg-chart-emerald/5'
-                  : 'bg-sand border-border-gray text-graphite',
+                'text-[12px]',
+                isCircuitDegraded ? 'text-chart-vermilion' : 'text-stone-gray',
               ]"
             >
-              {{ cacheStats.enabled ? 'Enabled' : 'Disabled' }} ({{ cacheStats.backend || 'unknown' }})
-            </span>
-            <span
-              v-if="cacheStats?.circuit_breaker_state"
-              :class="[
-                'font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border',
-                circuitBreakerBadgeClass,
-              ]"
-            >
-              Circuit: {{ cacheStats.circuit_breaker_state }}
+              {{ cacheStatusSummary }}
             </span>
           </div>
-          <span v-if="cacheStats" class="font-mono text-[11px] text-stone-gray">
-            <template v-if="cacheStats.bucket">
-              s3://{{ cacheStats.bucket }}/{{ cacheStats.prefix || '' }}
-            </template>
-            <template v-else>
-              {{ cacheStats.backend || 'null'
-              }}<template v-if="cacheStats.prefix">/{{ cacheStats.prefix }}</template>
-            </template>
+          <span v-if="cacheStats?.bucket" class="font-mono text-[11px] text-stone-gray">
+            {{ cacheStats.bucket }}<template v-if="cacheStats.prefix">/{{ cacheStats.prefix }}</template>
           </span>
         </div>
 
@@ -561,7 +601,7 @@ onBeforeUnmount(() => {
           v-if="!cacheStats && cacheLoading"
           role="status"
           aria-live="polite"
-          class="font-mono text-[12px] text-stone-gray animate-pulse"
+          class="text-[12px] text-stone-gray"
         >
           Loading cache telemetry…
         </div>
@@ -569,121 +609,82 @@ onBeforeUnmount(() => {
         <div
           v-else-if="!cacheStats && cacheError"
           role="alert"
-          class="flex items-center justify-between gap-4 px-4 py-3 rounded-[3px] bg-warm-white border border-border-gray text-[12.5px] text-charcoal"
+          class="py-2.5 px-3 rounded-[3px] border border-border-gray bg-warm-white text-[12px] text-charcoal flex items-center justify-between gap-4"
         >
-          <div class="flex flex-col gap-0.5">
-            <span class="font-mono text-[10.5px] uppercase tracking-[0.06em] font-semibold text-black">
-              Cache telemetry unavailable
-            </span>
-            <span class="text-graphite">{{ cacheError }}</span>
-          </div>
-          <AppButton variant="compact" class="shrink-0" @click="loadCacheStats">Retry</AppButton>
+          <span>Cache telemetry unavailable: {{ cacheError }}</span>
+          <button
+            type="button"
+            @click="loadCacheStats"
+            class="px-2.5 py-1 rounded-[3px] border border-border-gray bg-white font-sans text-[12px] font-medium text-black hover:border-smoke cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
         </div>
 
         <template v-if="cacheStats">
           <div
             v-if="cacheError"
             role="alert"
-            class="px-3.5 py-2 rounded-[3px] bg-warm-white border border-border-gray text-[12.5px] text-graphite"
+            class="py-2 px-3 rounded-[3px] bg-warm-white border border-border-gray text-[12px] text-graphite"
           >
             Showing last known cache telemetry. {{ cacheError }}
           </div>
 
-          <!-- Primary Cache KPI Strip -->
-          <dl
-            class="m-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-border-gray border border-border-gray rounded-[3px] overflow-hidden"
-          >
-            <div
-              v-for="card in cacheKpiCards"
-              :key="card.label"
-              class="bg-white px-3.5 py-3 flex flex-col gap-1"
-            >
-              <dt class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray font-medium">
-                {{ card.label }}
-              </dt>
-              <dd class="m-0 font-mono text-[17px] font-medium tabular-nums" :title="card.title">
-                {{ card.display }}
+          <!-- Open Cache Summary Ledger -->
+          <dl class="m-0 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-x-6 gap-y-4">
+            <div v-for="item in cacheSummaryMetrics" :key="item.label" class="flex flex-col gap-0.5">
+              <dt class="font-sans text-[11px] text-stone-gray">{{ item.label }}</dt>
+              <dd
+                :title="item.title"
+                :class="[
+                  'm-0 font-mono text-[15px] font-medium tabular-nums',
+                  item.alert ? 'text-chart-vermilion' : 'text-black',
+                ]"
+              >
+                {{ item.display }}
               </dd>
             </div>
           </dl>
 
-          <!-- R2 / GCS / S3 Operation Counters -->
-          <div
-            class="px-3.5 py-3 rounded-[3px] bg-warm-white border border-border-gray grid grid-cols-1 sm:grid-cols-3 gap-4 tabular-nums"
-          >
-            <div class="flex flex-col gap-0.5">
-              <span class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray font-medium">
-                Class A Ops (PUT / LIST / DEL)
-              </span>
-              <span class="font-mono text-[16px] font-medium text-black" :title="formatFull(cacheS3Ops.class_a)">
-                {{ formatFull(cacheS3Ops.class_a) }}
-              </span>
-            </div>
-            <div class="flex flex-col gap-0.5">
-              <span class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray font-medium">
-                Class B Ops (GET / HEAD)
-              </span>
-              <span class="font-mono text-[16px] font-medium text-black" :title="formatFull(cacheS3Ops.class_b)">
-                {{ formatFull(cacheS3Ops.class_b) }}
-              </span>
-            </div>
-            <div class="flex flex-col gap-0.5">
-              <span class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray font-medium">
-                S3 Errors
-              </span>
-              <span
-                :class="[
-                  'font-mono text-[16px] font-medium',
-                  cacheS3Ops.errors > 0 || cacheTotals.s3_errors > 0
-                    ? 'text-chart-vermilion'
-                    : 'text-black',
-                ]"
-              >
-                {{ formatFull(Math.max(cacheS3Ops.errors, cacheTotals.s3_errors)) }}
-              </span>
-            </div>
-          </div>
-
-          <!-- Per-Tier Breakdown -->
-          <div v-if="cacheTierRows.length" class="flex flex-col gap-2">
-            <h3 class="m-0 font-mono text-[10.5px] uppercase tracking-[0.06em] text-stone-gray font-medium">
-              By cache tier
-            </h3>
-            <div class="overflow-x-auto border border-border-gray rounded-[3px]">
-              <table class="w-full border-collapse text-[12.5px] tabular-nums">
-                <thead class="bg-warm-white font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray">
-                  <tr>
-                    <th scope="col" class="text-left font-medium px-3.5 py-2">Tier</th>
-                    <th scope="col" class="text-right font-medium px-3.5 py-2">Hits</th>
-                    <th scope="col" class="text-right font-medium px-3.5 py-2">Misses</th>
-                    <th scope="col" class="text-right font-medium px-3.5 py-2">304 Not Modified</th>
-                    <th scope="col" class="text-right font-medium px-3.5 py-2">Stale rescues</th>
-                    <th scope="col" class="text-right font-medium px-3.5 py-2">Hit rate</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="row in cacheTierRows"
-                    :key="row.tier"
-                    class="border-t border-border-gray"
+          <!-- Per-Tier Table -->
+          <div v-if="cacheTierRows.length" class="overflow-x-auto pt-2">
+            <table class="w-full border-collapse text-[12px] tabular-nums">
+              <thead>
+                <tr class="border-b border-border-gray font-sans text-[11px] text-stone-gray">
+                  <th scope="col" class="text-left font-medium pb-2 pr-4">Cache tier</th>
+                  <th scope="col" class="text-right font-medium pb-2 px-3">Hits</th>
+                  <th scope="col" class="text-right font-medium pb-2 px-3">Misses</th>
+                  <th scope="col" class="text-right font-medium pb-2 px-3">304 revalidated</th>
+                  <th scope="col" class="text-right font-medium pb-2 px-3">Stale rescues</th>
+                  <th scope="col" class="text-right font-medium pb-2 pl-3">Hit rate</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-light-gray">
+                <tr v-for="row in cacheTierRows" :key="row.tier">
+                  <th
+                    scope="row"
+                    class="text-left font-mono font-medium text-black py-2 pr-4 whitespace-nowrap"
                   >
-                    <th
-                      scope="row"
-                      class="text-left font-mono text-[12px] font-medium text-black px-3.5 py-2 whitespace-nowrap"
-                    >
-                      {{ row.tier }}
-                    </th>
-                    <td class="text-right font-mono px-3.5 py-2">{{ formatFull(row.hits) }}</td>
-                    <td class="text-right font-mono px-3.5 py-2">{{ formatFull(row.misses) }}</td>
-                    <td class="text-right font-mono px-3.5 py-2">{{ formatFull(row.revalidated_304) }}</td>
-                    <td class="text-right font-mono px-3.5 py-2">{{ formatFull(row.stale_rescues) }}</td>
-                    <td class="text-right font-mono px-3.5 py-2 font-medium text-black">
-                      {{ row.hit_rate_pct.toFixed(1) }}%
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+                    {{ row.tier }}
+                  </th>
+                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                    {{ formatFull(row.hits) }}
+                  </td>
+                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                    {{ formatFull(row.misses) }}
+                  </td>
+                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                    {{ formatFull(row.revalidated_304) }}
+                  </td>
+                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                    {{ formatFull(row.stale_rescues) }}
+                  </td>
+                  <td class="text-right font-mono font-medium text-black py-2 pl-3">
+                    {{ row.hit_rate_pct.toFixed(1) }}%
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </template>
       </section>

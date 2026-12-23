@@ -20,12 +20,8 @@ const isActive = (name: string) => route.name === name
       <div class="flex items-center gap-6 min-w-0 h-full">
         <RouterLink
           to="/"
-          class="inline-flex items-center gap-2 shrink-0 text-black hover:text-black focus:outline-none"
+          class="inline-flex items-center shrink-0 text-black hover:text-black focus:outline-none"
         >
-          <span
-            class="inline-block w-[7px] h-[7px] rounded-[1px] bg-chart-cobalt shrink-0"
-            aria-hidden="true"
-          />
           <span class="font-sans text-[15px] font-semibold tracking-[-0.02em] leading-none">
             Macroleak
           </span>
@@ -83,7 +79,7 @@ const isActive = (name: string) => route.name === name
       </div>
     </header>
 
-    <div class="flex-1 min-h-0 overflow-y-auto">
+    <div class="flex-1 min-h-0 overflow-y-auto no-scrollbar">
       <RouterView />
     </div>
   </div>
