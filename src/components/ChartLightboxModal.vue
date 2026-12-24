@@ -27,6 +27,8 @@ const props = defineProps<{
   rebaseBasePeriod: string | null
   canSpreadFill: boolean
   spreadFill: boolean
+  canCues?: boolean
+  cues?: boolean
   activeLayerIds: string[]
   hasPanelGroupSibling: boolean
   pythonCopied?: boolean
@@ -38,6 +40,7 @@ const emit = defineEmits<{
   (e: 'update:horizon', next: ChartHorizonPreset): void
   (e: 'update:rebased', next: boolean): void
   (e: 'update:spreadFill', next: boolean): void
+  (e: 'update:cues', next: boolean): void
   (e: 'update:activeLayerIds', next: string[]): void
   (e: 'export-csv'): void
   (e: 'export-svg'): void
@@ -301,6 +304,7 @@ onBeforeUnmount(() => {
             canHorizonZoom ||
             canRebase ||
             canSpreadFill ||
+            canCues ||
             (chart.available_layers && chart.available_layers.length > 0)
           "
           class="px-5 py-2 border-b border-light-gray bg-warm-white/60 flex flex-wrap items-center justify-between gap-2 shrink-0"
@@ -347,15 +351,23 @@ onBeforeUnmount(() => {
           </div>
 
           <ChartLayersControl
-            v-if="(chart.available_layers && chart.available_layers.length > 0) || canSpreadFill"
+            v-if="
+              (chart.available_layers && chart.available_layers.length > 0) ||
+              canSpreadFill ||
+              canCues
+            "
             :available-layers="chart.available_layers ?? []"
             :active-layer-ids="activeLayerIds"
             :has-panel-group-sibling="hasPanelGroupSibling"
             :panel-group="chart.panel_group"
             :can-spread-fill="canSpreadFill"
             :spread-fill-active="spreadFill"
+            :render-engine="activeEngine"
+            :can-cues="canCues"
+            :cues-active="cues"
             @update:active-layer-ids="(next) => emit('update:activeLayerIds', next)"
             @update:spread-fill-active="(next) => emit('update:spreadFill', next)"
+            @update:cues-active="(next) => emit('update:cues', next)"
             @focus-panel-group="(pg) => emit('focus-panel-group', pg)"
           />
         </div>

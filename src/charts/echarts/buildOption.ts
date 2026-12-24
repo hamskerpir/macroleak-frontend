@@ -1,4 +1,6 @@
 import * as echarts from '@/charts/echarts/echarts'
+import { applyVisualCuesToOption, canShowVisualCues } from '@/charts/echarts/visualCues'
+export { canShowVisualCues }
 import type {
   ChartAnnotation,
   ChartLayerMeta,
@@ -670,6 +672,7 @@ export function computeSmartYAxisBounds(
 export interface BuildChartOptionParams {
   spreadFill?: boolean
   isLightbox?: boolean
+  showCues?: boolean
 }
 
 function unwrapTooltipYValue(raw: unknown, useTimeAxis: boolean): number | null {
@@ -703,6 +706,15 @@ export function buildChartOption(
   activeLayerIds: string[],
   opts: BuildChartOptionParams = {},
 ): echarts.EChartsOption {
+  const coreOption = buildCoreChartOption(chart, activeLayerIds, opts)
+  return applyVisualCuesToOption(coreOption, chart, opts)
+}
+
+function buildCoreChartOption(
+  chart: ChartPayload,
+  activeLayerIds: string[],
+  opts: BuildChartOptionParams = {},
+): echarts.EChartsOption {
   const isLightbox = Boolean(opts.isLightbox)
   const font = {
     fontFamily: 'IBM Plex Sans',
@@ -728,7 +740,7 @@ export function buildChartOption(
     (s) => isPrimarySeries(s) || (Boolean(s.layer_id) && activeSet.has(s.layer_id!)),
   )
   const visibleAnnotations: ChartAnnotation[] = (chart.annotations ?? []).filter(
-    (a) => !a.layer_id || activeSet.has(a.layer_id),
+    (a) => (!a.cue_only || Boolean(opts.showCues)) && (!a.layer_id || activeSet.has(a.layer_id)),
   )
 
   const legendEligibleSeries = visibleSeries.filter(

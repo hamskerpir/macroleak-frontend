@@ -38,6 +38,7 @@ import {
   buildChartOption,
   canHorizonZoomChart,
   canRebaseChart as checkCanRebaseChart,
+  canShowVisualCues,
   canSpreadFillChart,
   isHeatmapChartPayload,
   isPrimarySeries,
@@ -386,6 +387,7 @@ const activeLayersByChart = ref<Record<string, string[]>>({})
 const horizonByChart = ref<Record<string, ChartHorizonPreset>>({})
 const rebasedByChart = ref<Record<string, boolean>>({})
 const spreadFillByChart = ref<Record<string, boolean>>({})
+const cuesByChart = ref<Record<string, boolean>>({})
 const engineByChart = ref<Record<string, ChartRenderEngine>>({})
 const lightboxChartIndex = ref<number | null>(null)
 
@@ -509,6 +511,9 @@ const isChartRebased = (chart: ChartPayload, idx: number): boolean =>
 const isChartSpreadFill = (chart: ChartPayload, idx: number): boolean =>
   canSpreadFillChart(chart) && Boolean(spreadFillByChart.value[chartDomKey(chart, idx)])
 
+const isChartCuesActive = (chart: ChartPayload, idx: number): boolean =>
+  canShowVisualCues(chart) && Boolean(cuesByChart.value[chartDomKey(chart, idx)])
+
 const getChartEngine = (chart: ChartPayload, idx: number): ChartRenderEngine => {
   if (!isObservablePlotCompatible(chart)) return 'echarts'
   return engineByChart.value[chartDomKey(chart, idx)] ?? resolveDefaultRenderEngine(chart)
@@ -525,6 +530,7 @@ const shouldShowLayerControls = (chart: ChartPayload, idx: number): boolean => {
     hasLayers ||
     canSpreadFillChart(chart) ||
     canRebaseChart(chart, idx) ||
+    canShowVisualCues(chart) ||
     isObservablePlotCompatible(chart) ||
     canHorizonZoomChart(chart)
   )
@@ -575,6 +581,7 @@ const initActiveLayersForReport = (report: ReportDetail | null) => {
   const nextHorizons: Record<string, ChartHorizonPreset> = {}
   const nextRebased: Record<string, boolean> = {}
   const nextSpread: Record<string, boolean> = {}
+  const nextCues: Record<string, boolean> = {}
   const nextEngines: Record<string, ChartRenderEngine> = {}
 
   if (report?.charts) {
@@ -599,6 +606,7 @@ const initActiveLayersForReport = (report: ReportDetail | null) => {
       nextHorizons[key] = 'MAX'
       nextRebased[key] = false
       nextSpread[key] = chart.renderer_hint === 'plot_difference' && canSpreadFillChart(chart)
+      nextCues[key] = false
       nextEngines[key] = resolveDefaultRenderEngine(chart)
     })
   }
@@ -607,6 +615,7 @@ const initActiveLayersForReport = (report: ReportDetail | null) => {
   horizonByChart.value = nextHorizons
   rebasedByChart.value = nextRebased
   spreadFillByChart.value = nextSpread
+  cuesByChart.value = nextCues
   engineByChart.value = nextEngines
 }
 
@@ -680,6 +689,7 @@ const buildChartOptionForIndex = (
   const preparedChart = getPreparedChart(rawChart, idx)
   return buildChartOption(preparedChart, getActiveLayerIds(rawChart, idx), {
     spreadFill: isChartSpreadFill(rawChart, idx),
+    showCues: isChartCuesActive(rawChart, idx),
     isLightbox,
   })
 }
@@ -823,6 +833,16 @@ const updateChartSpreadFill = (chart: ChartPayload, idx: number, next: boolean) 
   const key = chartDomKey(chart, idx)
   spreadFillByChart.value = {
     ...spreadFillByChart.value,
+    [key]: next,
+  }
+  renderSingleChart(chart, idx)
+}
+
+const updateChartCues = (chart: ChartPayload, idx: number, next: boolean) => {
+  if (!canShowVisualCues(chart)) return
+  const key = chartDomKey(chart, idx)
+  cuesByChart.value = {
+    ...cuesByChart.value,
     [key]: next,
   }
   renderSingleChart(chart, idx)
@@ -1990,11 +2010,14 @@ onBeforeUnmount(() => {
                 :can-horizon-zoom="canHorizonZoomChart(chart)"
                 :horizon="getChartHorizon(chart, origIdx)"
                 :horizon-presets="HORIZON_PRESETS"
+                :can-cues="canShowVisualCues(chart)"
+                :cues-active="isChartCuesActive(chart, origIdx)"
                 @update:active-layer-ids="(next) => updateChartLayers(chart, origIdx, next)"
                 @update:spread-fill-active="(next) => updateChartSpreadFill(chart, origIdx, next)"
                 @update:rebased="(next) => updateChartRebased(chart, origIdx, next)"
                 @update:render-engine="(next) => updateChartEngine(chart, origIdx, next)"
                 @update:horizon="(next) => updateChartHorizon(chart, origIdx, next)"
+                @update:cues-active="(next) => updateChartCues(chart, origIdx, next)"
                 @focus-panel-group="(pg) => focusPanelGroup(pg, origIdx)"
               />
             </div>
@@ -2073,6 +2096,12 @@ onBeforeUnmount(() => {
           ? isChartSpreadFill(lightboxChart, lightboxChartIndex)
           : false
       "
+      :can-cues="lightboxChart ? canShowVisualCues(lightboxChart) : false"
+      :cues="
+        lightboxChart && lightboxChartIndex !== null
+          ? isChartCuesActive(lightboxChart, lightboxChartIndex)
+          : false
+      "
       :active-layer-ids="
         lightboxChart && lightboxChartIndex !== null
           ? getActiveLayerIds(lightboxChart, lightboxChartIndex)
@@ -2107,6 +2136,12 @@ onBeforeUnmount(() => {
           lightboxChart &&
           lightboxChartIndex !== null &&
           updateChartSpreadFill(lightboxChart, lightboxChartIndex, next)
+      "
+      @update:cues="
+        (next) =>
+          lightboxChart &&
+          lightboxChartIndex !== null &&
+          updateChartCues(lightboxChart, lightboxChartIndex, next)
       "
       @update:active-layer-ids="
         (next) =>

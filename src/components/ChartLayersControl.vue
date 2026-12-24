@@ -23,6 +23,8 @@ const props = withDefaults(
     canHorizonZoom?: boolean
     horizon?: ChartHorizonPreset
     horizonPresets?: ChartHorizonPreset[]
+    canCues?: boolean
+    cuesActive?: boolean
     layout?: 'horizontal' | 'rail'
   }>(),
   {
@@ -39,6 +41,8 @@ const props = withDefaults(
     canHorizonZoom: false,
     horizon: 'MAX',
     horizonPresets: () => ['5Y', '10Y', 'MAX'],
+    canCues: false,
+    cuesActive: false,
     layout: 'horizontal',
   },
 )
@@ -49,6 +53,7 @@ const emit = defineEmits<{
   (e: 'update:rebased', next: boolean): void
   (e: 'update:renderEngine', next: ChartRenderEngine): void
   (e: 'update:horizon', next: ChartHorizonPreset): void
+  (e: 'update:cuesActive', next: boolean): void
   (e: 'focus-panel-group', panelGroup: string): void
 }>()
 
@@ -334,6 +339,44 @@ const applyFullDiagnostics = () => {
       >
         {{ activeCount }}
       </span>
+    </button>
+
+    <!-- Optional Visual Reading Cues Icon Button (OFF by default) -->
+    <button
+      v-if="canCues && renderEngine === 'echarts'"
+      type="button"
+      :aria-pressed="cuesActive"
+      aria-label="Visual reading cues"
+      :title="
+        cuesActive
+          ? 'Hide visual reading cues (axis poles & quadrants)'
+          : 'Show visual reading cues (axis poles & quadrants)'
+      "
+      @click.stop="emit('update:cuesActive', !cuesActive)"
+      :class="[
+        'w-7 h-7 inline-flex items-center justify-center rounded-[3px] border-none transition cursor-pointer',
+        cuesActive
+          ? 'bg-black text-white'
+          : 'bg-transparent text-stone-gray hover:bg-sand hover:text-black',
+      ]"
+    >
+      <svg
+        aria-hidden="true"
+        width="14"
+        height="14"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M4.5 2.5v11" />
+        <path d="M2.75 4.25 4.5 2.5l1.75 1.75" />
+        <path d="M2.75 11.75 4.5 13.5l1.75-1.75" />
+        <path d="M8.5 4.5h5" />
+        <path d="M8.5 11.5h5" />
+      </svg>
     </button>
 
     <!-- Engine Switcher (Vertical): EC / SVG -->
@@ -634,6 +677,21 @@ const applyFullDiagnostics = () => {
             {{ isOpen ? '▲' : '▼' }}
           </span>
         </AppButton>
+
+        <button
+          v-if="canCues && renderEngine === 'echarts'"
+          type="button"
+          :aria-pressed="cuesActive"
+          @click="emit('update:cuesActive', !cuesActive)"
+          :class="[
+            'px-2 py-1 rounded-[3px] border font-mono text-[11px] font-medium transition-colors cursor-pointer',
+            cuesActive
+              ? 'bg-black border-black text-white'
+              : 'bg-white border-border-gray text-charcoal hover:border-smoke',
+          ]"
+        >
+          Cues
+        </button>
 
         <div v-if="!isOpen && activeDiagnosticCount > 0" class="flex flex-wrap items-center gap-1">
           <span
