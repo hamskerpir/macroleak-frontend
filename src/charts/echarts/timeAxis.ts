@@ -295,3 +295,141 @@ export function resolveAnnotationXCoord(
   const parsed = parseIsoPeriodToUtcMs(trimmed)
   return parsed !== null ? parsed : raw
 }
+
+export interface CalendarPeriodBounds {
+  year: number
+  startMs: number
+  endMs: number
+}
+
+export function parseIsoPeriodBoundsUtcMs(raw: string): CalendarPeriodBounds | null {
+  const s = raw.trim()
+  if (!s) return null
+
+  const mYear = /^(\d{4})$/.exec(s)
+  if (mYear) {
+    const y = Number(mYear[1])
+    return {
+      year: y,
+      startMs: Date.UTC(y, 0, 1),
+      endMs: Date.UTC(y + 1, 0, 1) - 1,
+    }
+  }
+
+  const mQuarter = /^(\d{4})-Q([1-4])$/i.exec(s)
+  if (mQuarter) {
+    const y = Number(mQuarter[1])
+    const q = Number(mQuarter[2])
+    return {
+      year: y,
+      startMs: Date.UTC(y, (q - 1) * 3, 1),
+      endMs: Date.UTC(y, q * 3, 1) - 1,
+    }
+  }
+
+  const mHalf = /^(\d{4})-[SH]([12])$/i.exec(s)
+  if (mHalf) {
+    const y = Number(mHalf[1])
+    const h = Number(mHalf[2])
+    return {
+      year: y,
+      startMs: Date.UTC(y, (h - 1) * 6, 1),
+      endMs: Date.UTC(y, h * 6, 1) - 1,
+    }
+  }
+
+  const mMonthOrDay = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(s)
+  if (mMonthOrDay) {
+    const y = Number(mMonthOrDay[1])
+    const m = Number(mMonthOrDay[2])
+    if (m < 1 || m > 12) return null
+    if (mMonthOrDay[3]) {
+      const d = Number(mMonthOrDay[3])
+      if (d < 1 || d > 31) return null
+      const startMs = Date.UTC(y, m - 1, d)
+      return {
+        year: y,
+        startMs,
+        endMs: startMs + 86_400_000 - 1,
+      }
+    }
+    return {
+      year: y,
+      startMs: Date.UTC(y, m - 1, 1),
+      endMs: Date.UTC(y, m, 1) - 1,
+    }
+  }
+
+  const mWeek = /^(\d{4})-W(\d{1,2})$/i.exec(s)
+  if (mWeek) {
+    const y = Number(mWeek[1])
+    const w = Number(mWeek[2])
+    if (w < 1 || w > 53) return null
+    const startMs = isoWeekToUtcMs(y, w)
+    return {
+      year: y,
+      startMs,
+      endMs: startMs + 7 * 86_400_000 - 1,
+    }
+  }
+
+  return null
+}
+
+/**
+ * Matches a calendar period across frequencies (`Q <-> A`, `M <-> Q`, `M <-> A`, etc.):
+ * - `"2023-Q2"` -> `"2023"` on annual charts
+ * - `"2023-05"` -> `"2023-Q2"` on quarterly charts
+ * - `"2023"` -> latest available quarter/month within `2023` (or closest to `hintTimestampMs`)
+ */
+export function matchCalendarCategoryIndex(
+  sourcePeriod: string,
+  targetCategories: string[],
+  hintTimestampMs?: number | null,
+): number {
+  const src = sourcePeriod.trim()
+  if (!src || targetCategories.length === 0) return -1
+
+  const srcLower = src.toLowerCase()
+  for (let i = 0; i < targetCategories.length; i += 1) {
+    if ((targetCategories[i]?.trim().toLowerCase() ?? '') === srcLower) {
+      return i
+    }
+  }
+
+  const srcBounds = parseIsoPeriodBoundsUtcMs(src)
+  if (!srcBounds) return -1
+
+  const overlapping: Array<{ idx: number; bounds: CalendarPeriodBounds }> = []
+  for (let i = 0; i < targetCategories.length; i += 1) {
+    const tarRaw = targetCategories[i]
+    if (!tarRaw) continue
+    const tarBounds = parseIsoPeriodBoundsUtcMs(tarRaw)
+    if (!tarBounds) continue
+    if (tarBounds.startMs <= srcBounds.endMs && tarBounds.endMs >= srcBounds.startMs) {
+      overlapping.push({ idx: i, bounds: tarBounds })
+    }
+  }
+
+  if (overlapping.length === 0) return -1
+  if (overlapping.length === 1) return overlapping[0]!.idx
+
+  if (typeof hintTimestampMs === 'number' && Number.isFinite(hintTimestampMs)) {
+    let bestIdx = overlapping[overlapping.length - 1]!.idx
+    let bestDist = Infinity
+    for (const item of overlapping) {
+      if (hintTimestampMs >= item.bounds.startMs && hintTimestampMs <= item.bounds.endMs) {
+        return item.idx
+      }
+      const mid = (item.bounds.startMs + item.bounds.endMs) * 0.5
+      const dist = Math.abs(mid - hintTimestampMs)
+      if (dist < bestDist) {
+        bestDist = dist
+        bestIdx = item.idx
+      }
+    }
+    return bestIdx
+  }
+
+  return overlapping[overlapping.length - 1]!.idx
+}

@@ -55,6 +55,16 @@ export interface ChartAnnotation {
   end?: number | string | null
   y_axis_index?: number
   line_style?: 'solid' | 'dashed' | 'dotted'
+  cue_only?: boolean
+}
+
+export interface ChartReadingCue {
+  y_pole_high?: string | null
+  y_pole_low?: string | null
+  x_pole_high?: string | null
+  x_pole_low?: string | null
+  quadrant_labels?: string[]
+  threshold_label?: string | null
 }
 
 export interface ChartLayerMeta {
@@ -90,6 +100,8 @@ export interface SkillExecutionSummary {
 
 export type ChartType = 'line' | 'bar' | 'area' | 'scatter' | 'heatmap'
 
+export type SpreadPolarity = 'higher_good' | 'lower_good' | 'neutral'
+
 export interface ChartSeries {
   name: string
   type: ChartType
@@ -124,6 +136,9 @@ export interface ChartPayload {
   generated_by_skill?: string | null
   python_snippet?: string | null
   renderer_hint?: string | null
+  spread_polarity?: SpreadPolarity
+  forecast_start?: string | null
+  reading_cue?: ChartReadingCue | null
 }
 
 export type HydratedChart = ChartPayload

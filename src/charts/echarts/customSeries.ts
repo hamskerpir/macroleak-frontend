@@ -1,4 +1,55 @@
+import type { SpreadPolarity } from '@/api/reports'
 import * as echarts from '@/charts/echarts/echarts'
+
+export interface SpreadPolarityPalette {
+  positiveHex: string
+  negativeHex: string
+  positiveRibbonFill: string
+  negativeRibbonFill: string
+  positiveTextHex: string
+  negativeTextHex: string
+  positiveSwatchFill: string
+  negativeSwatchFill: string
+}
+
+export function resolveSpreadPolarityPalette(
+  polarity?: SpreadPolarity | null,
+): SpreadPolarityPalette {
+  if (polarity === 'lower_good') {
+    return {
+      positiveHex: '#c84b31',
+      negativeHex: '#1f8a70',
+      positiveRibbonFill: 'rgba(200, 75, 49, 0.18)',
+      negativeRibbonFill: 'rgba(31, 138, 112, 0.17)',
+      positiveTextHex: '#9e331c',
+      negativeTextHex: '#156551',
+      positiveSwatchFill: 'rgba(200, 75, 49, 0.55)',
+      negativeSwatchFill: 'rgba(31, 138, 112, 0.55)',
+    }
+  }
+  if (polarity === 'neutral') {
+    return {
+      positiveHex: '#1f5aa6',
+      negativeHex: '#d9822b',
+      positiveRibbonFill: 'rgba(31, 90, 166, 0.16)',
+      negativeRibbonFill: 'rgba(217, 130, 43, 0.18)',
+      positiveTextHex: '#1b4f94',
+      negativeTextHex: '#945412',
+      positiveSwatchFill: 'rgba(31, 90, 166, 0.55)',
+      negativeSwatchFill: 'rgba(217, 130, 43, 0.55)',
+    }
+  }
+  return {
+    positiveHex: '#1f8a70',
+    negativeHex: '#c84b31',
+    positiveRibbonFill: 'rgba(31, 138, 112, 0.17)',
+    negativeRibbonFill: 'rgba(200, 75, 49, 0.18)',
+    positiveTextHex: '#156551',
+    negativeTextHex: '#9e331c',
+    positiveSwatchFill: 'rgba(31, 138, 112, 0.55)',
+    negativeSwatchFill: 'rgba(200, 75, 49, 0.55)',
+  }
+}
 
 export const CUSTOM_SERIES_BAND_RIBBON = 'macroBandRibbon'
 export const CUSTOM_SERIES_DIFFERENCE_RIBBON = 'macroDifferenceRibbon'
@@ -294,6 +345,7 @@ export interface BuildDifferenceRibbonOptions {
   xCoords: number[]
   seriesA: Array<number | null>
   seriesB: Array<number | null>
+  spreadPolarity?: SpreadPolarity | null
   positiveFill?: string
   negativeFill?: string
 }
@@ -302,6 +354,7 @@ export function buildDifferenceRibbonCustomSeries(
   opts: BuildDifferenceRibbonOptions,
 ): echarts.CustomSeriesOption {
   ensureEconometricCustomSeriesRegistered()
+  const palette = resolveSpreadPolarityPalette(opts.spreadPolarity)
   const customData = opts.xCoords.map((xv, i) => [
     xv,
     typeof opts.seriesA[i] === 'number' && Number.isFinite(opts.seriesA[i])
@@ -327,8 +380,8 @@ export function buildDifferenceRibbonCustomSeries(
       xCoords: opts.xCoords,
       seriesA: opts.seriesA,
       seriesB: opts.seriesB,
-      positiveFill: opts.positiveFill ?? 'rgba(31, 138, 112, 0.17)',
-      negativeFill: opts.negativeFill ?? 'rgba(200, 75, 49, 0.18)',
+      positiveFill: opts.positiveFill ?? palette.positiveRibbonFill,
+      negativeFill: opts.negativeFill ?? palette.negativeRibbonFill,
     },
   }
 }

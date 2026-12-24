@@ -10,6 +10,21 @@ import {
 } from '@/api/cache'
 
 export type PlaybookLanguage = 'en' | 'ru'
+export type PlaybookHorizonCode = '5y' | '10y' | '15y' | 'max'
+
+const PLAYBOOK_HORIZON_SET = new Set<string>(['5y', '10y', '15y', 'max'])
+
+export function isPlaybookHorizonCode(value: string): value is PlaybookHorizonCode {
+  return PLAYBOOK_HORIZON_SET.has(value.trim().toLowerCase())
+}
+
+export function resolvePlaybookDefaultHorizon(
+  playbook: Pick<PlaybookInfo, 'default_horizon'> | null | undefined,
+  fallback: PlaybookHorizonCode = '10y',
+): PlaybookHorizonCode {
+  const raw = (playbook?.default_horizon ?? '').trim().toLowerCase()
+  return isPlaybookHorizonCode(raw) ? raw : fallback
+}
 
 export interface PlaybookInfo {
   id: string

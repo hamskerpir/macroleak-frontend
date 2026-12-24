@@ -42,9 +42,12 @@ import {
   isHeatmapChartPayload,
   isPrimarySeries,
   isScatterChartPayload,
+  isTimeSeriesSyncEligible,
   prepareChartForView,
+  registerCalendarCrosshairSync,
   resolveChartSyncGroupByIndex,
   resolveRightAxisUnit,
+  unregisterCalendarCrosshairSync,
   type ChartHorizonPreset,
   type PreparedChartView,
 } from '@/charts/echarts/buildOption'
@@ -431,7 +434,8 @@ const disposeCharts = () => {
   }
   connectedPanelGroups.clear()
   resizeObserver?.disconnect()
-  for (const inst of chartInstancesByKey.values()) {
+  for (const [key, inst] of chartInstancesByKey.entries()) {
+    unregisterCalendarCrosshairSync(key)
     inst.group = ''
     inst.dispose()
   }
@@ -515,12 +519,8 @@ const getActiveLayerIds = (chart: ChartPayload, idx: number): string[] => {
   return activeLayersByChart.value[key] ?? chart.default_visible_layers ?? []
 }
 
-const shouldShowLayerControls = (
-  charts: ChartPayload[],
-  chart: ChartPayload,
-  idx: number,
-): boolean => {
-  const hasLayers = Boolean(chart.available_layers?.length) && isFirstInPanelGroup(charts, idx)
+const shouldShowLayerControls = (chart: ChartPayload, idx: number): boolean => {
+  const hasLayers = Boolean(chart.available_layers?.length)
   return (
     hasLayers ||
     canSpreadFillChart(chart) ||
@@ -716,6 +716,11 @@ const syncConnectedChartGroups = () => {
     const key = chartDomKey(chart, idx)
     const instance = chartInstancesByKey.get(key)
     if (!instance) return
+    if (getChartEngine(chart, idx) === 'echarts' && isTimeSeriesSyncEligible(chart)) {
+      registerCalendarCrosshairSync(key, instance, getPreparedChart(chart, idx).categories)
+    } else {
+      unregisterCalendarCrosshairSync(key)
+    }
     const groupId = groupMap.get(idx)
     if (groupId) {
       instance.group = groupId
@@ -738,6 +743,11 @@ const renderSingleChart = (chart: ChartPayload, idx: number) => {
   if (!instance) return
   const option = buildChartOptionForIndex(chart, idx, false)
   instance.setOption(option, { notMerge: true })
+  if (isTimeSeriesSyncEligible(chart)) {
+    registerCalendarCrosshairSync(key, instance, getPreparedChart(chart, idx).categories)
+  } else {
+    unregisterCalendarCrosshairSync(key)
+  }
 }
 
 const updateChartEngine = async (
@@ -753,6 +763,7 @@ const updateChartEngine = async (
   }
 
   if (nextEngine === 'plot') {
+    unregisterCalendarCrosshairSync(key)
     const existing = chartInstancesByKey.get(key)
     if (existing) {
       existing.group = ''
@@ -1963,7 +1974,7 @@ onBeforeUnmount(() => {
               ></div>
 
               <ChartLayersControl
-                v-if="shouldShowLayerControls(report.charts, chart, origIdx)"
+                v-if="shouldShowLayerControls(chart, origIdx)"
                 layout="rail"
                 :available-layers="chart.available_layers ?? []"
                 :active-layer-ids="getActiveLayerIds(chart, origIdx)"

@@ -6,14 +6,17 @@ import {
   NET_OVERLAY_LINE_COLORS,
   STACKED_CONTRIB_PALETTE,
   computeSmartYAxisBounds,
+  formatAxisTickWithUnit,
   formatAxisValueWithUnit,
   formatTickNumber,
   isHeatmapChartPayload,
   isPrimarySeries,
   isScatterChartPayload,
+  resolveForecastBoundarySpan,
   resolveOverlaySeriesColor,
   shortSeriesTag,
 } from '@/charts/echarts/buildOption'
+import { resolveSpreadPolarityPalette } from '@/charts/echarts/customSeries'
 import {
   isIrfHorizonCategories,
   isObservablePlotCompatible,
@@ -292,7 +295,7 @@ export function createObservablePlotNode(
       },
       y: {
         label: unitTrimmed || null,
-        tickFormat: (d: number) => formatAxisValueWithUnit(d, unitTrimmed),
+        tickFormat: (d: number) => formatAxisTickWithUnit(d, unitTrimmed),
       },
       marks,
     })
@@ -404,7 +407,7 @@ export function createObservablePlotNode(
           ...facetChannel,
           x: 'date',
           y: 'y',
-          text: (d: FacetTimeRow) => formatAxisValueWithUnit(d.y, unitTrimmed),
+          text: (d: FacetTimeRow) => formatAxisTickWithUnit(d.y, unitTrimmed),
           dy: -9,
           textAnchor: 'end',
           fontFamily: "'IBM Plex Mono', monospace",
@@ -448,7 +451,7 @@ export function createObservablePlotNode(
         y: {
           nice: true,
           label: unitTrimmed || null,
-          tickFormat: (d: number) => formatAxisValueWithUnit(d, unitTrimmed),
+          tickFormat: (d: number) => formatAxisTickWithUnit(d, unitTrimmed),
         },
         marks,
       })
@@ -491,7 +494,7 @@ export function createObservablePlotNode(
       y: {
         nice: true,
         label: unitTrimmed || null,
-        tickFormat: (d: number) => formatAxisValueWithUnit(d, unitTrimmed),
+        tickFormat: (d: number) => formatAxisTickWithUnit(d, unitTrimmed),
       },
       marks: [
         Plot.frame({ stroke: '#e4e4e2', fill: '#fafaf9', fillOpacity: 0.55 }),
@@ -546,6 +549,93 @@ export function createObservablePlotNode(
     }
 
     const marks: Plot.Markish[] = [Plot.gridY({ stroke: '#efefed' })]
+    const spreadPalette = resolveSpreadPolarityPalette(chart.spread_polarity)
+    const forecastSpanDiff = resolveForecastBoundarySpan(chart.categories, chart.forecast_start)
+
+    if (forecastSpanDiff !== null) {
+      if (allDatesValid) {
+        const fsStartDt = dates[forecastSpanDiff.startIdx]
+        const fsEndDt = dates[dates.length - 1]
+        if (fsStartDt && fsEndDt) {
+          marks.push(
+            Plot.rectX([{ x1: fsStartDt, x2: fsEndDt }], {
+              x1: 'x1',
+              x2: 'x2',
+              fill: '#6b6b68',
+              fillOpacity: 0.045,
+            }),
+          )
+          if (forecastSpanDiff.startIdx > 0) {
+            marks.push(
+              Plot.ruleX([fsStartDt], {
+                stroke: '#8c8c88',
+                strokeWidth: 1.1,
+                strokeDasharray: '4,3',
+              }),
+            )
+          }
+        }
+      } else {
+        marks.push(
+          Plot.rectX(
+            [{ x1: forecastSpanDiff.startIdx, x2: Math.max(0, chart.categories.length - 1) }],
+            {
+              x1: 'x1',
+              x2: 'x2',
+              fill: '#6b6b68',
+              fillOpacity: 0.045,
+            },
+          ),
+        )
+      }
+    }
+
+    for (const ann of visibleAnnotations) {
+      if (ann.kind === 'mark_area' && ann.start != null && ann.end != null) {
+        if (ann.axis === 'y' && typeof ann.start === 'number' && typeof ann.end === 'number') {
+          marks.push(
+            Plot.rectY([{ y1: ann.start, y2: ann.end }], {
+              y1: 'y1',
+              y2: 'y2',
+              fill: '#1f5aa6',
+              fillOpacity: 0.07,
+            }),
+          )
+        } else if (ann.axis === 'x') {
+          if (allDatesValid) {
+            const firstMs = dates[0]?.getTime() ?? -Infinity
+            const lastMs = dates[dates.length - 1]?.getTime() ?? Infinity
+            const sDt = parseIsoPeriodToDate(String(ann.start))
+            const eDt = parseIsoPeriodToDate(String(ann.end))
+            if (sDt && eDt && eDt.getTime() >= firstMs && sDt.getTime() <= lastMs) {
+              const clampedStart = new Date(Math.max(firstMs, sDt.getTime()))
+              const clampedEnd = new Date(Math.min(lastMs, eDt.getTime()))
+              marks.push(
+                Plot.rectX([{ x1: clampedStart, x2: clampedEnd }], {
+                  x1: 'x1',
+                  x2: 'x2',
+                  fill: '#c84b31',
+                  fillOpacity: 0.085,
+                }),
+              )
+            }
+          } else {
+            const iStart = chart.categories.indexOf(String(ann.start))
+            const iEnd = chart.categories.indexOf(String(ann.end))
+            if (iStart >= 0 && iEnd >= 0) {
+              marks.push(
+                Plot.rectX([{ x1: iStart, x2: iEnd }], {
+                  x1: 'x1',
+                  x2: 'x2',
+                  fill: '#c84b31',
+                  fillOpacity: 0.085,
+                }),
+              )
+            }
+          }
+        }
+      }
+    }
 
     const allVals = diffRows.flatMap((r) => [r.a, r.b])
     const minVal = Math.min(...allVals)
@@ -565,19 +655,32 @@ export function createObservablePlotNode(
             strokeDasharray: ann.line_style === 'solid' ? undefined : '4,3',
           }),
         )
+      } else if (ann.kind === 'mark_line' && ann.axis === 'x' && typeof ann.value === 'string') {
+        if (allDatesValid) {
+          const dt = parseIsoPeriodToDate(ann.value)
+          if (dt) {
+            marks.push(
+              Plot.ruleX([dt], {
+                stroke: '#c84b31',
+                strokeWidth: 1.2,
+                strokeDasharray: '4,3',
+              }),
+            )
+          }
+        }
       }
     }
 
     if (diffRows.length >= 2) {
       // In Plot.differenceY: y1 is comparison (B), y2 is primary (A).
-      // positiveFill shades emerald where A > B; negativeFill shades vermilion where A < B.
+      // Polarity palette maps A > B and A < B to higher_good / lower_good / neutral colors.
       marks.push(
         Plot.differenceY(diffRows, {
           x: 'x',
           y1: 'b',
           y2: 'a',
-          positiveFill: '#1f8a70',
-          negativeFill: '#c84b31',
+          positiveFill: spreadPalette.positiveHex,
+          negativeFill: spreadPalette.negativeHex,
           positiveFillOpacity: 0.2,
           negativeFillOpacity: 0.22,
           stroke: 'none',
@@ -625,7 +728,7 @@ export function createObservablePlotNode(
           dx: 7,
           dy: last.a >= last.b ? -nudge : nudge,
           textAnchor: 'start',
-          text: () => `${shortSeriesTag(seriesA.name)} ${formatAxisValueWithUnit(last.a, unitTrimmed)}`,
+          text: () => `${shortSeriesTag(seriesA.name)} ${formatAxisTickWithUnit(last.a, unitTrimmed)}`,
           fontFamily: "'IBM Plex Mono', monospace",
           fontSize: isLightbox ? 11 : 10,
           fontWeight: '600',
@@ -637,7 +740,7 @@ export function createObservablePlotNode(
           dx: 7,
           dy: last.b > last.a ? -nudge : nudge,
           textAnchor: 'start',
-          text: () => `${shortSeriesTag(seriesB.name)} ${formatAxisValueWithUnit(last.b, unitTrimmed)}`,
+          text: () => `${shortSeriesTag(seriesB.name)} ${formatAxisTickWithUnit(last.b, unitTrimmed)}`,
           fontFamily: "'IBM Plex Mono', monospace",
           fontSize: isLightbox ? 11 : 10,
           fontWeight: '600',
@@ -682,7 +785,7 @@ export function createObservablePlotNode(
         nice: true,
         zero: false,
         label: unitTrimmed || null,
-        tickFormat: (d: number) => formatAxisValueWithUnit(d, unitTrimmed),
+        tickFormat: (d: number) => formatAxisTickWithUnit(d, unitTrimmed),
       },
       marks,
     })
@@ -700,6 +803,78 @@ export function createObservablePlotNode(
   const hasStackedBars = barSeries.some((s) => Boolean(s.stack_group))
 
   const marks: Plot.Markish[] = [Plot.gridY({ stroke: '#efefed' })]
+
+  const forecastSpanStd = resolveForecastBoundarySpan(chart.categories, chart.forecast_start)
+  if (forecastSpanStd !== null && allDatesValid) {
+    const fsStartDt = dates[forecastSpanStd.startIdx]
+    const fsEndDt = dates[dates.length - 1]
+    if (fsStartDt && fsEndDt) {
+      marks.push(
+        Plot.rectX([{ x1: fsStartDt, x2: fsEndDt }], {
+          x1: 'x1',
+          x2: 'x2',
+          fill: '#6b6b68',
+          fillOpacity: 0.045,
+        }),
+      )
+      if (forecastSpanStd.startIdx > 0) {
+        marks.push(
+          Plot.ruleX([fsStartDt], {
+            stroke: '#8c8c88',
+            strokeWidth: 1.1,
+            strokeDasharray: '4,3',
+          }),
+        )
+      }
+    }
+  }
+
+  for (const ann of visibleAnnotations) {
+    if (ann.kind === 'mark_area' && ann.start != null && ann.end != null) {
+      if (ann.axis === 'y' && typeof ann.start === 'number' && typeof ann.end === 'number') {
+        marks.push(
+          Plot.rectY([{ y1: ann.start, y2: ann.end }], {
+            y1: 'y1',
+            y2: 'y2',
+            fill: '#1f5aa6',
+            fillOpacity: 0.07,
+          }),
+        )
+      } else if (ann.axis === 'x') {
+        if (allDatesValid) {
+          const firstMs = dates[0]?.getTime() ?? -Infinity
+          const lastMs = dates[dates.length - 1]?.getTime() ?? Infinity
+          const sDt = parseIsoPeriodToDate(String(ann.start))
+          const eDt = parseIsoPeriodToDate(String(ann.end))
+          if (sDt && eDt && eDt.getTime() >= firstMs && sDt.getTime() <= lastMs) {
+            const clampedStart = new Date(Math.max(firstMs, sDt.getTime()))
+            const clampedEnd = new Date(Math.min(lastMs, eDt.getTime()))
+            marks.push(
+              Plot.rectX([{ x1: clampedStart, x2: clampedEnd }], {
+                x1: 'x1',
+                x2: 'x2',
+                fill: '#c84b31',
+                fillOpacity: 0.085,
+              }),
+            )
+          }
+        } else {
+          const sCat = String(ann.start)
+          const eCat = String(ann.end)
+          if (chart.categories.includes(sCat) && chart.categories.includes(eCat)) {
+            marks.push(
+              Plot.rectX([{ x1: sCat, x2: eCat }], {
+                x1: 'x1',
+                x2: 'x2',
+                fill: '#c84b31',
+                fillOpacity: 0.085,
+              }),
+            )
+          }
+        }
+      }
+    }
+  }
 
   let minY = Infinity
   let maxY = -Infinity
@@ -770,8 +945,19 @@ export function createObservablePlotNode(
     }
   }
 
-  // Bars (Signed stacked contribution bars OR sign-colored impulse bars)
+  // Bars (Signed cumulative [y1, y2] stacked contribution bars OR sign-colored impulse bars)
   if (barSeries.length > 0) {
+    const slotKeyBySeries = new Map<ChartSeries, string>()
+    const slotOrder: string[] = []
+    barSeries.forEach((s, bIdx) => {
+      const slotKey = s.stack_group ? `stack:${s.stack_group}` : `single:${bIdx}`
+      slotKeyBySeries.set(s, slotKey)
+      if (!slotOrder.includes(slotKey)) {
+        slotOrder.push(slotKey)
+      }
+    })
+    const slotCount = Math.max(1, slotOrder.length)
+
     if (allDatesValid) {
       const msArr = dates.map((d) => d!.getTime())
       const stepDiffs: number[] = []
@@ -780,102 +966,193 @@ export function createObservablePlotNode(
         if (diff > 0) stepDiffs.push(diff)
       }
       stepDiffs.sort((a, b) => a - b)
-      const halfBarMs = ((stepDiffs[Math.floor(stepDiffs.length / 2)] ?? 86_400_000 * 30) * 0.36)
+      const halfClusterMs = (stepDiffs[Math.floor(stepDiffs.length / 2)] ?? 86_400_000 * 30) * 0.36
+      const clusterWidthMs = halfClusterMs * 2
+      const slotWidthMs = clusterWidthMs / slotCount
+      const slotInnerPadMs = slotCount > 1 ? slotWidthMs * 0.06 : 0
 
-      interface RectBarRow {
+      interface StackedRectBarRow {
+        x: Date
         x1: Date
         x2: Date
+        y1: number
+        y2: number
+        y: number
         period: string
         series: string
-        y: number
         fill: string
       }
-      const rectRows: RectBarRow[] = []
+      const stackedBarPoints: StackedRectBarRow[] = []
       const isSingleImpulse = barSeries.length === 1 && !hasStackedBars && lineSeries.length <= 1
       const hasNegImpulse =
         isSingleImpulse && (barSeries[0]?.data.some((v) => typeof v === 'number' && v < 0) ?? false)
 
+      const baseColorBySeries = new Map<ChartSeries, string>()
       barSeries.forEach((s, bIdx) => {
         const baseColor = hasStackedBars
           ? (STACKED_CONTRIB_PALETTE[bIdx % STACKED_CONTRIB_PALETTE.length] ?? '#1f5aa6')
           : (CHART_PALETTE[bIdx % CHART_PALETTE.length] ?? '#1f5aa6')
-
-        for (let i = 0; i < chart.categories.length; i += 1) {
-          const centerMs = msArr[i]
-          const v = s.data[i]
-          if (centerMs !== undefined && typeof v === 'number' && Number.isFinite(v)) {
-            const fill = isSingleImpulse
-              ? v < 0
-                ? '#c84b31'
-                : hasNegImpulse
-                  ? '#1f8a70'
-                  : '#1f5aa6'
-              : baseColor
-            rectRows.push({
-              x1: new Date(centerMs - halfBarMs),
-              x2: new Date(centerMs + halfBarMs),
-              period: chart.categories[i] ?? '',
-              series: s.name,
-              y: v,
-              fill,
-            })
-          }
-        }
+        baseColorBySeries.set(s, baseColor)
       })
 
-      if (rectRows.length > 0) {
+      for (let i = 0; i < chart.categories.length; i += 1) {
+        const centerMs = msArr[i]
+        if (centerMs === undefined) continue
+        const posAccByGroup = new Map<string, number>()
+        const negAccByGroup = new Map<string, number>()
+
+        for (const s of barSeries) {
+          const v = s.data[i]
+          if (typeof v !== 'number' || !Number.isFinite(v)) continue
+
+          const slotKey = slotKeyBySeries.get(s) ?? 'single:0'
+          const slotIdx = Math.max(0, slotOrder.indexOf(slotKey))
+          const clusterLeftMs = centerMs - halfClusterMs
+          const x1Ms = clusterLeftMs + slotIdx * slotWidthMs + slotInnerPadMs
+          const x2Ms = clusterLeftMs + (slotIdx + 1) * slotWidthMs - slotInnerPadMs
+
+          let y1 = 0
+          let y2 = v
+          if (s.stack_group) {
+            if (v >= 0) {
+              const prev = posAccByGroup.get(s.stack_group) ?? 0
+              y1 = prev
+              y2 = prev + v
+              posAccByGroup.set(s.stack_group, y2)
+            } else {
+              const prev = negAccByGroup.get(s.stack_group) ?? 0
+              y1 = prev + v
+              y2 = prev
+              negAccByGroup.set(s.stack_group, y1)
+            }
+          } else {
+            y1 = Math.min(0, v)
+            y2 = Math.max(0, v)
+          }
+
+          if (y1 < minY) minY = y1
+          if (y2 > maxY) maxY = y2
+
+          const baseColor = baseColorBySeries.get(s) ?? '#1f5aa6'
+          const fill = isSingleImpulse
+            ? v < 0
+              ? '#c84b31'
+              : hasNegImpulse
+                ? '#1f8a70'
+                : '#1f5aa6'
+            : baseColor
+
+          stackedBarPoints.push({
+            x: new Date(centerMs),
+            x1: new Date(x1Ms),
+            x2: new Date(x2Ms),
+            y1,
+            y2,
+            y: v,
+            period: chart.categories[i] ?? '',
+            series: s.name,
+            fill,
+          })
+        }
+      }
+
+      if (stackedBarPoints.length > 0) {
         marks.push(
-          Plot.rectY(rectRows, {
+          Plot.rectY(stackedBarPoints, {
             x1: 'x1',
             x2: 'x2',
-            y: 'y',
+            y1: 'y1',
+            y2: 'y2',
             fill: 'fill',
-            fillOpacity: 0.88,
-            title: (d: RectBarRow) =>
+            fillOpacity: 0.9,
+            stroke: hasStackedBars ? '#ffffff' : undefined,
+            strokeWidth: hasStackedBars ? 0.75 : undefined,
+            title: (d: StackedRectBarRow) =>
               `${d.period} — ${d.series}: ${formatAxisValueWithUnit(d.y, unitTrimmed)}`,
           }),
         )
       }
     } else {
-      interface CatBarRow {
+      interface StackedCatBarRow {
         cat: string
         series: string
+        y1: number
+        y2: number
         y: number
         fill: string
       }
-      const catBarRows: CatBarRow[] = []
+      const catBarRows: StackedCatBarRow[] = []
       const isSingleImpulse = barSeries.length === 1 && !hasStackedBars
       const hasNegImpulse =
         isSingleImpulse && (barSeries[0]?.data.some((v) => typeof v === 'number' && v < 0) ?? false)
 
+      const baseColorBySeries = new Map<ChartSeries, string>()
       barSeries.forEach((s, bIdx) => {
         const baseColor = hasStackedBars
           ? (STACKED_CONTRIB_PALETTE[bIdx % STACKED_CONTRIB_PALETTE.length] ?? '#1f5aa6')
           : (CHART_PALETTE[bIdx % CHART_PALETTE.length] ?? '#1f5aa6')
-        for (let i = 0; i < chart.categories.length; i += 1) {
-          const v = s.data[i]
-          if (typeof v === 'number' && Number.isFinite(v)) {
-            catBarRows.push({
-              cat: chart.categories[i] ?? `${i + 1}`,
-              series: s.name,
-              y: v,
-              fill: isSingleImpulse
-                ? v < 0
-                  ? '#c84b31'
-                  : hasNegImpulse
-                    ? '#1f8a70'
-                    : '#1f5aa6'
-                : baseColor,
-            })
-          }
-        }
+        baseColorBySeries.set(s, baseColor)
       })
+
+      for (let i = 0; i < chart.categories.length; i += 1) {
+        const posAccByGroup = new Map<string, number>()
+        const negAccByGroup = new Map<string, number>()
+
+        for (const s of barSeries) {
+          const v = s.data[i]
+          if (typeof v !== 'number' || !Number.isFinite(v)) continue
+
+          let y1 = 0
+          let y2 = v
+          if (s.stack_group) {
+            if (v >= 0) {
+              const prev = posAccByGroup.get(s.stack_group) ?? 0
+              y1 = prev
+              y2 = prev + v
+              posAccByGroup.set(s.stack_group, y2)
+            } else {
+              const prev = negAccByGroup.get(s.stack_group) ?? 0
+              y1 = prev + v
+              y2 = prev
+              negAccByGroup.set(s.stack_group, y1)
+            }
+          } else {
+            y1 = Math.min(0, v)
+            y2 = Math.max(0, v)
+          }
+
+          if (y1 < minY) minY = y1
+          if (y2 > maxY) maxY = y2
+
+          const baseColor = baseColorBySeries.get(s) ?? '#1f5aa6'
+          catBarRows.push({
+            cat: chart.categories[i] ?? `${i + 1}`,
+            series: s.name,
+            y1,
+            y2,
+            y: v,
+            fill: isSingleImpulse
+              ? v < 0
+                ? '#c84b31'
+                : hasNegImpulse
+                  ? '#1f8a70'
+                  : '#1f5aa6'
+              : baseColor,
+          })
+        }
+      }
+
       if (catBarRows.length > 0) {
         marks.push(
           Plot.barY(catBarRows, {
             x: 'cat',
-            y: 'y',
+            y1: 'y1',
+            y2: 'y2',
             fill: 'fill',
+            stroke: hasStackedBars ? '#ffffff' : undefined,
+            strokeWidth: hasStackedBars ? 0.75 : undefined,
+            title: (d: StackedCatBarRow) =>
+              `${d.cat} — ${d.series}: ${formatAxisValueWithUnit(d.y, unitTrimmed)}`,
             tip: true,
           }),
         )
@@ -994,7 +1271,7 @@ export function createObservablePlotNode(
         dx: 7,
         textAnchor: 'start',
         text: (d: StdLineRow) =>
-          `${endLabelRows.length > 1 ? `${shortSeriesTag(d.series)} ` : ''}${formatAxisValueWithUnit(d.y, unitTrimmed)}`,
+          `${endLabelRows.length > 1 ? `${shortSeriesTag(d.series)} ` : ''}${formatAxisTickWithUnit(d.y, unitTrimmed)}`,
         fontFamily: "'IBM Plex Mono', monospace",
         fontSize: isLightbox ? 11 : 10,
         fontWeight: '600',
@@ -1046,7 +1323,7 @@ export function createObservablePlotNode(
       zero: barSeries.length > 0,
       ...(smartPlotBounds ? { domain: [smartPlotBounds.min, smartPlotBounds.max] } : {}),
       label: unitTrimmed || null,
-      tickFormat: (d: number) => formatAxisValueWithUnit(d, unitTrimmed),
+      tickFormat: (d: number) => formatAxisTickWithUnit(d, unitTrimmed),
     },
     marks,
   })
@@ -1231,7 +1508,9 @@ let lastRenderedHeight = -1
 
 const buildPlotInputKey = (width: number, height: number): string => {
   const layerKey = (props.activeLayerIds ?? []).join('|')
-  return `${Math.round(width)}x${Math.round(height)}:${props.isLightbox ? 1 : 0}:${props.spreadFill ? 1 : 0}:${activePlotMode.value}:${layerKey}`
+  const polarityKey = props.chart.spread_polarity ?? ''
+  const forecastKey = props.chart.forecast_start ?? ''
+  return `${Math.round(width)}x${Math.round(height)}:${props.isLightbox ? 1 : 0}:${props.spreadFill ? 1 : 0}:${activePlotMode.value}:${polarityKey}:${forecastKey}:${layerKey}`
 }
 
 let lastChartRef: ChartPayload | null = null

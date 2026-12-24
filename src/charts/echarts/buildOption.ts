@@ -10,6 +10,7 @@ import {
   buildBandRibbonCustomSeries,
   buildDifferenceRibbonCustomSeries,
   resolveBandStyle,
+  resolveSpreadPolarityPalette,
 } from '@/charts/echarts/customSeries'
 import {
   buildContinuousTimeAxisMapping,
@@ -17,6 +18,7 @@ import {
   formatTooltipTimestamp,
   inferCategoryFrequencyTag,
   isCalendarCategoryAxis,
+  matchCalendarCategoryIndex,
   parsePeriodYearFloat,
   resolveAnnotationXCoord,
   resolveNearestTimeIndex,
@@ -108,20 +110,27 @@ export function canRebaseChart(
   if (isScatterChartPayload(chart) || isHeatmapChartPayload(chart)) return false
   if (chart.transform !== 'level' && chart.transform !== 'index_100') return false
 
-  const u = (chart.unit || '').trim()
-  if (/^(%|pp|bps|σ)$/i.test(u)) return false
-  if (/percent|%\s*of\s*gdp|share|ratio/i.test(u) && !/index/i.test(u)) return false
+  const hasSecondaryAxis =
+    Boolean((chart.secondary_unit ?? '').trim()) ||
+    chart.series.some((s) => !s.layer_id && (s.y_axis_index ?? 0) === 1)
+  if (hasSecondaryAxis) return false
 
-  const matchingDiag = diagnosticsSummary.find(
-    (d) =>
-      d.filename === chart.dataset_filename ||
-      (chart.dataset_filenames && chart.dataset_filenames.includes(d.filename)),
-  )
+  const u = (chart.unit || '').trim()
+  if (/^(%|pp|bps?|σ|‰)$/i.test(u)) return false
   if (
-    matchingDiag &&
-    /bounded_or_rate|rate_pct|signed_flow/i.test(matchingDiag.nature) &&
-    !/index/i.test(u)
+    /%|percent|\bpp\b|p\.p\.|bps?\b|σ|share|ratio|probabilit|spread|wedge|yield|rate/i.test(u) &&
+    !/\bindex\b/i.test(u)
   ) {
+    return false
+  }
+
+  const hasBoundedDiag = diagnosticsSummary.some(
+    (d) =>
+      (d.filename === chart.dataset_filename ||
+        Boolean(chart.dataset_filenames && chart.dataset_filenames.includes(d.filename))) &&
+      /bounded_or_rate|rate_pct|signed_flow/i.test(d.nature),
+  )
+  if (hasBoundedDiag && !/\bindex\b/i.test(u)) {
     return false
   }
 
@@ -167,6 +176,7 @@ export function prepareChartForView(
 ): PreparedChartView {
   const totalLen = rawChart.categories.length
   let startIdx = 0
+  let endIdx = totalLen
 
   if (horizon !== 'MAX' && totalLen >= 3) {
     const yearsSpan = horizon === '5Y' ? 5 : 10
@@ -180,11 +190,40 @@ export function prepareChartForView(
       }
     }
 
+    const forecastStartYear = rawChart.forecast_start
+      ? parsePeriodYearFloat(rawChart.forecast_start)
+      : null
+    const currentYear = new Date().getUTCFullYear()
+
     if (maxYear !== null) {
-      const cutoff = maxYear - yearsSpan - 1e-6
-      const found = parsedYears.findIndex((y) => y !== null && y >= cutoff)
-      if (found > 0) {
-        startIdx = Math.min(found, Math.max(0, totalLen - 2))
+      if (forecastStartYear !== null || maxYear > currentYear + 3) {
+        const anchorYear = forecastStartYear ?? currentYear
+        const minCutoff = anchorYear - yearsSpan - 1e-6
+        const maxCutoff = Math.min(maxYear, anchorYear + 5) + 1 - 1e-6
+        const foundStart = parsedYears.findIndex((y) => y !== null && y >= minCutoff)
+        if (foundStart > 0) {
+          startIdx = foundStart
+        }
+        let lastMatchingIdx = -1
+        for (let i = parsedYears.length - 1; i >= 0; i -= 1) {
+          const y = parsedYears[i]
+          if (typeof y === 'number' && y <= maxCutoff) {
+            lastMatchingIdx = i
+            break
+          }
+        }
+        if (lastMatchingIdx >= 0) {
+          endIdx = Math.min(totalLen, Math.max(startIdx + 2, lastMatchingIdx + 1))
+        }
+        if (startIdx > Math.max(0, endIdx - 2)) {
+          startIdx = Math.max(0, endIdx - 2)
+        }
+      } else {
+        const cutoff = maxYear - yearsSpan - 1e-6
+        const found = parsedYears.findIndex((y) => y !== null && y >= cutoff)
+        if (found > 0) {
+          startIdx = Math.min(found, Math.max(0, totalLen - 2))
+        }
       }
     } else {
       const fallbackCount = horizon === '5Y' ? 20 : 40
@@ -192,22 +231,24 @@ export function prepareChartForView(
     }
   }
 
-  const slicedCategories =
-    startIdx > 0 ? rawChart.categories.slice(startIdx) : [...rawChart.categories]
+  const needsSlice = startIdx > 0 || endIdx < totalLen
+  const slicedCategories = needsSlice
+    ? rawChart.categories.slice(startIdx, endIdx)
+    : [...rawChart.categories]
 
   let projectedSeries: ChartSeries[] = rawChart.series.map((s) => ({
     ...s,
-    data: startIdx > 0 ? s.data.slice(startIdx) : [...s.data],
+    data: needsSlice ? s.data.slice(startIdx, endIdx) : [...s.data],
     x_data:
       s.x_data && s.x_data.length > 0
-        ? startIdx > 0
-          ? s.x_data.slice(startIdx)
+        ? needsSlice
+          ? s.x_data.slice(startIdx, endIdx)
           : [...s.x_data]
         : s.x_data,
     cell_labels:
       s.cell_labels && s.cell_labels.length > 0
-        ? startIdx > 0
-          ? s.cell_labels.slice(startIdx)
+        ? needsSlice
+          ? s.cell_labels.slice(startIdx, endIdx)
           : [...s.cell_labels]
         : s.cell_labels,
   }))
@@ -264,37 +305,52 @@ export function prepareChartForView(
     rebaseBasePeriod = slicedCategories[baseIdxUsed] ?? slicedCategories[0] ?? null
     projectedUnit = 'Index = 100'
 
+    const resolveSeriesBaseDenom = (s: ChartSeries): number | null => {
+      if (commonBaseIdx >= 0) {
+        const candidate = s.data[commonBaseIdx]
+        if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate > 1e-9) {
+          return candidate
+        }
+      }
+      for (let i = 0; i < s.data.length; i += 1) {
+        const v = s.data[i]
+        if (typeof v === 'number' && Number.isFinite(v) && v > 1e-9) {
+          if (!rebaseBasePeriod) {
+            rebaseBasePeriod = slicedCategories[i] ?? null
+          }
+          return v
+        }
+      }
+      return null
+    }
+
+    const singlePrimaryDenom =
+      primaries.length === 1 && primaries[0] ? resolveSeriesBaseDenom(primaries[0]) : null
+
     projectedSeries = projectedSeries
-      .filter((s) => isPrimarySeries(s) || s.y_axis_index === 1)
+      .filter((s) => isPrimarySeries(s) || s.y_axis_index === 1 || singlePrimaryDenom !== null)
       .map((s) => {
-        if (!isPrimarySeries(s)) return s
-        let baseVal: number | null = null
-        if (commonBaseIdx >= 0) {
-          const candidate = s.data[commonBaseIdx]
-          if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate > 1e-9) {
-            baseVal = candidate
+        if (isPrimarySeries(s)) {
+          const denom = resolveSeriesBaseDenom(s)
+          if (denom === null) return s
+          return {
+            ...s,
+            data: s.data.map((v) =>
+              typeof v === 'number' && Number.isFinite(v) ? +((v / denom) * 100).toFixed(2) : null,
+            ),
           }
         }
-        if (baseVal === null) {
-          for (let i = 0; i < s.data.length; i += 1) {
-            const v = s.data[i]
-            if (typeof v === 'number' && Number.isFinite(v) && v > 1e-9) {
-              baseVal = v
-              if (!rebaseBasePeriod) {
-                rebaseBasePeriod = slicedCategories[i] ?? null
-              }
-              break
-            }
+        if (s.y_axis_index !== 1 && singlePrimaryDenom !== null) {
+          return {
+            ...s,
+            data: s.data.map((v) =>
+              typeof v === 'number' && Number.isFinite(v)
+                ? +((v / singlePrimaryDenom) * 100).toFixed(2)
+                : null,
+            ),
           }
         }
-        if (baseVal === null) return s
-        const denom = baseVal
-        return {
-          ...s,
-          data: s.data.map((v) =>
-            typeof v === 'number' && Number.isFinite(v) ? +((v / denom) * 100).toFixed(2) : null,
-          ),
-        }
+        return s
       })
 
     projectedAnnotations = [
@@ -337,15 +393,88 @@ export function formatTickNumber(val: number): string {
   return INTL_TICK_DEC.format(val)
 }
 
+export function extractCompactTickSuffix(rawUnit: string): string {
+  const u = rawUnit.trim()
+  if (!u || u === 'Index = 100' || /^index\b/i.test(u) || /^probabilit/i.test(u)) {
+    return ''
+  }
+  if (u === '%' || u === '‰' || u === 'σ') {
+    return u
+  }
+  if (
+    /^(?:pp|p\.p\.|п\.п\.)(?:\b|\s|$)/i.test(u) ||
+    /\bpp\s+of\b|\bpercentage\s+points?\b|п\.п\./i.test(u)
+  ) {
+    return ' pp'
+  }
+  if (/^(?:bps?|б\.п\.)(?:\b|\s|$)/i.test(u) || /\bbasis\s+points?\b/i.test(u)) {
+    return ' bp'
+  }
+  if (u.includes('σ') || /\bz-?score\b/i.test(u)) {
+    return 'σ'
+  }
+  if ((u.startsWith('%') || /\bpercent(?:age)?\b/i.test(u)) && !/\bindex\b/i.test(u)) {
+    return '%'
+  }
+  if (u.length <= 5) {
+    return ` ${u}`
+  }
+  return ''
+}
+
+export function formatAxisTickWithUnit(val: number, rawUnit: string): string {
+  const num = formatTickNumber(val)
+  if (!num) return ''
+  return `${num}${extractCompactTickSuffix(rawUnit)}`
+}
+
 export function formatAxisValueWithUnit(val: number, rawUnit: string): string {
   const num = formatTickNumber(val)
   const u = rawUnit.trim()
-  if (!u) return num
-  if (u === '%' || u === '‰' || u === 'σ') return `${num}${u}`
-  if (u === 'Index = 100') return num
-  if (u.length <= 8) return `${num} ${u}`
-  if (/\bpercent(age)?\b|%/i.test(u) && !/\bindex\b/i.test(u)) return `${num}%`
-  return num
+  if (!u || u === 'Index = 100' || /^index\b/i.test(u) || /^probabilit/i.test(u)) {
+    return num
+  }
+  if (u.startsWith('%') || u.startsWith('‰') || u.startsWith('σ')) {
+    return `${num}${u}`
+  }
+  return `${num} ${u}`
+}
+
+export function formatAxisNameLabel(rawUnit: string, maxLen = 30): string {
+  const u = rawUnit.trim()
+  if (!u) return ''
+  return u.length > maxLen ? `${u.slice(0, maxLen - 1)}…` : u
+}
+
+export interface ForecastBoundarySpan {
+  startIdx: number
+  startCategory: string
+  endCategory: string
+}
+
+export function resolveForecastBoundarySpan(
+  categories: string[],
+  forecastStart?: string | null,
+): ForecastBoundarySpan | null {
+  const raw = (forecastStart ?? '').trim()
+  if (!raw || categories.length < 2) return null
+
+  let startIdx = categories.findIndex((c) => c.trim() === raw)
+  if (startIdx === -1) {
+    const fsYear = parsePeriodYearFloat(raw)
+    if (fsYear !== null) {
+      startIdx = categories.findIndex((c) => {
+        const y = parsePeriodYearFloat(c)
+        return y !== null && y >= fsYear - 1e-6
+      })
+    }
+  }
+
+  if (startIdx < 0 || startIdx >= categories.length) return null
+  const startCategory = categories[startIdx]
+  const endCategory = categories[categories.length - 1]
+  if (!startCategory || !endCategory) return null
+  return { startIdx, startCategory, endCategory }
 }
 
 export function shortSeriesTag(name: string): string {
@@ -403,6 +532,7 @@ export function resolveRightAxisUnit(chart: ChartPayload, activeLayerIds: string
 export interface SmartYAxisBounds {
   min: number
   max: number
+  step?: number
 }
 
 function resolveNiceTickStep(rawStep: number): number {
@@ -415,6 +545,68 @@ function resolveNiceTickStep(rawStep: number): number {
   else if (frac <= 2.4) mult = 2
   else if (frac <= 5.5) mult = 5
   return mult * pow
+}
+
+function resolveNiceDualTickStep(rawStep: number): number {
+  if (!Number.isFinite(rawStep) || rawStep <= 0) return 1
+  const exp = Math.floor(Math.log10(rawStep))
+  const pow = 10 ** exp
+  const frac = rawStep / pow
+  const candidates = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+  for (const c of candidates) {
+    if (frac <= c + 1e-9) {
+      return cleanAxisFloat(c * pow)
+    }
+  }
+  return cleanAxisFloat(10 * pow)
+}
+
+function alignDualZeroCrossingBounds(
+  b0: SmartYAxisBounds,
+  b1: SmartYAxisBounds,
+): { left: Required<SmartYAxisBounds>; right: Required<SmartYAxisBounds> } {
+  const absMin0 = Math.abs(b0.min)
+  const max0 = b0.max
+  const span0 = Math.max(1e-9, max0 + absMin0)
+  const absMin1 = Math.abs(b1.min)
+  const max1 = b1.max
+  const span1 = Math.max(1e-9, max1 + absMin1)
+
+  let bestNeg = 2
+  let bestPos = 3
+  let bestStep0 = resolveNiceDualTickStep(Math.max(absMin0 / 2, max0 / 3))
+  let bestStep1 = resolveNiceDualTickStep(Math.max(absMin1 / 2, max1 / 3))
+  let bestCost = Infinity
+
+  for (let nNeg = 1; nNeg <= 5; nNeg += 1) {
+    for (let nPos = 1; nPos <= 5; nPos += 1) {
+      const totalSplits = nNeg + nPos
+      if (totalSplits < 4 || totalSplits > 8) continue
+      const s0 = resolveNiceDualTickStep(Math.max(absMin0 / nNeg, max0 / nPos))
+      const s1 = resolveNiceDualTickStep(Math.max(absMin1 / nNeg, max1 / nPos))
+      const cost = (totalSplits * s0) / span0 + (totalSplits * s1) / span1
+      if (cost < bestCost - 1e-9) {
+        bestCost = cost
+        bestNeg = nNeg
+        bestPos = nPos
+        bestStep0 = s0
+        bestStep1 = s1
+      }
+    }
+  }
+
+  return {
+    left: {
+      min: cleanAxisFloat(-bestNeg * bestStep0),
+      max: cleanAxisFloat(bestPos * bestStep0),
+      step: bestStep0,
+    },
+    right: {
+      min: cleanAxisFloat(-bestNeg * bestStep1),
+      max: cleanAxisFloat(bestPos * bestStep1),
+      step: bestStep1,
+    },
+  }
 }
 
 function cleanAxisFloat(val: number): number {
@@ -823,53 +1015,96 @@ export function buildChartOption(
 
       if (pts.length === 0) return
 
-      if (pts.length >= 2) {
+      const lastIdx = pts.length - 1
+      const recentWindow = Math.min(8, Math.max(4, Math.round(pts.length * 0.3)))
+      const recentStartIdx = Math.max(0, lastIdx - recentWindow)
+      const recentColor = sIdx === 0 ? '#1f5aa6' : color
+      const latestColor = scatterSeriesList.length === 1 ? '#c84b31' : color
+
+      if (pts.length >= 2 && recentStartIdx >= 1) {
         builtScatterSeries.push({
-          name: `__traj__${s.name}`,
+          name: `__traj_old__${s.name}`,
           type: 'line',
           z: 2,
           silent: true,
           tooltip: { show: false },
           showSymbol: false,
-          smooth: 0.12,
-          data: pts.map((p) => [p.x, p.y, p.period]),
+          smooth: 0.1,
+          data: pts.slice(0, recentStartIdx + 1).map((p) => [p.x, p.y, p.period]),
           lineStyle: {
-            color: hexToRgba(color, 0.4),
-            width: isLightbox ? 2.1 : 1.75,
+            color: '#9ca3af',
+            width: isLightbox ? 1.55 : 1.3,
             type: 'solid',
+            opacity: 0.7,
           },
         })
       }
 
-      const lastIdx = pts.length - 1
-      let peakIdx = -1
-      if (pts.length >= 4) {
-        let bestScore = -1
-        for (let k = 1; k < lastIdx; k += 1) {
-          const p = pts[k]!
-          const score = Math.hypot(p.x, p.y)
-          if (score > bestScore) {
-            bestScore = score
-            peakIdx = k
-          }
+      if (pts.length >= 2) {
+        const recentPts = pts.slice(recentStartIdx)
+        type TrajectoryArrowPair = [Record<string, unknown>, Record<string, unknown>]
+        const arrowPairs: TrajectoryArrowPair[] = []
+        const recentStepsCount = recentPts.length - 1
+        const arrowStride = Math.max(1, Math.ceil(recentStepsCount / 4))
+        for (let r = recentStepsCount; r >= 1; r -= arrowStride) {
+          const p0 = recentPts[r - 1]
+          const p1 = recentPts[r]
+          if (!p0 || !p1) continue
+          if (Math.hypot(p1.x - p0.x, p1.y - p0.y) <= 1e-12) continue
+          arrowPairs.push([
+            { coord: [p0.x, p0.y] },
+            { coord: [(p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5] },
+          ])
         }
+
+        builtScatterSeries.push({
+          name: `__traj__${s.name}`,
+          type: 'line',
+          z: 3,
+          silent: true,
+          tooltip: { show: false },
+          showSymbol: false,
+          smooth: 0.1,
+          data: recentPts.map((p) => [p.x, p.y, p.period]),
+          lineStyle: {
+            color: recentColor,
+            width: isLightbox ? 2.35 : 2.0,
+            type: 'solid',
+          },
+          markLine:
+            arrowPairs.length > 0
+              ? {
+                  silent: true,
+                  symbol: ['none', 'arrow'],
+                  symbolSize: isLightbox ? 7.5 : 6,
+                  lineStyle: {
+                    color: recentColor,
+                    width: isLightbox ? 2.1 : 1.8,
+                    type: 'solid',
+                    opacity: 0.9,
+                  },
+                  label: { show: false },
+                  data: arrowPairs as NonNullable<echarts.MarkLineComponentOption['data']>,
+                }
+              : undefined,
+        })
       }
 
       const scatterData = pts.map((p, k) => {
         const isStart = k === 0 && pts.length >= 2
         const isLatest = k === lastIdx
-        const isPeak = k === peakIdx && !isStart && !isLatest
+        const isRecent = k >= recentStartIdx && k < lastIdx
 
         if (isLatest) {
           return {
             value: [p.x, p.y, p.period, 'latest'],
             symbolSize: isLightbox ? 15 : 13,
             itemStyle: {
-              color,
-              borderColor: '#1c1c1c',
+              color: latestColor,
+              borderColor: '#ffffff',
               borderWidth: 2.2,
               shadowBlur: 6,
-              shadowColor: hexToRgba(color, 0.35),
+              shadowColor: hexToRgba(latestColor, 0.38),
             },
             label: {
               show: true,
@@ -880,9 +1115,9 @@ export function buildChartOption(
               fontSize: isLightbox ? 11.5 : 10.5,
               fontWeight: 600,
               color: '#1c1c1c',
-              backgroundColor: 'rgba(250, 250, 249, 0.94)',
-              borderColor: color,
-              borderWidth: 1,
+              backgroundColor: 'rgba(250, 250, 249, 0.95)',
+              borderColor: latestColor,
+              borderWidth: 1.1,
               padding: [2, 5],
               borderRadius: 3,
             },
@@ -892,11 +1127,11 @@ export function buildChartOption(
         if (isStart) {
           return {
             value: [p.x, p.y, p.period, 'start'],
-            symbolSize: isLightbox ? 10.5 : 9,
+            symbolSize: isLightbox ? 10 : 8.5,
             itemStyle: {
               color: '#ffffff',
-              borderColor: color,
-              borderWidth: 2.2,
+              borderColor: recentStartIdx === 0 ? recentColor : '#9ca3af',
+              borderWidth: 2.1,
             },
             label: {
               show: true,
@@ -905,43 +1140,32 @@ export function buildChartOption(
               distance: 5,
               fontFamily: 'IBM Plex Mono',
               fontSize: isLightbox ? 10.5 : 9.5,
-              color: '#4a4a48',
-              backgroundColor: 'rgba(255, 255, 255, 0.85)',
+              color: '#6b6b68',
+              backgroundColor: 'rgba(255, 255, 255, 0.88)',
               padding: [1, 4],
               borderRadius: 2,
             },
           }
         }
 
-        if (isPeak) {
+        if (isRecent) {
+          const progress = (k - recentStartIdx) / Math.max(1, lastIdx - recentStartIdx)
           return {
-            value: [p.x, p.y, p.period, 'peak'],
-            symbolSize: isLightbox ? 11 : 9.5,
+            value: [p.x, p.y, p.period, 'recent'],
+            symbolSize: isLightbox ? 9.5 : 8,
             itemStyle: {
-              color,
+              color: hexToRgba(recentColor, 0.78 + 0.18 * progress),
               borderColor: '#ffffff',
-              borderWidth: 1.8,
-            },
-            label: {
-              show: true,
-              formatter: p.period,
-              position: 'top' as const,
-              distance: 4,
-              fontFamily: 'IBM Plex Mono',
-              fontSize: isLightbox ? 10.5 : 9.5,
-              color: '#334155',
-              backgroundColor: 'rgba(255, 255, 255, 0.85)',
-              padding: [1, 4],
-              borderRadius: 2,
+              borderWidth: 1.2,
             },
           }
         }
 
         return {
           value: [p.x, p.y, p.period, 'point'],
-          symbolSize: isLightbox ? 8.5 : 7,
+          symbolSize: isLightbox ? 7.5 : 6,
           itemStyle: {
-            color: hexToRgba(color, 0.8),
+            color: hexToRgba('#9ca3af', 0.72),
             borderColor: '#ffffff',
             borderWidth: 1,
           },
@@ -953,7 +1177,7 @@ export function buildChartOption(
         type: 'scatter',
         z: 4,
         data: scatterData,
-        itemStyle: { color },
+        itemStyle: { color: recentColor },
         labelLayout: {
           hideOverlap: true,
           moveOverlap: 'shiftY',
@@ -1024,13 +1248,16 @@ export function buildChartOption(
       }
     }
 
+    const yAxisName = formatAxisNameLabel(unitTrimmed, 34)
+    const xAxisName = formatAxisNameLabel(xUnitTrimmed, 40)
+
     return {
       color: [...CHART_PALETTE],
       grid: {
         left: 14,
         right: 24,
-        top: isMultiSeries ? 38 : 22,
-        bottom: 18,
+        top: isMultiSeries ? (yAxisName ? 46 : 38) : yAxisName ? 30 : 22,
+        bottom: xAxisName ? 32 : 18,
         containLabel: true,
       },
       legend: isMultiSeries
@@ -1060,20 +1287,14 @@ export function buildChartOption(
             value?: unknown
           }
           const sName = item.seriesName ?? ''
-          if (!sName || sName.startsWith('__traj__')) return ''
+          if (!sName || sName.startsWith('__traj')) return ''
           const tuple = Array.isArray(item.value) ? item.value : []
           const xv = typeof tuple[0] === 'number' ? tuple[0] : NaN
           const yv = typeof tuple[1] === 'number' ? tuple[1] : NaN
           const period = typeof tuple[2] === 'string' ? tuple[2] : ''
           const role = typeof tuple[3] === 'string' ? tuple[3] : ''
           const roleTag =
-            role === 'latest'
-              ? ' (Latest)'
-              : role === 'start'
-                ? ' (Start)'
-                : role === 'peak'
-                  ? ' (Peak)'
-                  : ''
+            role === 'latest' ? ' (Latest)' : role === 'start' ? ' (Start)' : ''
 
           const xText = Number.isFinite(xv) ? formatAxisValueWithUnit(xv, xUnitTrimmed) : '—'
           const yText = Number.isFinite(yv) ? formatAxisValueWithUnit(yv, unitTrimmed) : '—'
@@ -1095,24 +1316,44 @@ export function buildChartOption(
       xAxis: {
         type: 'value',
         scale: true,
+        name: xAxisName || undefined,
+        nameLocation: 'middle',
+        nameGap: 25,
+        nameTextStyle: {
+          fontFamily: 'IBM Plex Mono',
+          fontSize: 10.5,
+          fontWeight: 500,
+          color: '#6b6b68',
+        },
         axisLine: { lineStyle: { color: '#d9d9d6' } },
         axisTick: { show: false },
         splitLine: { lineStyle: { color: '#efefed', type: 'dashed' } },
         axisLabel: {
           ...font,
-          formatter: (val: number) => formatAxisValueWithUnit(val, xUnitTrimmed),
+          formatter: (val: number) => formatAxisTickWithUnit(val, xUnitTrimmed),
         },
       },
       yAxis: [
         {
           type: 'value',
           scale: true,
+          name: yAxisName || undefined,
+          nameLocation: 'end',
+          nameGap: 7,
+          nameTextStyle: {
+            fontFamily: 'IBM Plex Mono',
+            fontSize: 10.5,
+            fontWeight: 500,
+            color: '#6b6b68',
+            align: 'left',
+            padding: [0, 0, 0, 2],
+          },
           axisLine: { show: false },
           axisTick: { show: false },
           splitLine: { lineStyle: { color: '#efefed', type: 'dashed' } },
           axisLabel: {
             ...font,
-            formatter: (val: number) => formatAxisValueWithUnit(val, unitTrimmed),
+            formatter: (val: number) => formatAxisTickWithUnit(val, unitTrimmed),
           },
         },
       ],
@@ -1178,7 +1419,9 @@ export function buildChartOption(
     !hasBar &&
     primaryAxis0Lines.length === 2
 
-  const topPadding = isMultiSeries || zoomable ? 38 : 18
+  const hasAxisName = Boolean(unitTrimmed || (hasRightAxis && secondaryUnitTrimmed))
+  const topPadding =
+    isMultiSeries || zoomable ? (hasAxisName ? 46 : 38) : hasAxisName ? 28 : 18
   const bottomPadding = 12
   const rightPadding = showDirectEndLabels
     ? isLightbox
@@ -1247,6 +1490,7 @@ export function buildChartOption(
   // 1b. Conditional 2-Line Spread Shading via ECharts 6 registered custom series
   const spreadSeriesA = spreadFillEnabled ? primaryAxis0Lines[0] : undefined
   const spreadSeriesB = spreadFillEnabled ? primaryAxis0Lines[1] : undefined
+  const spreadPalette = resolveSpreadPolarityPalette(chart.spread_polarity)
 
   if (spreadSeriesA && spreadSeriesB) {
     builtSeries.push(
@@ -1255,6 +1499,7 @@ export function buildChartOption(
         xCoords,
         seriesA: spreadSeriesA.data,
         seriesB: spreadSeriesB.data,
+        spreadPolarity: chart.spread_polarity,
       }),
     )
   }
@@ -1418,7 +1663,7 @@ export function buildChartOption(
 
     const endLabelText =
       latestFiniteVal !== null
-        ? `${shortSeriesTag(s.name)} ${formatAxisValueWithUnit(latestFiniteVal, unitTrimmed)}`
+        ? `${shortSeriesTag(s.name)} ${formatAxisTickWithUnit(latestFiniteVal, unitTrimmed)}`
         : ''
 
     builtSeries.push({
@@ -1496,7 +1741,9 @@ export function buildChartOption(
         ]
       : visibleAnnotations
 
-  if (effectiveAnnotations.length > 0 && hostIndexByAxis.size > 0) {
+  const forecastSpan = resolveForecastBoundarySpan(chart.categories, chart.forecast_start)
+
+  if ((effectiveAnnotations.length > 0 || forecastSpan !== null) && hostIndexByAxis.size > 0) {
     const fallbackHostIdx =
       hostIndexByAxis.get(0) ?? Array.from(hostIndexByAxis.values())[0]!
 
@@ -1504,6 +1751,48 @@ export function buildChartOption(
     type MarkAreaPair = [Record<string, unknown>, Record<string, unknown>]
     const markLinesByHost = new Map<number, MarkLineItem[]>()
     const markAreasByHost = new Map<number, MarkAreaPair[]>()
+
+    if (forecastSpan !== null) {
+      const fsHostIdx = hostIndexByAxis.get(0) ?? fallbackHostIdx
+      const resolvedFsStart = resolveAnnotationXCoord(forecastSpan.startCategory, timeMapping)
+      const resolvedFsEnd = resolveAnnotationXCoord(forecastSpan.endCategory, timeMapping)
+      const fsPair: MarkAreaPair = [
+        {
+          xAxis: resolvedFsStart,
+          name: '',
+          itemStyle: {
+            color: 'rgba(107, 107, 104, 0.045)',
+          },
+          label: { show: false },
+        },
+        { xAxis: resolvedFsEnd },
+      ]
+      const areaList = markAreasByHost.get(fsHostIdx) ?? []
+      areaList.push(fsPair)
+      markAreasByHost.set(fsHostIdx, areaList)
+
+      if (forecastSpan.startIdx > 0) {
+        const lineList = markLinesByHost.get(fsHostIdx) ?? []
+        lineList.push({
+          xAxis: resolvedFsStart,
+          name: 'Forecast',
+          lineStyle: {
+            color: '#8c8c88',
+            width: 1.1,
+            type: 'dashed',
+          },
+          label: {
+            show: true,
+            formatter: 'Forecast',
+            fontFamily: 'IBM Plex Mono',
+            fontSize: 9.5,
+            color: '#6b6b68',
+            position: 'insideEndTop',
+          },
+        })
+        markLinesByHost.set(fsHostIdx, lineList)
+      }
+    }
 
     for (const ann of effectiveAnnotations) {
       const targetAxis = ann.y_axis_index === 1 ? 1 : 0
@@ -1593,8 +1882,56 @@ export function buildChartOption(
     }
   }
 
-  // 4. Dynamic yAxis[0] + optional yAxis[1]
-  // Collect explicit y-axis reference lines (e.g. 100 baseline) so smart bounds keep them visible
+  // 4. Dynamic yAxis[0] + optional yAxis[1] with smart bounds & dual-axis y=0 pixel alignment
+  const collectAxisExtent = (axisIdx: 0 | 1) => {
+    let minVal = Infinity
+    let maxVal = -Infinity
+    let axisHasBar = false
+    const stackedByGroup = new Map<string, ChartSeries[]>()
+
+    for (const s of visibleSeries) {
+      const sAxis = s.y_axis_index === 1 ? 1 : 0
+      if (sAxis !== axisIdx) continue
+      const effType = s.type || chart.chart_type
+      const isBar = effType === 'bar' && s.role !== 'band_lower' && s.role !== 'band_upper'
+      if (isBar) {
+        axisHasBar = true
+        if (0 < minVal) minVal = 0
+        if (0 > maxVal) maxVal = 0
+        if (s.stack_group) {
+          const list = stackedByGroup.get(s.stack_group) ?? []
+          list.push(s)
+          stackedByGroup.set(s.stack_group, list)
+          continue
+        }
+      }
+      for (const v of s.data) {
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          if (v < minVal) minVal = v
+          if (v > maxVal) maxVal = v
+        }
+      }
+    }
+
+    for (const groupSeries of stackedByGroup.values()) {
+      for (let i = 0; i < chart.categories.length; i += 1) {
+        let posSum = 0
+        let negSum = 0
+        for (const s of groupSeries) {
+          const v = s.data[i]
+          if (typeof v === 'number' && Number.isFinite(v)) {
+            if (v >= 0) posSum += v
+            else negSum += v
+          }
+        }
+        if (posSum > maxVal) maxVal = posSum
+        if (negSum < minVal) minVal = negSum
+      }
+    }
+
+    return { min: minVal, max: maxVal, hasBar: axisHasBar }
+  }
+
   const explicitY0RefValues = effectiveAnnotations
     .filter(
       (a) =>
@@ -1607,26 +1944,88 @@ export function buildChartOption(
     )
     .map((a) => Number(a.value))
 
+  const explicitY1RefValues = effectiveAnnotations
+    .filter(
+      (a) =>
+        a.kind === 'mark_line' &&
+        a.axis === 'y' &&
+        a.y_axis_index === 1 &&
+        a.value !== null &&
+        a.value !== undefined &&
+        Number.isFinite(Number(a.value)),
+    )
+    .map((a) => Number(a.value))
+
+  const ext0 = collectAxisExtent(0)
+  const ext1 = hasRightAxis ? collectAxisExtent(1) : { min: Infinity, max: -Infinity, hasBar: false }
+  const smartBounds0 = computeSmartYAxisBounds(
+    ext0.min,
+    ext0.max,
+    ext0.hasBar ? [...explicitY0RefValues, 0] : explicitY0RefValues,
+  )
+  const smartBounds1 = hasRightAxis
+    ? computeSmartYAxisBounds(
+        ext1.min,
+        ext1.max,
+        ext1.hasBar ? [...explicitY1RefValues, 0] : explicitY1RefValues,
+      )
+    : null
+
+  const dualZeroAligned =
+    hasRightAxis &&
+    smartBounds0 !== null &&
+    smartBounds1 !== null &&
+    smartBounds0.min < 0 &&
+    smartBounds0.max > 0 &&
+    smartBounds1.min < 0 &&
+    smartBounds1.max > 0
+      ? alignDualZeroCrossingBounds(smartBounds0, smartBounds1)
+      : null
+
+  const leftAxisName = formatAxisNameLabel(unitTrimmed, hasRightAxis ? 26 : 34)
+  const rightAxisName = hasRightAxis ? formatAxisNameLabel(secondaryUnitTrimmed, 26) : ''
+
   const yAxes: echarts.YAXisComponentOption[] = [
     {
       type: 'value',
-      scale: !hasBar,
-      ...(!hasBar
+      name: leftAxisName || undefined,
+      nameLocation: 'end',
+      nameGap: 7,
+      nameTextStyle: {
+        fontFamily: 'IBM Plex Mono',
+        fontSize: 10.5,
+        fontWeight: 500,
+        color: '#6b6b68',
+        align: 'left',
+        padding: [0, 0, 0, 2],
+      },
+      ...(dualZeroAligned
         ? {
-            min: (extent: { min: number; max: number }) =>
-              computeSmartYAxisBounds(extent.min, extent.max, explicitY0RefValues)?.min ??
-              extent.min,
-            max: (extent: { min: number; max: number }) =>
-              computeSmartYAxisBounds(extent.min, extent.max, explicitY0RefValues)?.max ??
-              extent.max,
+            min: dualZeroAligned.left.min,
+            max: dualZeroAligned.left.max,
+            interval: dualZeroAligned.left.step,
           }
-        : {}),
+        : {
+            scale: !ext0.hasBar,
+            min: (extent: { min: number; max: number }) =>
+              computeSmartYAxisBounds(
+                ext0.hasBar ? Math.min(0, extent.min) : extent.min,
+                ext0.hasBar ? Math.max(0, extent.max) : extent.max,
+                explicitY0RefValues,
+              )?.min ?? extent.min,
+            max: (extent: { min: number; max: number }) =>
+              computeSmartYAxisBounds(
+                ext0.hasBar ? Math.min(0, extent.min) : extent.min,
+                ext0.hasBar ? Math.max(0, extent.max) : extent.max,
+                explicitY0RefValues,
+              )?.max ?? extent.max,
+          }),
       axisLine: { show: false },
       axisTick: { show: false },
       splitLine: { lineStyle: { color: '#efefed' } },
       axisLabel: {
         ...font,
-        formatter: (val: number) => formatAxisValueWithUnit(val, unitTrimmed),
+        formatter: (val: number) => formatAxisTickWithUnit(val, unitTrimmed),
       },
     },
   ]
@@ -1635,13 +2034,45 @@ export function buildChartOption(
     yAxes.push({
       type: 'value',
       position: 'right',
+      name: rightAxisName || undefined,
+      nameLocation: 'end',
+      nameGap: 7,
+      nameTextStyle: {
+        fontFamily: 'IBM Plex Mono',
+        fontSize: 10.5,
+        fontWeight: 500,
+        color: '#6b6b68',
+        align: 'right',
+        padding: [0, 2, 0, 0],
+      },
+      ...(dualZeroAligned
+        ? {
+            min: dualZeroAligned.right.min,
+            max: dualZeroAligned.right.max,
+            interval: dualZeroAligned.right.step,
+          }
+        : {
+            scale: !ext1.hasBar,
+            min: (extent: { min: number; max: number }) =>
+              computeSmartYAxisBounds(
+                ext1.hasBar ? Math.min(0, extent.min) : extent.min,
+                ext1.hasBar ? Math.max(0, extent.max) : extent.max,
+                explicitY1RefValues,
+              )?.min ?? extent.min,
+            max: (extent: { min: number; max: number }) =>
+              computeSmartYAxisBounds(
+                ext1.hasBar ? Math.min(0, extent.min) : extent.min,
+                ext1.hasBar ? Math.max(0, extent.max) : extent.max,
+                explicitY1RefValues,
+              )?.max ?? extent.max,
+          }),
       axisLine: { show: false },
       axisTick: { show: false },
       splitLine: { show: false },
       axisLabel: {
         ...font,
         color: '#6b6b68',
-        formatter: (val: number) => formatAxisValueWithUnit(val, secondaryUnitTrimmed),
+        formatter: (val: number) => formatAxisTickWithUnit(val, secondaryUnitTrimmed),
       },
     })
   }
@@ -1671,6 +2102,12 @@ export function buildChartOption(
         splitLine: { show: false },
       }
 
+  const formatSeriesAxisLabel = (name: string): string => {
+    if (!hasRightAxis || /\([LR]\)\s*$/i.test(name)) return name
+    const axisSide = (seriesYAxisByName.get(name) ?? 0) === 1 ? 'R' : 'L'
+    return `${name} (${axisSide})`
+  }
+
   return {
     color: [...CHART_PALETTE],
     grid: {
@@ -1691,10 +2128,11 @@ export function buildChartOption(
           icon: 'roundRect',
           itemWidth: 12,
           itemHeight: 8,
+          formatter: hasRightAxis ? (name: string) => formatSeriesAxisLabel(name) : undefined,
           textStyle: {
             ...font,
             color: '#4a4a48',
-            width: isLightbox ? 240 : 165,
+            width: isLightbox ? 240 : 175,
             overflow: 'truncate',
           },
           tooltip: { show: true },
@@ -1798,10 +2236,11 @@ export function buildChartOption(
           const rowUnit = yAxisIdx === 1 ? secondaryUnitTrimmed : unitTrimmed
           const formatted =
             yVal !== null ? formatAxisValueWithUnit(yVal, rowUnit) : '—'
+          const displaySeriesName = formatSeriesAxisLabel(sName)
 
           lines.push(
             `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;line-height:1.45">` +
-              `<span>${item.marker ?? ''}${escapeHtml(sName)}</span>` +
+              `<span>${item.marker ?? ''}${escapeHtml(displaySeriesName)}</span>` +
               `<span style="font-family:'IBM Plex Mono',monospace;font-weight:500">${escapeHtml(formatted)}</span>` +
               `</div>`,
           )
@@ -1818,9 +2257,11 @@ export function buildChartOption(
           ) {
             const diff = va - vb
             const diffSign = diff > 0 ? '+' : ''
-            const diffColor = diff >= 0 ? '#156551' : '#9e331c'
-            const diffSwatch = diff >= 0 ? 'rgba(31,138,112,0.55)' : 'rgba(200,75,49,0.55)'
-            const spreadText = `${diffSign}${formatTickNumber(diff)}${unitTrimmed && unitTrimmed !== 'Index = 100' && unitTrimmed.length <= 6 ? ` ${unitTrimmed}` : ''}`
+            const diffColor =
+              diff >= 0 ? spreadPalette.positiveTextHex : spreadPalette.negativeTextHex
+            const diffSwatch =
+              diff >= 0 ? spreadPalette.positiveSwatchFill : spreadPalette.negativeSwatchFill
+            const spreadText = `${diffSign}${formatAxisValueWithUnit(diff, unitTrimmed)}`
             lines.push(
               `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;line-height:1.45;margin-top:2px;padding-top:2px;border-top:1px solid #efefed;color:${diffColor}">` +
                 `<span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${diffSwatch};margin-right:6px"></span>Spread (A − B)</span>` +
@@ -1878,13 +2319,165 @@ export interface SyncCandidateInput {
   slicedCategories?: string[]
 }
 
-// Shared global sync group for all continuous `type: 'time'` ECharts instances
-// across every open workbench column (enables cross-panel AND cross-column crosshair + tooltip sync).
+// Shared global sync group identifier (retained for discrete non-calendar panels).
 export const GLOBAL_TIME_SYNC_GROUP = 'macroleak_global_time_sync'
 
-// Timestamp-aware cross-frequency sync group resolver:
-// - Connects all continuous `type: 'time'` panels into GLOBAL_TIME_SYNC_GROUP across M/Q/A frequencies and across comparison columns.
-// - Keeps non-calendar `type: 'category'` charts (e.g. `h=0..h=12` VAR IRF) isolated from timestamp axes so pointers never jump out-of-range.
+interface CalendarSyncEntry {
+  key: string
+  instance: echarts.ECharts
+  categories: string[]
+  timeMapping: ReturnType<typeof buildContinuousTimeAxisMapping>
+  primarySeriesIndex: number
+  lastSyncedIndex: number
+  onPointer: (rawEvt: unknown) => void
+  onOut: () => void
+}
+
+const calendarSyncRegistry = new Map<string, CalendarSyncEntry>()
+let isDispatchingCalendarSync = false
+
+function detectPrimaryBuiltSeriesIndex(instance: echarts.ECharts): number {
+  const opt = instance.getOption() as { series?: Array<{ type?: string; silent?: boolean }> }
+  const seriesArr = Array.isArray(opt?.series) ? opt.series : []
+  const foundIdx = seriesArr.findIndex(
+    (s) => (s?.type === 'line' || s?.type === 'bar') && !s?.silent,
+  )
+  return foundIdx >= 0 ? foundIdx : 0
+}
+
+function broadcastCalendarPointerLeave(sourceKey: string): void {
+  if (isDispatchingCalendarSync) return
+  isDispatchingCalendarSync = true
+  try {
+    for (const peer of calendarSyncRegistry.values()) {
+      if (peer.key === sourceKey || peer.lastSyncedIndex === -1) continue
+      peer.lastSyncedIndex = -1
+      peer.instance.dispatchAction({ type: 'updateAxisPointer', currTrigger: 'leave' })
+      peer.instance.dispatchAction({ type: 'hideTip' })
+    }
+  } finally {
+    isDispatchingCalendarSync = false
+  }
+}
+
+/**
+ * Registers an ECharts calendar time-series instance in the global cross-frequency
+ * crosshair sync bus (`Q <-> A`, `M <-> Q`, `M <-> A`, and across comparison columns).
+ */
+export function registerCalendarCrosshairSync(
+  key: string,
+  instance: echarts.ECharts,
+  categories: string[],
+): void {
+  if (categories.length < 2 || !isCalendarCategoryAxis(categories)) {
+    unregisterCalendarCrosshairSync(key)
+    return
+  }
+
+  const timeMapping = buildContinuousTimeAxisMapping(categories)
+  const primarySeriesIndex = detectPrimaryBuiltSeriesIndex(instance)
+  const existing = calendarSyncRegistry.get(key)
+
+  if (existing && existing.instance === instance) {
+    existing.categories = categories
+    existing.timeMapping = timeMapping
+    existing.primarySeriesIndex = primarySeriesIndex
+    existing.lastSyncedIndex = -1
+    return
+  }
+
+  if (existing) {
+    unregisterCalendarCrosshairSync(key)
+  }
+
+  const entry: CalendarSyncEntry = {
+    key,
+    instance,
+    categories,
+    timeMapping,
+    primarySeriesIndex,
+    lastSyncedIndex: -1,
+    onPointer: (rawEvt: unknown) => {
+      if (isDispatchingCalendarSync) return
+      const evt = rawEvt as {
+        currTrigger?: string
+        dataIndex?: number
+        axesInfo?: Array<{ value?: unknown }>
+      }
+      if (evt?.currTrigger === 'leave') {
+        broadcastCalendarPointerLeave(key)
+        return
+      }
+
+      let dataIdx = typeof evt?.dataIndex === 'number' ? evt.dataIndex : -1
+      const rawAxisVal = evt?.axesInfo?.[0]?.value
+      const hintTs =
+        typeof rawAxisVal === 'number' && Number.isFinite(rawAxisVal) ? rawAxisVal : null
+
+      if ((dataIdx < 0 || dataIdx >= entry.categories.length) && hintTs !== null) {
+        if (entry.timeMapping.enabled) {
+          dataIdx = resolveNearestTimeIndex(hintTs, entry.timeMapping)
+        }
+      }
+
+      if (dataIdx < 0 || dataIdx >= entry.categories.length) {
+        broadcastCalendarPointerLeave(key)
+        return
+      }
+
+      const sourcePeriod = entry.categories[dataIdx]
+      if (!sourcePeriod) return
+
+      isDispatchingCalendarSync = true
+      try {
+        for (const peer of calendarSyncRegistry.values()) {
+          if (peer.key === key) continue
+          const targetIdx = matchCalendarCategoryIndex(sourcePeriod, peer.categories, hintTs)
+          if (targetIdx === peer.lastSyncedIndex) continue
+          peer.lastSyncedIndex = targetIdx
+          if (targetIdx >= 0) {
+            peer.instance.dispatchAction({
+              type: 'updateAxisPointer',
+              seriesIndex: peer.primarySeriesIndex,
+              dataIndex: targetIdx,
+            })
+            peer.instance.dispatchAction({
+              type: 'showTip',
+              seriesIndex: peer.primarySeriesIndex,
+              dataIndex: targetIdx,
+            })
+          } else {
+            peer.instance.dispatchAction({ type: 'updateAxisPointer', currTrigger: 'leave' })
+            peer.instance.dispatchAction({ type: 'hideTip' })
+          }
+        }
+      } finally {
+        isDispatchingCalendarSync = false
+      }
+    },
+    onOut: () => {
+      broadcastCalendarPointerLeave(key)
+    },
+  }
+
+  instance.on('updateAxisPointer', entry.onPointer)
+  instance.on('globalout', entry.onOut)
+  calendarSyncRegistry.set(key, entry)
+}
+
+export function unregisterCalendarCrosshairSync(key: string): void {
+  const existing = calendarSyncRegistry.get(key)
+  if (!existing) return
+  calendarSyncRegistry.delete(key)
+  if (!existing.instance.isDisposed()) {
+    existing.instance.off('updateAxisPointer', existing.onPointer)
+    existing.instance.off('globalout', existing.onOut)
+  }
+}
+
+// Discrete non-calendar category sync group resolver (e.g. multi-panel `h=0..h=12` VAR IRFs):
+// Calendar time-series panels (`A`/`Q`/`M`/`W`/`D`) are synced via `registerCalendarCrosshairSync`
+// so cross-frequency matching (`Q <-> A`, `M <-> Q`) maps exact calendar periods instead of raw `dataIndex`.
 export function resolveChartSyncGroupByIndex(
   reportId: string,
   items: SyncCandidateInput[],
@@ -1899,20 +2492,19 @@ export function resolveChartSyncGroupByIndex(
       item.slicedCategories ?? prepareChartForView(item.chart, item.horizon, false).chart.categories
     if (slicedCats.length < 2) return
 
-    const mapping = buildContinuousTimeAxisMapping(slicedCats)
-    if (mapping.enabled) {
-      finalGroups.set(idx, GLOBAL_TIME_SYNC_GROUP)
-    } else {
-      const startCat = slicedCats[0] ?? ''
-      const endCat = slicedCats[slicedCats.length - 1] ?? ''
-      const freqTag = inferCategoryFrequencyTag(slicedCats)
-      const pgPart = item.chart.panel_group
-        ? `pg_${item.chart.panel_group}`
-        : `${freqTag}_${startCat}_${endCat}`
-      const catGroup = `sync_cat_${reportId}_${pgPart}_${item.horizon}`
-      catCandidateByIdx.set(idx, catGroup)
-      catCounts.set(catGroup, (catCounts.get(catGroup) ?? 0) + 1)
+    if (isCalendarCategoryAxis(slicedCats)) {
+      return
     }
+
+    const startCat = slicedCats[0] ?? ''
+    const endCat = slicedCats[slicedCats.length - 1] ?? ''
+    const freqTag = inferCategoryFrequencyTag(slicedCats)
+    const pgPart = item.chart.panel_group
+      ? `pg_${item.chart.panel_group}`
+      : `${freqTag}_${startCat}_${endCat}`
+    const catGroup = `sync_cat_${reportId}_${pgPart}_${item.horizon}`
+    catCandidateByIdx.set(idx, catGroup)
+    catCounts.set(catGroup, (catCounts.get(catGroup) ?? 0) + 1)
   })
 
   for (const [idx, groupId] of catCandidateByIdx.entries()) {

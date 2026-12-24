@@ -18,6 +18,9 @@ export function isObservablePlotCompatible(chart: ChartPayload): boolean {
   if (isHeatmapChartPayload(chart) || isScatterChartPayload(chart)) {
     return false
   }
+  if (chart.series.some((s) => !s.layer_id && (s.y_axis_index ?? 0) === 1)) {
+    return false
+  }
   return chart.categories.length >= 2 && chart.series.length >= 1
 }
 
