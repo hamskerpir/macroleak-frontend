@@ -9,6 +9,7 @@ import {
   type ChartRenderEngine,
 } from '@/charts/plotCompat'
 import ReportLineagePanel from '@/components/ReportLineagePanel.vue'
+import { buildHowToReadLines, type HowToReadLine } from '@/charts/howToRead'
 
 const ChartLightboxModal = defineAsyncComponent(
   () => import('@/components/ChartLightboxModal.vue'),
@@ -457,6 +458,21 @@ const diagnosticBadgesByKey = computed<Record<string, ChartDiagnosticBadge[]>>((
 
 const getChartDiagnosticBadges = (chart: ChartPayload, idx: number): ChartDiagnosticBadge[] =>
   diagnosticBadgesByKey.value[chartDomKey(chart, idx)] ?? []
+
+const howToReadByKey = computed<Record<string, HowToReadLine[]>>(() => {
+  const out: Record<string, HowToReadLine[]> = {}
+  const r = props.report
+  if (!r?.charts?.length) return out
+  const diagnostics = r.diagnostics_summary ?? []
+  r.charts.forEach((chart, idx) => {
+    const matched = matchDiagnosticsToChart(chart, diagnostics)
+    out[chartDomKey(chart, idx)] = buildHowToReadLines(chart, matched)
+  })
+  return out
+})
+
+const getChartHowToReadLines = (chart: ChartPayload, idx: number): HowToReadLine[] =>
+  howToReadByKey.value[chartDomKey(chart, idx)] ?? []
 
 const canRebaseByKey = computed<Record<string, boolean>>(() => {
   const out: Record<string, boolean> = {}
@@ -1636,9 +1652,13 @@ onBeforeUnmount(() => {
 
                   <!-- Subtle Borderless Info + Export + Expand Icon Buttons -->
                   <div class="flex items-center gap-0.5 shrink-0 -mt-0.5">
-                    <!-- Chart Source & Diagnostics Info Icon + Hover Popover -->
+                    <!-- Chart Source, Reading Guide & Diagnostics Info Icon + Hover Popover -->
                     <div
-                      v-if="chart.source || getChartDiagnosticBadges(chart, origIdx).length > 0"
+                      v-if="
+                        chart.source ||
+                        getChartDiagnosticBadges(chart, origIdx).length > 0 ||
+                        getChartHowToReadLines(chart, origIdx).length > 0
+                      "
                       class="relative group"
                       @click.stop
                     >
@@ -1669,9 +1689,39 @@ onBeforeUnmount(() => {
                         class="invisible opacity-0 pointer-events-none group-hover:visible group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:visible group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity duration-150 absolute right-0 top-full pt-1.5 z-30"
                       >
                         <div
-                          class="w-[260px] rounded-[3px] border border-silver bg-white p-2.5 shadow-md font-mono text-[10.5px] text-charcoal select-text flex flex-col gap-2"
+                          class="w-[300px] sm:w-[328px] rounded-[3px] border border-silver bg-white p-2.5 shadow-md font-mono text-[10.5px] text-charcoal select-text flex flex-col gap-2"
                         >
-                        <div v-if="chart.source" class="flex flex-col gap-1">
+                        <div
+                          v-if="getChartHowToReadLines(chart, origIdx).length > 0"
+                          class="flex flex-col gap-1.5"
+                        >
+                          <span
+                            class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
+                          >
+                            How to read
+                          </span>
+                          <div class="flex flex-col gap-1 font-sans text-[11px] leading-[1.38] text-charcoal">
+                            <div
+                              v-for="item in getChartHowToReadLines(chart, origIdx)"
+                              :key="item.key"
+                              class="flex flex-col"
+                            >
+                              <span>
+                                <strong class="font-mono text-[9.5px] uppercase tracking-[0.04em] text-stone-gray font-semibold mr-1.5">{{ item.label }}:</strong>{{ item.text }}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div
+                          v-if="chart.source"
+                          :class="[
+                            'flex flex-col gap-1',
+                            getChartHowToReadLines(chart, origIdx).length > 0
+                              ? 'pt-2 border-t border-light-gray'
+                              : '',
+                          ]"
+                        >
                           <span
                             class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
                           >
@@ -1686,7 +1736,9 @@ onBeforeUnmount(() => {
                           v-if="getChartDiagnosticBadges(chart, origIdx).length > 0"
                           :class="[
                             'flex flex-col gap-1.5',
-                            chart.source ? 'pt-2 border-t border-light-gray' : '',
+                            chart.source || getChartHowToReadLines(chart, origIdx).length > 0
+                              ? 'pt-2 border-t border-light-gray'
+                              : '',
                           ]"
                         >
                           <span

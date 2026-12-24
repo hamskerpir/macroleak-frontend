@@ -1,0 +1,318 @@
+import type { ChartPayload, SeriesDiagnosticSummary } from '@/api/reports'
+
+export interface HowToReadLine {
+  key: string
+  label: string
+  text: string
+}
+
+function isRussianChart(chart: ChartPayload): boolean {
+  return /[А-Яа-яЁё]/.test(`${chart.title || ''} ${chart.subtitle || ''}`)
+}
+
+function buildStationarityMemoryHint(
+  matchedDiagnostics: SeriesDiagnosticSummary[],
+  ru: boolean,
+): string | null {
+  if (!matchedDiagnostics.length) return null
+
+  const verdicts = matchedDiagnostics.map((d) => (d.stationarity_verdict || '').toLowerCase())
+  const breaks = new Set<string>()
+  for (const d of matchedDiagnostics) {
+    for (const bp of d.break_periods ?? []) {
+      if (bp) breaks.add(bp)
+    }
+  }
+  const breakSuffix =
+    breaks.size > 0
+      ? ru
+        ? ` Структурный сдвиг: ${Array.from(breaks).slice(0, 3).join(', ')}.`
+        : ` Structural break at ${Array.from(breaks).slice(0, 3).join(', ')}.`
+      : ''
+
+  if (verdicts.some((v) => v.includes('i2'))) {
+    return (
+      (ru
+        ? 'I(2): ускоряющийся номинальный уровень — анализируйте годовые темпы или вторые разности.'
+        : 'I(2): accelerating level series — focus on growth rates or changes in pace.') + breakSuffix
+    )
+  }
+  if (
+    verdicts.some(
+      (v) => v.includes('i1') || v.includes('difference_stationary') || v.includes('unit_root'),
+    )
+  ) {
+    return (
+      (ru
+        ? 'I(1): ряд с памятью (единичный корень) — шоки сдвигают уровень надолго; читайте наклон и расхождение линий, а не «среднее за всё время».'
+        : 'I(1) unit-root memory: shocks shift levels permanently; read slope & divergence rather than full-sample mean.') +
+      breakSuffix
+    )
+  }
+  if (verdicts.some((v) => v.includes('trend_stationary'))) {
+    return (
+      (ru
+        ? 'Trend I(0): колебания возвращаются к устойчивой траектории тренда.'
+        : 'Trend I(0): fluctuations revert around a deterministic trend path.') + breakSuffix
+    )
+  }
+  if (verdicts.some((v) => v.includes('stationary') || v.includes('i0'))) {
+    return (
+      (ru
+        ? 'I(0): стационарный ряд — стремится вернуться к норме; выбросы за ±1.5σ сигнализируют перегрев или стресс.'
+        : 'I(0) mean-reverting: tends to return to baseline; excursions beyond ±1.5σ flag regime extremes.') +
+      breakSuffix
+    )
+  }
+  return breakSuffix ? breakSuffix.trim() : null
+}
+
+export function buildHowToReadLines(
+  chart: ChartPayload,
+  matchedDiagnostics: SeriesDiagnosticSummary[] = [],
+): HowToReadLine[] {
+  const ru = isRussianChart(chart)
+  const skill = (chart.generated_by_skill || '').toLowerCase()
+  const pg = (chart.panel_group || '').toLowerCase()
+  const title = (chart.title || '').toLowerCase()
+  const unit = (chart.unit || '').trim()
+
+  const lblWhat = ru ? 'Суть' : 'Essence'
+  const lblAnchor = ru ? 'Ориентир' : 'Baseline'
+  const lblSignal = ru ? 'Чтение' : 'Signal'
+  const lblMemory = ru ? 'Память ряда' : 'Series memory'
+
+  let essence = ''
+  let anchor = ''
+  let signal = ''
+
+  // Heatmap (M0 Regime Matrix)
+  if (chart.chart_type === 'heatmap') {
+    essence = ru
+      ? 'Тепловая матрица отклонений макроиндикаторов от их собственной 10-летней медианной нормы (MAD Z-score).'
+      : 'Robust MAD Z-score matrix showing how far each pillar sits from its own trailing 10-year norm.'
+    anchor = ru
+      ? '0.0σ (светлый фон) — типичный режим; ±1.5σ — повышенное напряжение; ±2.25σ — экстремум.'
+      : '0.0σ (neutral) = historical median norm; ±1.5σ = elevated regime; ±2.25σ = tail extreme.'
+    signal = ru
+      ? 'Тёплый терракотовый (>0σ) — повышенный уровень/перегрев; холодный кобальт (<0σ) — ниже исторической нормы.'
+      : 'Warm terracotta (>0σ) = above trailing median; cool cobalt (<0σ) = below trailing norm.'
+  } else if (skill.includes('m1_') || skill === 'rgdi' || pg.includes('m1')) {
+    if (title.includes('rgdi') || chart.renderer_hint === 'plot_difference') {
+      essence = ru
+        ? 'Сравнивает физический объём производства (реальный ВВП) с реальной покупательной способностью экономики с учётом цен внешней торговли (RGDI).'
+        : 'Compares domestic physical output (Real GDP) against real purchasing power adjusted for import/export prices (RGDI).'
+      anchor = ru
+        ? 'Базовый период = 100 (обе линии нормированы к одному знаменателю реального ВВП).'
+        : 'Base period = 100 (both curves scaled to the identical base-period real GDP).'
+      signal = ru
+        ? 'Зелёный зазор (RGDI > ВВП) — страна богатеет на улучшении условий торговли; красный (RGDI < ВВП) — дорогой импорт «съедает» реальный доход.'
+        : 'Emerald gap (RGDI > GDP) = terms-of-trade income windfall; vermilion (RGDI < GDP) = import price squeeze.'
+    } else {
+      essence = ru
+        ? 'Индекс условий торговли (ToT = цены экспорта / цены импорта): сколько единиц импорта страна покупает на единицу своего экспорта.'
+        : 'Terms of Trade index (P_X / P_M): import purchasing power earned per unit of exports.'
+      anchor = ru ? 'Линия 100 — паритет экспортных и импортных цен базового периода.' : '100 = base-period export-to-import price parity.'
+      signal = ru ? 'Рост выше 100 — внешний ценовой бонус; уход ниже 100 — внешний ценовой шок издержек.' : 'Above 100 = external price tailwind; below 100 = external cost headwind.'
+    }
+  } else if (skill.includes('m2_') || pg.includes('m2')) {
+    if (title.includes('irf') || title.includes('импульс') || title.includes('pass-through') || title.includes('перенос')) {
+      essence = ru
+        ? 'Импульсный отклик (VAR IRF): как скачок цен производителей (PPI) в момент h=0 передаётся в потребительскую инфляцию через h периодов.'
+        : 'Orthogonalized VAR impulse response: how a 1σ producer-price shock at h=0 passes into consumer inflation over h steps.'
+      anchor = ru ? 'Линия 0 — отсутствие переноса; полупрозрачный коридор — 95% доверительный интервал.' : '0 = zero pass-through; shaded ribbon = 95% confidence band.'
+      signal = ru ? 'Пока доверительный коридор целиком выше 0, ценовой шок статистически значимо разгоняет инфляцию.' : 'Pass-through is statistically active where the 95% band stays strictly above 0.'
+    } else {
+      essence = ru
+        ? 'Разложение внутренней инфляции (дефлятора ВВП) на вклад зарплат (оплата труда), прибыли бизнеса (маржа) и чистых налогов.'
+        : 'Income-side decomposition of domestic GDP deflator inflation into unit labor costs, unit profits, and net taxes.'
+      anchor = ru ? 'Чёрная линия — итоговый дефлятор ВВП; сумма цветных столбиков равна ей в каждом квартале.' : 'Solid line = headline GDP deflator YoY%; stacked bars sum algebraically to it.'
+      signal = ru ? 'Доминирование прибыли на взлёте цен — маржинальная инфляция (sellers’ inflation); доминирование труда — догоняющая индексация зарплат.' : 'Profit bars leading = margin-led inflation; labor bars leading = wage-catchup phase.'
+    }
+  } else if (skill.includes('m3_') || pg.includes('m3')) {
+    essence = ru
+      ? 'Доля национального дохода, достающаяся труду: зарплатная доля штатных работников (NWS) против полной доли с учётом самозанятых (ALS).'
+      : 'Share of national value added accruing to labor: payroll-only (NWS) vs self-employment-adjusted (ALS).'
+    anchor = ru ? 'Зазор ALS − NWS показывает масштаб вменённого трудового дохода ИП и самозанятых.' : 'The ALS − NWS gap measures imputed labor income of self-employed workers.'
+    signal = ru ? 'Снижение ALS означает переток добавленной стоимости от труда к капиталу; рост — давление зарплат на корпоративную маржу.' : 'Falling ALS = income shifting toward capital; rising ALS = wage share compressing margins.'
+  } else if (skill.includes('m4_') || pg.includes('m4')) {
+    if (title.includes('snowball') || title.includes('снежн') || title.includes('долг') || title.includes('debt')) {
+      essence = ru
+        ? 'Бухгалтерия прироста госдолга к ВВП (Δd): первичный дефицит бюджета, эффект «снежного кома» (ставка по долгу минус рост ВВП) и прочие корректировки SFA.'
+        : 'Annual change in public debt-to-GDP (Δd) split into primary deficit, (i_eff − g) interest-growth snowball, and stock-flow adjustments.'
+      anchor = ru ? '0 п.п. ВВП — стабильная долговая нагрузка; столбики выше 0 увеличивают долг, ниже 0 — размывают его.' : '0 pp = stable debt ratio; bars > 0 add debt, bars < 0 erode debt-to-GDP.'
+      signal = ru ? 'Отрицательный «снежный ком» (g > i_eff) позволяет экономике «вырастать» из долга; положительный (i_eff > g) требует первичного профицита.' : 'Negative snowball (g > i_eff) erodes debt passively; positive snowball (i_eff > g) compounds debt.'
+    } else {
+      essence = ru
+        ? 'Макробухгалтерское тождество Уинна Годли: сумма финансовых балансов госсектора, частного сектора и внешнего мира строго равна нулю.'
+        : 'Wynn Godley stock-flow identity: Government + Domestic Private + Rest-of-World net lending sum to 0% of GDP.'
+      anchor = ru ? 'Линия 0% ВВП: выше 0 — сектор сберегает (чистый кредитор), ниже 0 — занимает (чистый заёмщик).' : '0% GDP: above 0 = net saver/lender; below 0 = net borrower (External S2 ≈ −Current Account).'
+      signal = ru ? 'Бюджетный дефицит госсектора (<0) зеркально финансируется либо чистыми сбережениями бизнеса/домохозяйств, либо притоком внешнего капитала.' : 'A public deficit (<0) must be mirrored by private domestic net saving (>0) or foreign capital inflow (RoW > 0).'
+    }
+  } else if (skill.includes('m5_') || pg.includes('m5')) {
+    if (unit === 'σ') {
+      essence = ru
+        ? 'Отклонение цен на жильё от долгосрочного равновесия с зарплатами (остаток регрессии Энгла–Грейнджера в стандартных отклонениях σ).'
+        : 'Housing valuation stretch relative to fundamental wages (standardized log-equilibrium residual in σ).'
+      anchor = ru ? '0σ — историческое соответствие цен доходам; пунктиры ±1.5σ — границы перегрева и недооценки.' : '0σ = wage-implied equilibrium; ±1.5σ = overvaluation / undervaluation warning bands.'
+      signal = ru ? 'Выход выше +1.5σ предупреждает о риске коррекции или затяжной стагнации реальных цен на жильё.' : 'Readings above +1.5σ indicate stretched affordability vulnerable to rate shocks.'
+    } else if (title.includes('pti') || title.includes('ptr') || title.includes('жиль')) {
+      essence = ru
+        ? 'Мультипликаторы доступности жилья: цена к доходу на работника (PTI) и цена к фактической аренде (PTR) на фоне стоимости ипотечного фондирования (10Y).'
+        : 'Housing valuation ratios: Price-to-Income (PTI) and Price-to-Rent (PTR) alongside long-term bond yields.'
+      anchor = ru ? 'Индекс 100 — соотношение цен, зарплат и аренды на старте выбранного окна.' : 'Index 100 = base-quarter affordability & rental-yield parity.'
+      signal = ru ? 'Одновременный рост PTI/PTR выше 100 и доходности 10Y создаёт двойное сжатие ипотечной доступности.' : 'PTI & PTR rising above 100 while 10Y yields climb signals acute mortgage affordability squeeze.'
+    } else {
+      essence = ru
+        ? 'Кредитный импульс Майкла Биггса — ускорение потока нового частного кредита (% годового ВВП), опережающее внутренний спрос на 2–3 квартала.'
+        : 'Michael Biggs private credit impulse: acceleration of new credit flow (% of 4Q GDP), leading domestic demand.'
+      anchor = ru ? '0% ВВП — кредит растёт прежним темпом (нейтральный вклад в темп роста ВВП).' : '0% of GDP = steady credit flow (neutral impulse to GDP growth).'
+      signal = ru ? 'Зелёные столбики (>0) дают кредитный толчок росту ВВП; красные (<0) — кредитное торможение даже при растущем остатке долга.' : 'Positive bars (>0) fuel domestic demand acceleration; negative bars (<0) exert credit drag.'
+    }
+  } else if (skill.includes('m6_') || skill === 'yield_curve_spread' || skill === 'real_rates_fisher' || pg.includes('m6')) {
+    if (title.includes('taylor') || title.includes('тейлор')) {
+      essence = ru
+        ? 'Сопоставление фактической короткой ставки денежного рынка с расчётным ориентиром правила Тейлора (по инфляции и разрыву выпуска Гамильтона).'
+        : 'Compares actual short-term money-market rate against the Hamilton output-gap Taylor rule benchmark.'
+      anchor = ru ? 'Совпадение линий — нейтральное соответствие ставки текущему инфляционному и циклическому давлению.' : 'Lines coinciding = policy aligned with Taylor reaction benchmark.'
+      signal = ru ? 'Кобальт (ставка > Тейлора) — жёсткая сдерживающая политика; янтарь (ставка < Тейлора) — мягкая стимулирующая политика.' : 'Cobalt (rate > Taylor) = restrictive hawkish stance; amber (rate < Taylor) = accommodative stance.'
+    } else if (title.includes('10y') || title.includes('slope') || title.includes('наклон') || skill === 'yield_curve_spread') {
+      essence = ru
+        ? 'Наклон суверенной кривой доходности (10-летние гособлигации минус 3-месячная ставка): классический индикатор жёсткости ДКП и ожиданий цикла.'
+        : 'Sovereign term spread (10Y bond yield minus 3M rate): market pricing of monetary tightness and growth expectations.'
+      anchor = ru ? 'Линия 0 п.п.: переход ниже нуля означает инверсию кривой (короткие деньги дороже длинных).' : '0 pp threshold: below zero = inverted yield curve (short rates exceed 10Y yields).'
+      signal = ru ? 'Устойчивая инверсия (<0) сжимает процентную маржу банков и исторически предшествует охлаждению экономики через 3–6 кварталов.' : 'Sustained inversion (<0) compresses bank intermediation margins and precedes cyclical slowdowns.'
+    } else {
+      essence = ru
+        ? 'Реальная процентная ставка по точному уравнению Фишера: сколько доходности остаётся после вычета текущей годовой инфляции.'
+        : 'Exact ex-post Fisher real interest rate: purchasing-power return of short-term money after realized inflation.'
+      anchor = ru ? '0% — граница между сберегательным стимулом (>0%) и инфляционным размыванием ставок (<0%).' : '0% separates real monetary restriction (>0%) from negative real-rate stimulus (<0%).'
+      signal = ru ? 'Положительная реальная ставка охлаждает кредит и потребление; отрицательная — облегчает обслуживание долгов.' : 'Positive real rates restrain leverage; negative real rates subsidize borrowers.'
+    }
+  } else if (skill.includes('m7_') || pg.includes('m7')) {
+    if (title.includes('markov') || title.includes('марков') || title.includes('probabilit') || title.includes('вероятност')) {
+      essence = ru
+        ? 'Сглаженная вероятность фазы макроэкономического сжатия из двухрежимной модели переключения Маркова.'
+        : 'Smoothed probability of the low-activity contraction state from a 2-regime Markov-switching filter.'
+      anchor = ru ? 'Горизонталь 0.50 (50%) — статистический порог классификации рецессионного режима.' : '0.50 (50%) decision line classifies active contraction episodes.'
+      signal = ru ? 'Выброс выше 0.50 фиксирует синхронный спад реального сектора; значения близкие к 0 — устойчивый подъём.' : 'Spikes ≥ 0.50 mark synchronized downturns; readings near 0.05–0.20 reflect steady expansion.'
+    } else {
+      essence = ru
+        ? 'Сводный высокочастотный индекс деловой активности (CAI): общая Z-оценка промпроизводства, реальной розницы и рынка труда.'
+        : 'Composite Cycle Activity Index (CAI): standardized real-activity pulse across IP, real retail, and unemployment.'
+      anchor = ru ? '0.0σ — исторический трендовый темп роста; розовые полосы — выявленные фазы сжатия Маркова.' : '0.0σ = trend growth pace; shaded vertical bands = Markov contraction episodes.'
+      signal = ru ? 'Уход ниже −1.0σ сигнализирует широкое охлаждение конъюнктуры раньше публикации квартального ВВП.' : 'Drops below −1.0σ signal broad real-economy cooling ahead of quarterly GDP releases.'
+    }
+  } else if (skill.includes('m8_') || skill.includes('competitiveness') || pg.includes('m8')) {
+    if (chart.spread_polarity === 'lower_good' || title.includes('ulc') || title.includes('reer')) {
+      essence = ru
+        ? 'Динамика удельных трудовых издержек / реального эффективного курса (REER-ULC) страны относительно ключевого торгового партнёра.'
+        : 'Unit labor cost / REER competitiveness trajectory benchmarked against the primary trading peer.'
+      anchor = ru ? 'Базовый год = 100; обратная полярность цвета (рост издержек быстрее соседа окрашен в красный).' : 'Common base = 100; inverse polarity (rising faster than peer is shaded vermilion).'
+      signal = ru ? 'Красный разрыв (выше партнёра) означает потерю ценовой конкурентоспособности экспортёров; зелёный — выигрыш по издержкам.' : 'Vermilion gap (above peer) = cost-competitiveness erosion; emerald (below peer) = cost advantage.'
+    } else {
+      essence = ru
+        ? 'Внешний баланс первичных доходов (IN1) и прямых инвестиций (FDI): сколько доходов уходит иностранным владельцам против заработка резидентов за рубежом.'
+        : 'BoP primary income (IN1) & FDI earnings bridge: foreign-owned dividend/reinvested debits vs residents’ income abroad.'
+      anchor = ru ? '0% ВВП / 0 млн: выше нуля — приток доходов в страну, ниже нуля — чистый инвестиционный отток.' : '0 baseline: positive = income inflow to residents; negative = primary income debit to non-residents.'
+      signal = ru ? 'Реинвестированная прибыль остаётся работать внутри экономики, тогда как репатриированные дивиденды создают прямой валютный отток.' : 'Reinvested earnings stay deployed in domestic capital, whereas repatriated dividends represent cash outflow.'
+    }
+  } else if (skill.includes('m9_') || skill.includes('cofog') || pg.includes('m9')) {
+    if (chart.chart_type === 'scatter') {
+      essence = ru
+        ? 'Фазовый квадрант фискальной политики: сопоставляет фазу делового цикла (ось X: разрыв выпуска) с фискальным импульсом бюджета (ось Y).'
+        : 'Fiscal cyclicality phase space: plots business-cycle output gap (X) against discretionary fiscal impulse (Y).'
+      anchor = ru ? 'Перекрестие (0, 0) делит плоскость на 4 режима бюджетной реакции; стрелки ведут к последнему году.' : 'Origin (0, 0) splits 4 fiscal regimes; trajectory arrows point toward the latest year.'
+      signal = ru ? 'Левый верх и правый низ — здоровая антициклическая стабилизация; правый верх (бум + стимул) и левый низ (спад + секвестр) — проциклическая ошибка.' : 'Top-left & bottom-right = stabilizing counter-cyclical policy; top-right & bottom-left = pro-cyclical amplification.'
+    } else {
+      essence = ru
+        ? 'Структура госрасходов COFOG в трёх корзинах роста: Инвестиции в потенциал (образование, ИКТ/транспорт, медицина), Социальный амортизатор (пенсии) и Госаппарат/долг.'
+        : '3-basket COFOG fiscal mix (% GDP): Investment in Potential (GF04+07+09), Social Stabilizer (GF10), and Sovereign Overhead & Debt (GF01–03).'
+      anchor = ru ? 'Чёрная линия — суммарный охват трёх корзин (% ВВП); столбики показывают пропорцию между будущим ростом и прошлыми обязательствами.' : 'Top line = tracked general government spending (% GDP) across the three functional baskets.'
+      signal = ru ? 'Вытеснение «Инвестиций в потенциал» растущими процентами по долгу и пенсиями снижает долгосрочный потолок роста ВВП.' : 'Rising debt-service & pension shares crowding out Investment in Potential constrain long-run TFP growth.'
+    }
+  } else if (skill.includes('m10_') || skill.includes('solow') || pg.includes('m10')) {
+    if (chart.forecast_start || title.includes('dependenc') || title.includes('демограф') || title.includes('нагрузк')) {
+      essence = ru
+        ? 'Демографическая нагрузка пожилыми (число людей 65+ на 100 человек трудоспособного возраста 15–64): исторический факт и долгосрочный прогноз.'
+        : 'Old-age dependency trajectory (population 65+ per 100 working-age adults 15–64): historical record and demographic projection.'
+      anchor = ru ? 'Пунктирный рубеж «Forecast» отделяет фактическую статистику от демографического прогноза; тултип переводит % в число работников на 1 пенсионера.' : 'Dashed Forecast line separates historical data from projections; tooltip translates % into workers per retiree.'
+      signal = ru ? 'Крутой подъём кривой вверх означает сжатие трудового ресурса и рост пенсионно-медицинской нагрузки на каждого работающего.' : 'Steep upward slope signals shrinking labor supply and rising pay-as-you-go fiscal burden per worker.'
+    } else {
+      essence = ru
+        ? 'Декомпозиция экономического роста по Солоу: сколько п.п. роста ВВП дали накопление капитала, численность/часы труда и совокупная производительность (TFP).'
+        : 'Solow growth accounting: real GDP growth decomposed into capital deepening, labor input, and total factor productivity (TFP).'
+      anchor = ru ? '0 п.п. — нулевой вклад фактора; линия поверх столбиков — фактический темп роста реального ВВП.' : '0 pp = neutral factor contribution; overlaid line = realized real GDP growth.'
+      signal = ru ? 'При старении населения вклад труда уходит в минус (<0), поэтому устойчивый рост возможен только за счёт TFP и инвестиций в капитал.' : 'As demographics turn labor contribution negative, sustained growth relies on TFP and capital deepening.'
+    }
+  } else if (skill.includes('m11_') || pg.includes('m11')) {
+    if (chart.chart_type === 'scatter') {
+      essence = ru
+        ? 'Кривая Бевериджа (ось X — безработица, ось Y — уровень открытых вакансий): главный радар центробанков для разделения спада спроса и структурного дефицита кадров.'
+        : 'Beveridge Curve (X = unemployment rate, Y = job vacancy rate): separates cyclical demand slack from structural matching friction.'
+      anchor = ru ? 'Серые точки — ранняя история, синие со стрелками — последние кварталы, красная точка — текущее положение.' : 'Muted trail = earlier quarters, cobalt arrows = recent trajectory, vermilion dot = latest quarter.'
+      signal = ru ? 'Движение вниз-вправо — обычный циклический спад; сдвиг всей петли вправо-вверх — структурный перекос рынка труда (высокие вакансии при растущей безработице).' : 'Moving down-right = cyclical cooling; outward shift up-right = structural skill/geographic mismatch.'
+    } else if (chart.renderer_hint === 'plot_difference' || title.includes('hours') || title.includes('часы')) {
+      essence = ru
+        ? 'Опережающий срез «часы против голов»: суммарно отработанные человеко-часы на фоне численности занятых и средних часов на работника.'
+        : 'Hours Worked vs. Headcount lead indicator: total hours and hours-per-worker compared against headline employment.'
+      anchor = ru ? 'Общая база = 100 на старте окна.' : 'Common index base = 100 at window start.'
+      signal = ru ? 'Красный зазор (часы падают, пока штат держится на месте) — ранний сигнал охлаждения: бизнес режет смены и сверхурочные за 2 квартала до увольнений.' : 'Vermilion gap (hours falling below flat headcount) flags labor hoarding 1–2 quarters ahead of layoffs.'
+    } else {
+      essence = ru
+        ? 'Расширенный резерв рынка труда (Labor Slack): официальная безработица плюс вынужденная неполная занятость и отчаявшиеся соискатели вне рабочей силы.'
+        : 'Extended labor market slack: ILO unemployment stacked with underemployed part-timers and marginally attached workers.'
+      anchor = ru ? 'Нижний слой — заголовочная безработица; верхние слои — скрытый резерв людей, готовых работать больше.' : 'Bottom layer = headline ILO unemployment; upper layers = hidden underutilization reserve.'
+      signal = ru ? 'Широкий верхний слой при низкой официальной безработице объясняет, почему зарплатная инфляция остаётся сдержанной.' : 'Wide upper layers explain muted wage pressure despite seemingly low headline unemployment.'
+    }
+  } else if (skill.includes('m12_') || pg.includes('m12')) {
+    if (title.includes('size') || title.includes('размер') || title.includes('масштаб') || title.includes('карлик')) {
+      essence = ru
+        ? 'Профиль производительности по размеру предприятий (1–9, 10–49, 50–249 и 250+ сотрудников) и распределение занятости по этим ступеням.'
+        : 'Labor productivity by firm-size class (indexed to 250+ = 100, left axis) paired with workforce employment share (right axis).'
+      anchor = ru ? 'Крупный бизнес (250+ чел.) принят за 100% выработки на одного занятого.' : 'Large enterprises (250+ employees) = 100 productivity benchmark.'
+      signal = ru ? 'Низкая выработка у микрофирм (1–9) в сочетании с высокой долей занятых в них диагностирует «ловушку мелкотоварности», тормозящую страновой TFP.' : 'Deep micro-firm productivity discount paired with heavy 1–9 employment share flags a scale cliff dragging TFP.'
+    } else if (title.includes('eatr') || title.includes('emtr') || title.includes('корпоратив')) {
+      essence = ru
+        ? 'Налоговая нагрузка на корпоративный капитал: номинальная ставка налога на прибыль против эффективной средней ставки на новый инвестпроект (EATR).'
+        : 'Corporate capital taxation: statutory CIT rate vs forward-looking Effective Average Tax Rate (EATR) on new investment.'
+      anchor = ru ? 'Сравнение с ориентиром соседней экономики показывает стимул к переносу реинвестиций за рубеж.' : 'Comparison against peer benchmark gauges cross-border capex tax competitiveness.'
+      signal = ru ? 'Высокая EATR (>25–28%) повышает порог окупаемости заводов и R&D, выталкивая реинвестирование прибыли в юрисдикции с меньшим трением.' : 'Elevated EATR raises pre-tax hurdle rates on domestic capex and incentivizes foreign profit reinvestment.'
+    } else {
+      essence = ru
+        ? 'Налоговый клин на штатный труд (доля подоходного налога и соцвзносов в полных затратах работодателя) на фоне доли самозанятых.'
+        : 'Total labor tax wedge (% of employer labor cost absorbed by income tax & social contributions) alongside self-employment share.'
+      anchor = ru ? 'Левая ось — налоговый клин (%); правая ось — доля самозанятых в общей занятости (%).' : 'Left axis = labor tax wedge (%); right axis = self-employment share (% of total employment).'
+      signal = ru ? 'Клин выше 42–45% при мягком режиме ИП вызывает массовый уход специалистов в B2B-контракты; при жёстком запрете — давит на фонд зарплат.' : 'Wedge >42–45% fuels B2B contractor arbitrage where permitted, or inflates domestic ULC where blocked.'
+    }
+  } else {
+    // Generic deterministic fallback for custom / ad-hoc charts
+    essence = ru
+      ? `Динамика показателя (${unit || chart.transform}) на календарной шкале.`
+      : `Time-series trajectory (${unit || chart.transform}) across the selected horizon.`
+    if (chart.renderer_hint === 'plot_difference') {
+      anchor = ru ? 'Пересечение двух серий (A = B) — смена знака спреда.' : 'Crossover (A = B) marks regime sign change between the two series.'
+      signal = ru ? 'Цветная заливка подчёркивает знак и ширину расхождения между первой и второй серией.' : 'Shaded ribbon highlights the magnitude and polarity of Series A minus Series B.'
+    } else {
+      anchor = ru
+        ? 'Включите иконку Cues или слои Layers справа от графика для отображения порогов, полос ±1σ и структурных сдвигов.'
+        : 'Use the right-side Layers / Cues controls to overlay historical bands, baselines, and structural breaks.'
+      signal = ru
+        ? 'Наведите курсор на график для просмотра точного значения, шага к предыдущему периоду (▲/▼) и синхронизации по времени.'
+        : 'Hover any point to inspect exact values, period-over-period step change (▲/▼), and time-synced panels.'
+    }
+  }
+
+  const lines: HowToReadLine[] = [
+    { key: 'essence', label: lblWhat, text: essence },
+    { key: 'anchor', label: lblAnchor, text: anchor },
+    { key: 'signal', label: lblSignal, text: signal },
+  ]
+
+  const memoryHint = buildStationarityMemoryHint(matchedDiagnostics, ru)
+  if (memoryHint) {
+    lines.push({ key: 'memory', label: lblMemory, text: memoryHint })
+  }
+
+  return lines
+}

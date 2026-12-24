@@ -25,6 +25,13 @@ import {
   resolveAnnotationXCoord,
   resolveNearestTimeIndex,
 } from '@/charts/echarts/timeAxis'
+import {
+  buildSmartAxisTooltipInsightHtml,
+  buildSmartScatterInsightHtml,
+  formatForecastHeaderTag,
+  formatSeriesPrevStepDeltaHtml,
+  type ScatterStepPoint,
+} from '@/charts/echarts/smartTooltip'
 
 export type ChartHorizonPreset = '5Y' | '10Y' | 'MAX'
 
@@ -986,6 +993,7 @@ function buildCoreChartOption(
     )
 
     const builtScatterSeries: echarts.SeriesOption[] = []
+    const scatterPtsBySeriesName = new Map<string, ScatterStepPoint[]>()
     let minX = Infinity
     let maxX = -Infinity
     let minY = Infinity
@@ -1026,6 +1034,10 @@ function buildCoreChartOption(
       }
 
       if (pts.length === 0) return
+      scatterPtsBySeriesName.set(
+        s.name,
+        pts.map((p) => ({ x: p.x, y: p.y, period: p.period })),
+      )
 
       const lastIdx = pts.length - 1
       const recentWindow = Math.min(8, Math.max(4, Math.round(pts.length * 0.3)))
@@ -1297,6 +1309,7 @@ function buildCoreChartOption(
             seriesName?: string
             marker?: string
             value?: unknown
+            dataIndex?: number
           }
           const sName = item.seriesName ?? ''
           if (!sName || sName.startsWith('__traj')) return ''
@@ -1310,6 +1323,18 @@ function buildCoreChartOption(
 
           const xText = Number.isFinite(xv) ? formatAxisValueWithUnit(xv, xUnitTrimmed) : '—'
           const yText = Number.isFinite(yv) ? formatAxisValueWithUnit(yv, unitTrimmed) : '—'
+          const ptsForSeries = scatterPtsBySeriesName.get(sName) ?? []
+          const ptIdx =
+            typeof item.dataIndex === 'number' && item.dataIndex >= 0
+              ? item.dataIndex
+              : ptsForSeries.findIndex((p) => p.period === period)
+          const smartScatterHtml = buildSmartScatterInsightHtml(
+            chart,
+            ptsForSeries,
+            ptIdx,
+            xv,
+            yv,
+          )
 
           return (
             `<div style="font-weight:600;margin-bottom:4px;color:#1c1c1c;font-family:'IBM Plex Mono',monospace">${escapeHtml(period)}${escapeHtml(roleTag)}</div>` +
@@ -1321,7 +1346,8 @@ function buildCoreChartOption(
             `<div style="display:flex;justify-content:space-between;gap:14px;line-height:1.45">` +
             `<span style="color:#6b6b68">Y${unitTrimmed ? ` (${escapeHtml(unitTrimmed)})` : ''}</span>` +
             `<span style="font-family:'IBM Plex Mono',monospace;font-weight:500">${escapeHtml(yText)}</span>` +
-            `</div>`
+            `</div>` +
+            smartScatterHtml
           )
         },
       },
@@ -2230,8 +2256,13 @@ function buildCoreChartOption(
         }
 
         const header = escapeHtml(headerRaw)
+        const forecastBadgeHtml = formatForecastHeaderTag(chart, dataIdx)
+        const seriesObjByName = new Map<string, ChartSeries>()
+        for (const s of nonBandSeries) {
+          seriesObjByName.set(s.name, s)
+        }
         const lines: string[] = [
-          `<div style="font-weight:600;margin-bottom:4px;color:#1c1c1c;font-family:'IBM Plex Mono',monospace">${header}</div>`,
+          `<div style="font-weight:600;margin-bottom:4px;color:#1c1c1c;font-family:'IBM Plex Mono',monospace">${header}${forecastBadgeHtml}</div>`,
         ]
 
         for (const rawItem of items) {
@@ -2249,11 +2280,20 @@ function buildCoreChartOption(
           const formatted =
             yVal !== null ? formatAxisValueWithUnit(yVal, rowUnit) : '—'
           const displaySeriesName = formatSeriesAxisLabel(sName)
+          const sObj = seriesObjByName.get(sName)
+          const deltaHtml =
+            sObj && isPrimarySeries(sObj)
+              ? formatSeriesPrevStepDeltaHtml(
+                  sObj,
+                  dataIdx,
+                  extractCompactTickSuffix(rowUnit),
+                )
+              : ''
 
           lines.push(
             `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;line-height:1.45">` +
               `<span>${item.marker ?? ''}${escapeHtml(displaySeriesName)}</span>` +
-              `<span style="font-family:'IBM Plex Mono',monospace;font-weight:500">${escapeHtml(formatted)}</span>` +
+              `<span style="font-family:'IBM Plex Mono',monospace;font-weight:500">${escapeHtml(formatted)}${deltaHtml}</span>` +
               `</div>`,
           )
         }
@@ -2281,6 +2321,20 @@ function buildCoreChartOption(
                 `</div>`,
             )
           }
+        }
+
+        const smartInsightHtml = buildSmartAxisTooltipInsightHtml({
+          chart,
+          dataIdx,
+          primaryAxis0Lines,
+          nonBandSeries,
+          hasStackedBars,
+          spreadAlreadyRendered: Boolean(spreadSeriesA && spreadSeriesB),
+          unitTrimmed,
+          formatValue: formatAxisValueWithUnit,
+        })
+        if (smartInsightHtml) {
+          lines.push(smartInsightHtml)
         }
 
         if (dataIdx >= 0 && completeBandGroups.length > 0) {
