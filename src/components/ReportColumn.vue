@@ -1,8 +1,16 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch, defineAsyncComponent } from 'vue'
 import * as echarts from '@/charts/echarts/echarts'
+import AppBadge, { type AppBadgeTone } from '@/components/AppBadge.vue'
 import AppButton from '@/components/AppButton.vue'
 import ChartLayersControl from '@/components/ChartLayersControl.vue'
+import AppCard from '@/components/ui/AppCard.vue'
+import AppOptionGroup from '@/components/ui/AppOptionGroup.vue'
+import AppSelect, {
+  type AppSelectGroup,
+  type AppSelectOption,
+} from '@/components/ui/AppSelect.vue'
+import { useTheme } from '@/composables/useTheme'
 import {
   isObservablePlotCompatible,
   resolveDefaultRenderEngine,
@@ -114,6 +122,8 @@ const emit = defineEmits<{
   (e: 'column-drag-end'): void
 }>()
 
+const { theme, palette } = useTheme()
+
 const downloadingDataset = ref<string | null>(null)
 const pickerCountry = ref<SovereignCountryCode>(props.columnCountry)
 const savedReportsExpanded = ref(true)
@@ -127,18 +137,61 @@ watch(
 
 const mergedPlaybooksById = computed(() => mergePlaybooksMap(props.playbooks))
 
+const langOptions = [
+  { value: 'en', label: 'EN' },
+  { value: 'ru', label: 'RU' },
+] as const
+
+const horizonGroupOptions = computed(() =>
+  PLAYBOOK_HORIZONS.map((h) => ({
+    value: h.code,
+    label: h.label,
+  })),
+)
+
+const horizonSelectOptions = computed<AppSelectOption[]>(() =>
+  PLAYBOOK_HORIZONS.map((h) => ({
+    value: h.code,
+    label: h.label,
+  })),
+)
+
+const countrySelectGroups = computed<AppSelectGroup[]>(() =>
+  SOVEREIGN_COUNTRY_GROUPS.map((group) => ({
+    id: group.id,
+    label: props.lang === 'ru' ? group.labelRu : group.labelEn,
+    options: group.countries.map((c) => ({
+      value: c.code,
+      code: c.code,
+      label: props.lang === 'ru' ? c.nameRu : c.nameEn,
+    })),
+  })),
+)
+
+const moduleSelectGroups = computed<AppSelectGroup[]>(() =>
+  PLAYBOOK_DOMAINS.map((domain) => ({
+    id: domain.id,
+    label: props.lang === 'ru' ? domain.labelRu : domain.labelEn,
+    options: domain.items.map((item) => {
+      const pb = mergedPlaybooksById.value.get(item.playbookId)
+      return {
+        value: item.playbookId,
+        code: item.code,
+        label:
+          props.lang === 'ru'
+            ? (pb?.title_ru ?? item.shortRu)
+            : (pb?.title ?? item.shortEn),
+      }
+    }),
+  })),
+)
+
 const handlePickerCountryChange = (next: SovereignCountryCode) => {
   pickerCountry.value = next
   emit('update:columnCountry', next)
 }
 
-const onPickerCountrySelectChange = (event: Event) => {
-  const next = (event.target as HTMLSelectElement).value as SovereignCountryCode
-  handlePickerCountryChange(next)
-}
-
-const onState3ModuleChange = (event: Event) => {
-  const nextId = (event.target as HTMLSelectElement).value
+const handleState3ModuleSelect = (nextId: string) => {
   const pb = mergedPlaybooksById.value.get(nextId)
   if (!pb || isRefreshingColumn.value || props.isStreaming) return
   emit('launch-playbook', {
@@ -148,8 +201,8 @@ const onState3ModuleChange = (event: Event) => {
   })
 }
 
-const onState3CountryChange = (event: Event) => {
-  const nextCountry = (event.target as HTMLSelectElement).value as SovereignCountryCode
+const handleState3CountrySelect = (rawCode: string) => {
+  const nextCountry = rawCode as SovereignCountryCode
   emit('update:columnCountry', nextCountry)
   if (props.matchedPlaybook && !isRefreshingColumn.value && !props.isStreaming) {
     emit('launch-playbook', {
@@ -160,8 +213,8 @@ const onState3CountryChange = (event: Event) => {
   }
 }
 
-const onState3HorizonChange = (event: Event) => {
-  const nextHorizon = (event.target as HTMLSelectElement).value as PlaybookHorizonCode
+const handleState3HorizonSelect = (rawHorizon: string) => {
+  const nextHorizon = rawHorizon as PlaybookHorizonCode
   emit('update:columnHorizon', nextHorizon)
   if (props.matchedPlaybook && !isRefreshingColumn.value && !props.isStreaming) {
     emit('launch-playbook', {
@@ -175,10 +228,10 @@ const onState3HorizonChange = (event: Event) => {
 const cacheBadge = computed<ParsedCacheBadge | null>(() => parseCacheHeader(props.cacheHeader))
 
 const cacheDotClass = (tone: ParsedCacheBadge['tone'] | null): string => {
-  if (tone === 'emerald') return 'bg-chart-emerald'
-  if (tone === 'amber') return 'bg-[#d97706]'
-  if (tone === 'cobalt') return 'bg-chart-cobalt'
-  return 'bg-stone-gray'
+  if (tone === 'emerald') return 'bg-positive'
+  if (tone === 'amber') return 'bg-warning'
+  if (tone === 'cobalt') return 'bg-accent-secondary'
+  return 'bg-ink-muted'
 }
 
 const stripModulePrefix = (raw: string | null | undefined): string => {
@@ -434,12 +487,12 @@ const computeChartDiagnosticBadges = (
   return badges
 }
 
-const diagnosticBadgeClass = (tone: ChartDiagnosticBadge['tone']): string => {
-  if (tone === 'emerald') return 'bg-[#f2faf7] border-[#b7dfd4] text-[#156551]'
-  if (tone === 'amber') return 'bg-[#fdf8ef] border-[#ebd2a4] text-[#945412]'
-  if (tone === 'vermilion') return 'bg-[#fff5f3] border-[#e8b4a8] text-[#9e331c]'
-  if (tone === 'cobalt') return 'bg-[#f2f6fc] border-[#bdd0ee] text-[#1b4f94]'
-  return 'bg-sand border-border-gray text-graphite'
+const mapDiagnosticTone = (tone: ChartDiagnosticBadge['tone']): AppBadgeTone => {
+  if (tone === 'vermilion') return 'negative'
+  if (tone === 'amber') return 'warning'
+  if (tone === 'emerald') return 'positive'
+  if (tone === 'cobalt') return 'info'
+  return 'neutral'
 }
 
 // =========================================================================
@@ -828,6 +881,7 @@ const buildChartOptionForIndex = (
     spreadFill: isChartSpreadFill(rawChart, idx),
     showCues: isChartCuesActive(rawChart, idx),
     isLightbox,
+    themeMode: theme.value,
   })
 }
 
@@ -1065,7 +1119,7 @@ const exportChartPng = (chart: ChartPayload, idx: number) => {
   const dataUrl = inst.getDataURL({
     type: 'png',
     pixelRatio: 2,
-    backgroundColor: '#ffffff',
+    backgroundColor: palette.value.bgElevated,
   })
   const slug = (chart.id || chart.title || `fig_${idx + 1}`)
     .toLowerCase()
@@ -1185,7 +1239,7 @@ const copyChartPng = async (chart: ChartPayload, idx: number) => {
     const dataUrl = inst.getDataURL({
       type: 'png',
       pixelRatio: 2,
-      backgroundColor: '#ffffff',
+      backgroundColor: palette.value.bgElevated,
     })
     const res = await fetch(dataUrl)
     const blob = await res.blob()
@@ -1340,6 +1394,14 @@ const drawCharts = () => {
   syncConnectedChartGroups()
 }
 
+watch(theme, () => {
+  const r = props.report
+  if (!r?.charts?.length) return
+  r.charts.forEach((chart, idx) => {
+    renderSingleChart(chart, idx)
+  })
+})
+
 watch(
   () => props.report,
   async (report, prevReport) => {
@@ -1397,16 +1459,16 @@ onBeforeUnmount(() => {
   <article
     @mousedown="emit('activate')"
     :class="[
-      'h-full flex flex-col min-w-0 bg-white border-r border-border-gray transition-shadow',
-      isActive && columnCount > 1 ? 'ring-inset ring-1 ring-black/15' : '',
+      'h-full flex flex-col min-w-0 bg-canvas border-r border-hairline transition-shadow',
+      isActive && columnCount > 1 ? 'ring-inset ring-1 ring-accent/35' : '',
     ]"
   >
-    <!-- Top Active Accent Bar (visible when comparing multiple columns) -->
+    <!-- Top Active Sakura Accent Bar (visible when comparing multiple columns) -->
     <div
       v-if="columnCount > 1"
       :class="[
         'h-[2.5px] w-full shrink-0 transition-colors',
-        isActive ? 'bg-black' : 'bg-transparent',
+        isActive ? 'bg-accent' : 'bg-transparent',
       ]"
     ></div>
 
@@ -1416,19 +1478,19 @@ onBeforeUnmount(() => {
       draggable="true"
       @dragstart="emit('column-drag-start', $event)"
       @dragend="emit('column-drag-end')"
-      class="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-b border-light-gray bg-warm-white/90 select-none cursor-grab active:cursor-grabbing"
+      class="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-b border-hairline bg-elevated select-none cursor-grab active:cursor-grabbing"
     >
       <div class="flex items-center gap-2 min-w-0">
         <span
           aria-hidden="true"
           title="Drag column left or right to reorder slides"
-          class="font-mono text-[12px] text-stone-gray/70 hover:text-black leading-none shrink-0"
+          class="font-mono text-[12px] text-ink-muted hover:text-ink-primary leading-none shrink-0"
         >
           ⋮⋮
         </span>
         <span
           v-if="!report && !summary"
-          class="text-[11px] font-mono text-stone-gray truncate"
+          class="text-[11px] font-mono text-ink-muted truncate"
         >
           Select playbook or report
         </span>
@@ -1439,7 +1501,7 @@ onBeforeUnmount(() => {
         aria-label="Close slide column"
         title="Close this slide column"
         @click.stop="emit('close')"
-        class="w-6 h-6 shrink-0 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-pointer"
+        class="ml-icon-btn w-6 h-6 shrink-0"
       >
         <svg
           aria-hidden="true"
@@ -1450,24 +1512,22 @@ onBeforeUnmount(() => {
           stroke="currentColor"
           stroke-width="1.6"
           stroke-linecap="round"
-          stroke-linejoin="round"
         >
-          <path d="M4 4l8 8" />
-          <path d="M12 4l-8 8" />
+          <path d="M4 4l8 8M12 4l-8 8" />
         </svg>
       </button>
     </div>
 
-    <!-- State 1: Unified Utilitarian Playbook Navigator / Comparison Picker -->
+    <!-- State 1: Unified Playbook Navigator / Comparison Picker -->
     <div
       v-if="!report && !summary"
       class="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 py-6 sm:px-8"
     >
-      <div class="w-full max-w-[740px] mx-auto flex flex-col gap-5">
+      <div class="w-full max-w-[760px] mx-auto flex flex-col gap-4">
         <!-- State 1 Header & Inline Context Controls (Country | Horizon | EN/RU) -->
-        <div class="pb-3.5 border-b border-border-gray flex flex-col gap-3">
+        <AppCard ticks="top" class="p-4 flex flex-col gap-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h1 class="m-0 font-sans font-semibold text-[18px] tracking-tight text-black">
+            <h1 class="m-0 font-display font-semibold text-[18px] tracking-[-0.024em] text-ink-primary">
               {{
                 lang === 'ru'
                   ? columnCount > 1
@@ -1479,251 +1539,199 @@ onBeforeUnmount(() => {
               }}
             </h1>
 
-            <div
-              role="group"
+            <AppOptionGroup
+              :model-value="lang"
+              :options="langOptions"
+              size="xs"
               aria-label="Briefing language"
-              class="inline-flex items-center rounded-[3px] border border-border-gray bg-white p-0.5"
-            >
-              <button
-                v-for="lng in (['en', 'ru'] as PlaybookLanguage[])"
-                :key="lng"
-                type="button"
-                :aria-pressed="lang === lng"
-                @click="emit('update:lang', lng)"
-                :class="[
-                  'px-2 py-0.5 rounded-[2px] font-mono text-[10px] uppercase font-semibold transition cursor-pointer border-none leading-none',
-                  lang === lng
-                    ? 'bg-black text-white'
-                    : 'bg-transparent text-stone-gray hover:text-black',
-                ]"
-              >
-                {{ lng }}
-              </button>
-            </div>
+              @update:model-value="(val) => emit('update:lang', val as PlaybookLanguage)"
+            />
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-hairline">
             <!-- Country Select (all 25 sovereigns grouped) -->
             <div class="flex items-center gap-2 min-w-0">
-              <label
-                :for="`${columnId}-state1-country`"
-                class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray shrink-0"
-              >
+              <span class="font-mono text-[10px] uppercase tracking-[0.06em] text-ink-muted shrink-0">
                 {{ lang === 'ru' ? 'Страна' : 'Country' }}
-              </label>
-              <select
-                :id="`${columnId}-state1-country`"
-                :value="pickerCountry"
+              </span>
+              <AppSelect
+                :model-value="pickerCountry"
+                :groups="countrySelectGroups"
                 :aria-label="lang === 'ru' ? 'Выбрать страну' : 'Target sovereign economy'"
-                @change="onPickerCountrySelectChange"
-                class="rounded-[3px] border border-border-gray bg-white px-2 py-1 font-mono text-[11px] font-medium text-black hover:border-smoke focus:outline-none focus:border-black transition cursor-pointer"
-              >
-                <optgroup
-                  v-for="group in SOVEREIGN_COUNTRY_GROUPS"
-                  :key="`s1-grp-${group.id}`"
-                  :label="lang === 'ru' ? group.labelRu : group.labelEn"
-                >
-                  <option
-                    v-for="c in group.countries"
-                    :key="`s1-c-${c.code}`"
-                    :value="c.code"
-                  >
-                    {{ c.code }} {{ lang === 'ru' ? c.nameRu : c.nameEn }}
-                  </option>
-                </optgroup>
-              </select>
+                code-width-class="w-7"
+                class="w-[210px] sm:w-[230px]"
+                @update:model-value="(val) => handlePickerCountryChange(val as SovereignCountryCode)"
+              />
             </div>
 
             <!-- Segmented Horizon Control (5Y / 10Y / 15Y / Max) -->
             <div class="flex items-center gap-2">
-              <span class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray shrink-0">
+              <span class="font-mono text-[10px] uppercase tracking-[0.06em] text-ink-muted shrink-0">
                 {{ lang === 'ru' ? 'Горизонт' : 'Horizon' }}
               </span>
-              <div
-                role="group"
+              <AppOptionGroup
+                :model-value="columnHorizon"
+                :options="horizonGroupOptions"
+                size="sm"
                 aria-label="Playbook historical horizon"
-                class="inline-flex items-center rounded-[3px] border border-border-gray bg-white p-0.5"
+                @update:model-value="(val) => emit('update:columnHorizon', val as PlaybookHorizonCode)"
+              />
+            </div>
+          </div>
+        </AppCard>
+
+        <!-- 1-Click Country Comparison (when comparing against a sibling column's playbook) -->
+        <AppCard
+          v-if="columnCount > 1 && compareSourcePlaybook"
+          ticks="top"
+          class="p-4 flex flex-col gap-3"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <AppBadge tone="accent">{{ compareSourcePlaybook.module_code }}</AppBadge>
+              <span class="text-[13.5px] font-semibold text-ink-primary truncate">
+                {{ lang === 'ru' ? compareSourcePlaybook.title_ru : compareSourcePlaybook.title }}
+              </span>
+            </div>
+            <AppSelect
+              size="sm"
+              :model-value="pickerCountry"
+              :groups="countrySelectGroups"
+              aria-label="Choose country for comparison slide"
+              code-width-class="w-7"
+              class="w-[185px]"
+              @update:model-value="(val) => handlePickerCountryChange(val as SovereignCountryCode)"
+            />
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="ml-option-group">
+              <button
+                v-for="code in quickCompareCandidates"
+                :key="`qcmp-${code}`"
+                type="button"
+                :disabled="Boolean(executingPlaybookId)"
+                @click="emit('launch-playbook', { playbook: compareSourcePlaybook, country: code })"
+                :class="[
+                  'ml-option-item px-2.5 py-1 text-[11px]',
+                  pickerCountry === code ? 'ml-option-item--active' : '',
+                ]"
               >
+                {{ code }}
+              </button>
+            </div>
+
+            <AppButton
+              variant="primary"
+              :disabled="Boolean(executingPlaybookId)"
+              class="!px-3 !py-1 font-mono !text-[11px]"
+              @click="emit('launch-playbook', { playbook: compareSourcePlaybook, country: pickerCountry })"
+            >
+              Open {{ pickerCountry }} →
+            </AppButton>
+          </div>
+        </AppCard>
+
+        <!-- Unified 5-Domain Sovereign Playbook Menu (M0–M12) -->
+        <AppCard class="p-4">
+          <nav aria-label="Playbooks by macro domain" class="flex flex-col gap-4">
+            <div
+              v-for="domain in PLAYBOOK_DOMAINS"
+              :key="`s1-dom-${domain.id}`"
+              class="flex flex-col gap-1"
+            >
+              <div class="px-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                {{ lang === 'ru' ? domain.labelRu : domain.labelEn }}
+              </div>
+
+              <div class="flex flex-col divide-y divide-hairline border-t border-hairline">
                 <button
-                  v-for="h in PLAYBOOK_HORIZONS"
-                  :key="`s1-h-${h.code}`"
+                  v-for="item in domain.items"
+                  :key="`col-pb-${item.playbookId}`"
                   type="button"
-                  :aria-pressed="columnHorizon === h.code"
-                  @click="emit('update:columnHorizon', h.code)"
-                  :class="[
-                    'px-2 py-0.5 rounded-[2px] font-mono text-[11px] font-medium transition cursor-pointer border-none text-center leading-tight',
-                    columnHorizon === h.code
-                      ? 'bg-black text-white'
-                      : 'bg-transparent text-stone-gray hover:text-black',
-                  ]"
+                  :disabled="Boolean(executingPlaybookId) || !mergedPlaybooksById.get(item.playbookId)"
+                  @click="launchDomainPlaybook(item.playbookId)"
+                  class="group w-full py-2 px-1.5 flex items-baseline justify-between gap-4 text-left bg-transparent border-none hover:bg-subtle/75 transition cursor-pointer disabled:opacity-55"
                 >
-                  {{ h.label }}
+                  <div class="min-w-0 flex items-baseline gap-2.5">
+                    <AppBadge
+                      :tone="item.code === 'MATRIX' ? 'accent' : 'neutral'"
+                      class="shrink-0"
+                    >
+                      {{ item.code }}
+                    </AppBadge>
+                    <div class="min-w-0 flex flex-col gap-0.5">
+                      <span class="text-[13px] font-semibold text-ink-primary group-hover:text-accent-text transition-colors">
+                        {{
+                          lang === 'ru'
+                            ? (mergedPlaybooksById.get(item.playbookId)?.title_ru ?? item.shortRu)
+                            : (mergedPlaybooksById.get(item.playbookId)?.title ?? item.shortEn)
+                        }}
+                      </span>
+                      <span
+                        v-if="mergedPlaybooksById.get(item.playbookId)"
+                        class="text-[12px] text-ink-muted line-clamp-1"
+                      >
+                        {{
+                          lang === 'ru'
+                            ? mergedPlaybooksById.get(item.playbookId)?.subtitle_ru
+                            : mergedPlaybooksById.get(item.playbookId)?.subtitle
+                        }}
+                      </span>
+                    </div>
+                  </div>
+
+                  <span class="font-mono text-[11px] text-ink-muted shrink-0 group-hover:text-accent-text transition-colors">
+                    {{
+                      executingPlaybookId === item.playbookId
+                        ? lang === 'ru'
+                          ? 'Запуск…'
+                          : 'Running…'
+                        : `${pickerCountry} →`
+                    }}
+                  </span>
                 </button>
               </div>
             </div>
-          </div>
-        </div>
+          </nav>
+        </AppCard>
 
-        <!-- 1-Click Country Comparison (when comparing against a sibling column's playbook) -->
-        <div
-          v-if="columnCount > 1 && compareSourcePlaybook"
-          class="border-b border-border-gray pb-4 flex flex-col gap-2.5"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-[13px] font-medium text-black">
-              {{ lang === 'ru' ? compareSourcePlaybook.title_ru : compareSourcePlaybook.title }}
-            </span>
-            <select
-              :value="pickerCountry"
-              aria-label="Choose country for comparison slide"
-              @change="onPickerCountrySelectChange"
-              class="rounded-[3px] border border-border-gray bg-white px-2 py-1 font-mono text-[11px] font-medium text-black cursor-pointer"
-            >
-              <optgroup
-                v-for="group in SOVEREIGN_COUNTRY_GROUPS"
-                :key="`cmp-grp-${group.id}`"
-                :label="lang === 'ru' ? group.labelRu : group.labelEn"
-              >
-                <option
-                  v-for="c in group.countries"
-                  :key="`cmp-${c.code}`"
-                  :value="c.code"
-                >
-                  {{ c.code }} {{ lang === 'ru' ? c.nameRu : c.nameEn }}
-                </option>
-              </optgroup>
-            </select>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-1.5">
-            <button
-              v-for="code in quickCompareCandidates"
-              :key="`qcmp-${code}`"
-              type="button"
-              :disabled="Boolean(executingPlaybookId)"
-              @click="emit('launch-playbook', { playbook: compareSourcePlaybook, country: code })"
-              class="px-2.5 py-1 rounded-[3px] border border-border-gray bg-white hover:border-black hover:bg-black hover:text-white font-mono text-[11px] font-medium text-charcoal transition cursor-pointer disabled:opacity-55"
-            >
-              {{ code }}
-            </button>
-            <button
-              type="button"
-              :disabled="Boolean(executingPlaybookId)"
-              @click="emit('launch-playbook', { playbook: compareSourcePlaybook, country: pickerCountry })"
-              class="ml-auto px-3 py-1 rounded-[3px] bg-black text-white font-mono text-[11px] font-medium hover:bg-charcoal transition cursor-pointer border-none disabled:opacity-55"
-            >
-              Open {{ pickerCountry }} →
-            </button>
-          </div>
-        </div>
-
-        <!-- Unified 5-Domain Sovereign Playbook Menu (M0–M12) -->
-        <nav aria-label="Playbooks by macro domain" class="flex flex-col gap-4 border-b border-border-gray pb-4">
-          <div
-            v-for="domain in PLAYBOOK_DOMAINS"
-            :key="`s1-dom-${domain.id}`"
-            class="flex flex-col gap-1"
-          >
-            <div class="px-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-stone-gray">
-              {{ lang === 'ru' ? domain.labelRu : domain.labelEn }}
-            </div>
-
-            <div class="flex flex-col divide-y divide-light-gray border-t border-light-gray">
-              <button
-                v-for="item in domain.items"
-                :key="`col-pb-${item.playbookId}`"
-                type="button"
-                :disabled="Boolean(executingPlaybookId) || !mergedPlaybooksById.get(item.playbookId)"
-                @click="launchDomainPlaybook(item.playbookId)"
-                class="group w-full py-2 px-1 flex items-baseline justify-between gap-4 text-left bg-transparent border-none hover:bg-warm-white transition cursor-pointer disabled:opacity-55"
-              >
-                <div class="min-w-0 flex items-baseline gap-2.5">
-                  <span
-                    class="shrink-0 font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] bg-sand border border-border-gray text-graphite"
-                  >
-                    {{ item.code }}
-                  </span>
-                  <div class="min-w-0 flex flex-col gap-0.5">
-                    <span class="text-[13px] font-medium text-black group-hover:text-chart-cobalt transition-colors">
-                      {{
-                        lang === 'ru'
-                          ? (mergedPlaybooksById.get(item.playbookId)?.title_ru ?? item.shortRu)
-                          : (mergedPlaybooksById.get(item.playbookId)?.title ?? item.shortEn)
-                      }}
-                    </span>
-                    <span
-                      v-if="mergedPlaybooksById.get(item.playbookId)"
-                      class="text-[12px] text-stone-gray line-clamp-1"
-                    >
-                      {{
-                        lang === 'ru'
-                          ? mergedPlaybooksById.get(item.playbookId)?.subtitle_ru
-                          : mergedPlaybooksById.get(item.playbookId)?.subtitle
-                      }}
-                    </span>
-                  </div>
-                </div>
-
-                <span class="font-mono text-[11px] text-stone-gray shrink-0 group-hover:text-black">
-                  {{
-                    executingPlaybookId === item.playbookId
-                      ? lang === 'ru'
-                        ? 'Запуск…'
-                        : 'Running…'
-                      : `${pickerCountry} →`
-                  }}
-                </span>
-              </button>
-            </div>
-          </div>
-        </nav>
-
-        <!-- Full Saved Reports List (no 6-item cap, collapsible & scrollable) -->
-        <div
+        <!-- Full Saved Reports List -->
+        <AppCard
           v-if="savedReports.length > 0"
-          class="flex flex-col gap-1.5"
+          ticks="none"
+          class="px-3.5 py-2.5 flex flex-col gap-1.5"
         >
           <button
             type="button"
             :aria-expanded="savedReportsExpanded"
             @click="savedReportsExpanded = !savedReportsExpanded"
-            class="w-full flex items-center justify-between gap-2 px-1 py-1 bg-transparent border-none font-mono text-[11px] uppercase tracking-[0.06em] text-stone-gray hover:text-black transition cursor-pointer"
+            class="w-full flex items-center justify-between gap-2 px-1 py-0.5 bg-transparent border-none font-mono text-[10.5px] font-semibold uppercase tracking-[0.06em] text-ink-muted hover:text-ink-primary transition cursor-pointer"
           >
             <span>
               {{ lang === 'ru' ? 'Сохранённые отчёты' : 'Saved reports' }} ({{ savedReports.length }})
             </span>
-            <svg
-              aria-hidden="true"
-              width="12"
-              height="12"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.6"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              :class="['transition-transform duration-150', savedReportsExpanded ? 'rotate-180' : '']"
-            >
-              <path d="M4 6l4 4 4-4" />
-            </svg>
+            <span class="font-mono text-[11px] text-accent-text">
+              {{ savedReportsExpanded ? '▾' : '▸' }}
+            </span>
           </button>
 
           <div
             v-if="savedReportsExpanded"
-            class="flex flex-col divide-y divide-light-gray max-h-[260px] overflow-y-auto no-scrollbar border-y border-light-gray"
+            class="flex flex-col divide-y divide-hairline max-h-[260px] overflow-y-auto no-scrollbar border-t border-hairline"
           >
             <button
               v-for="item in savedReports"
               :key="`col-rep-${item.id}`"
               type="button"
               @click="emit('select-report', item.id)"
-              class="flex items-center justify-between gap-2 px-1 py-2 bg-transparent border-none hover:bg-warm-white text-left transition cursor-pointer"
+              class="flex items-center justify-between gap-2 px-1.5 py-2 bg-transparent border-none hover:bg-subtle/70 text-left transition cursor-pointer"
             >
-              <span class="text-[13px] text-charcoal truncate">{{ item.title }}</span>
-              <span class="font-mono text-[11px] text-stone-gray shrink-0 tabular-nums">{{ item.date }}</span>
+              <span class="text-[12.5px] text-ink-primary truncate">{{ item.title }}</span>
+              <span class="font-mono text-[10.5px] text-ink-muted shrink-0 tabular-nums">{{ item.date }}</span>
             </button>
           </div>
-        </div>
+        </AppCard>
       </div>
     </div>
 
@@ -1734,10 +1742,10 @@ onBeforeUnmount(() => {
     >
       <div class="max-w-[680px] flex flex-col gap-4">
         <div v-if="summary" class="flex flex-col gap-1">
-          <span class="font-mono text-[10.5px] uppercase tracking-[0.08em] text-stone-gray">
+          <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-accent-text font-semibold">
             {{ summary.kicker }}
           </span>
-          <h1 class="m-0 font-serif font-normal text-[21px] leading-snug text-black">
+          <h1 class="m-0 font-display font-semibold text-[20px] leading-snug tracking-[-0.024em] text-ink-primary">
             {{ stripModulePrefix(summary.title) }}
           </h1>
         </div>
@@ -1746,7 +1754,7 @@ onBeforeUnmount(() => {
           v-if="detailLoading"
           aria-live="polite"
           role="status"
-          class="text-[13px] text-stone-gray animate-pulse"
+          class="text-[13px] text-ink-muted animate-pulse"
         >
           Loading saved report…
         </div>
@@ -1754,7 +1762,7 @@ onBeforeUnmount(() => {
         <div
           v-else-if="detailError"
           role="alert"
-          class="flex items-center justify-between gap-4 p-3.5 rounded-lg bg-warm-white border border-silver text-[13px] text-charcoal"
+          class="ml-alert flex items-center justify-between gap-4 p-3.5 text-[13px]"
         >
           <span>{{ detailError }}</span>
           <AppButton variant="compact" @click="emit('retry-load')" class="shrink-0">
@@ -1771,14 +1779,15 @@ onBeforeUnmount(() => {
         v-if="isRefreshingColumn"
         role="status"
         aria-live="polite"
-        class="absolute inset-0 z-20 flex items-center justify-center bg-white/30 backdrop-blur-[1.5px]"
+        style="background-color: var(--bg-refresh-veil)"
+        class="absolute inset-0 z-20 flex items-center justify-center backdrop-blur-[1.5px]"
       >
         <div
-          class="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-white/95 border border-border-gray shadow-md font-mono text-[11.5px] font-semibold text-black"
+          class="inline-flex items-center gap-2.5 px-4 py-2 bg-elevated border border-strong shadow-md font-mono text-[11px] font-semibold text-ink-primary"
         >
           <span
             aria-hidden="true"
-            class="inline-block w-3.5 h-3.5 rounded-full border-2 border-black border-t-transparent animate-spin"
+            class="inline-block w-3 h-3 rounded-full border-2 border-accent border-t-transparent animate-spin"
           ></span>
           <span>Refreshing…</span>
         </div>
@@ -1790,9 +1799,9 @@ onBeforeUnmount(() => {
           isRefreshingColumn ? 'blur-[2px] opacity-60 pointer-events-none select-none' : '',
         ]"
       >
-        <!-- Unified Tab Header: Draggable Title/Handle + Inline Module/Country/Horizon Selectors + Action Icons -->
+        <!-- Unified Column Header: Draggable Title/Handle + Inline Module/Country/Horizon Selectors + Action Icons -->
         <header
-          class="shrink-0 flex flex-col gap-2 px-4 py-3 border-b border-light-gray bg-warm-white/80"
+          class="shrink-0 flex flex-col gap-2.5 px-4 py-3 border-b border-hairline bg-elevated"
         >
           <div class="flex items-start justify-between gap-2.5">
             <div
@@ -1808,12 +1817,12 @@ onBeforeUnmount(() => {
                 v-if="columnCount > 1"
                 aria-hidden="true"
                 title="Drag column left or right to reorder slides"
-                class="font-mono text-[12px] text-stone-gray/60 hover:text-black leading-none shrink-0 pt-1.5 select-none"
+                class="font-mono text-[12px] text-ink-muted hover:text-ink-primary leading-none shrink-0 pt-1.5 select-none"
               >
                 ⋮⋮
               </span>
               <h1
-                class="m-0 font-sans font-semibold text-[17px] sm:text-[18px] tracking-tight leading-snug text-black select-text min-w-0"
+                class="m-0 font-display font-semibold text-[17px] sm:text-[18px] tracking-[-0.024em] leading-snug text-ink-primary select-text min-w-0"
               >
                 {{ displayReportTitle }}
               </h1>
@@ -1826,7 +1835,7 @@ onBeforeUnmount(() => {
                 aria-label="Compare side-by-side"
                 title="Open a side-by-side comparison column"
                 @click.stop="emit('duplicate-compare')"
-                class="w-6 h-6 inline-flex items-center justify-center rounded-[3px] bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-pointer"
+                class="ml-icon-btn w-6 h-6"
               >
                 <svg
                   aria-hidden="true"
@@ -1839,10 +1848,11 @@ onBeforeUnmount(() => {
                   stroke-linecap="round"
                   stroke-linejoin="round"
                 >
-                  <rect x="2" y="2.5" width="12" height="11" rx="1" />
+                  <rect x="2" y="2.5" width="12" height="11" rx="0.5" />
                   <path d="M8 2.5v11" />
                 </svg>
               </button>
+
               <!-- Refresh Icon Button -->
               <button
                 v-if="matchedPlaybook"
@@ -1851,7 +1861,7 @@ onBeforeUnmount(() => {
                 aria-label="Refresh upstream data"
                 title="Force-fetch fresh upstream data (bypass cache)"
                 @click.stop="emit('refresh-playbook')"
-                class="w-6 h-6 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                class="ml-icon-btn w-6 h-6"
               >
                 <svg
                   aria-hidden="true"
@@ -1886,10 +1896,8 @@ onBeforeUnmount(() => {
                   "
                   @click.stop="togglePinnedInfo('tech-info')"
                   :class="[
-                    'relative w-6 h-6 inline-flex items-center justify-center rounded border-none transition cursor-pointer',
-                    pinnedInfoKey === 'tech-info'
-                      ? 'bg-black text-white opacity-100'
-                      : 'bg-transparent text-stone-gray opacity-55 hover:opacity-100 hover:text-black',
+                    'ml-icon-btn relative w-6 h-6',
+                    pinnedInfoKey === 'tech-info' ? 'ml-icon-btn--active' : '',
                   ]"
                 >
                   <svg
@@ -1917,7 +1925,6 @@ onBeforeUnmount(() => {
                   ></span>
                 </button>
 
-                <!-- Hover / Pinned Technical Info Popover -->
                 <div
                   role="tooltip"
                   @click.stop
@@ -1929,38 +1936,38 @@ onBeforeUnmount(() => {
                   ]"
                 >
                   <div
-                    class="w-[230px] rounded-[3px] border border-silver bg-white p-2.5 shadow-md font-mono text-[10.5px] text-charcoal select-text flex flex-col gap-1.5"
+                    class="ml-popover w-[240px] p-3 font-mono text-[10.5px] select-text flex flex-col gap-1.5"
                   >
-                  <div class="flex items-center justify-between gap-2 pb-1 border-b border-light-gray">
-                    <span class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold">
-                      {{ lang === 'ru' ? 'Техническая информация' : 'Technical Info' }}
-                    </span>
-                    <span class="text-stone-gray text-[9.5px]">
-                      {{ report.charts.length }}
-                      {{ report.charts.length === 1 ? 'panel' : 'panels' }}
-                    </span>
-                  </div>
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-stone-gray">Cache</span>
-                    <span class="font-semibold text-black">
-                      {{ cacheBadge ? cacheBadge.label : 'Saved / Local' }}
-                    </span>
-                  </div>
-                  <div v-if="cacheBadge?.tooltip" class="text-[9.5px] leading-snug text-stone-gray">
-                    {{ cacheBadge.tooltip }}
-                  </div>
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-stone-gray">Engine</span>
-                    <span>{{ matchedPlaybook ? '0-LLM Playbook' : 'LLM Pipeline' }}</span>
-                  </div>
-                  <div v-if="matchedPlaybook" class="flex items-center justify-between gap-2">
-                    <span class="text-stone-gray">Context</span>
-                    <span>{{ columnCountry }} {{ columnHorizon.toUpperCase() }}</span>
-                  </div>
-                  <div v-if="report.date" class="flex items-center justify-between gap-2">
-                    <span class="text-stone-gray">Date</span>
-                    <span>{{ report.date }}</span>
-                  </div>
+                    <div class="flex items-center justify-between gap-2 pb-1 border-b border-hairline">
+                      <span class="uppercase tracking-[0.06em] text-ink-muted text-[9.5px] font-semibold">
+                        {{ lang === 'ru' ? 'Техническая информация' : 'Technical Info' }}
+                      </span>
+                      <span class="text-ink-muted text-[9.5px]">
+                        {{ report.charts.length }}
+                        {{ report.charts.length === 1 ? 'panel' : 'panels' }}
+                      </span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-ink-muted">Cache</span>
+                      <AppBadge :tone="cacheBadge?.tone === 'emerald' ? 'accent' : 'neutral'">
+                        {{ cacheBadge ? cacheBadge.label : 'Saved / Local' }}
+                      </AppBadge>
+                    </div>
+                    <div v-if="cacheBadge?.tooltip" class="text-[9.5px] leading-snug text-ink-muted">
+                      {{ cacheBadge.tooltip }}
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-ink-muted">Engine</span>
+                      <span class="text-ink-primary">{{ matchedPlaybook ? '0-LLM Playbook' : 'LLM Pipeline' }}</span>
+                    </div>
+                    <div v-if="matchedPlaybook" class="flex items-center justify-between gap-2">
+                      <span class="text-ink-muted">Context</span>
+                      <span class="text-ink-primary">{{ columnCountry }} · {{ columnHorizon.toUpperCase() }}</span>
+                    </div>
+                    <div v-if="report.date" class="flex items-center justify-between gap-2">
+                      <span class="text-ink-muted">Date</span>
+                      <span class="text-ink-primary">{{ report.date }}</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1972,7 +1979,7 @@ onBeforeUnmount(() => {
                 aria-label="Close slide column"
                 title="Close this slide column"
                 @click.stop="emit('close')"
-                class="w-6 h-6 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-pointer"
+                class="ml-icon-btn w-6 h-6"
               >
                 <svg
                   aria-hidden="true"
@@ -1983,132 +1990,108 @@ onBeforeUnmount(() => {
                   stroke="currentColor"
                   stroke-width="1.6"
                   stroke-linecap="round"
-                  stroke-linejoin="round"
                 >
-                  <path d="M4 4l8 8" />
-                  <path d="M12 4l-8 8" />
+                  <path d="M4 4l8 8M12 4l-8 8" />
                 </svg>
               </button>
             </div>
           </div>
 
-          <!-- Compact Inline Context Selectors: [Module M0–M12 ▾] [Country ▾] [Horizon 5Y/10Y/15Y/Max ▾] -->
+          <!-- Compact Inline Context Selectors (D-03 Recessed Matte Wells) -->
           <div
             class="flex flex-wrap items-center gap-1.5"
             @click.stop
             @mousedown.stop="emit('activate')"
           >
-            <select
-              :value="matchedPlaybook?.id ?? ''"
+            <AppSelect
+              size="sm"
+              :model-value="matchedPlaybook?.id ?? ''"
+              :groups="moduleSelectGroups"
+              :placeholder="lang === 'ru' ? 'Модуль…' : 'Module…'"
               :disabled="isRefreshingColumn || isStreaming"
               :aria-label="lang === 'ru' ? 'Выбрать модуль' : 'Select playbook module'"
-              @click.stop
-              @mousedown.stop="emit('activate')"
-              @change="onState3ModuleChange"
-              class="max-w-[200px] sm:max-w-[235px] truncate rounded-[3px] border border-border-gray bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-black hover:border-smoke focus:outline-none focus:border-black transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <option v-if="!matchedPlaybook" value="" disabled>
-                {{ lang === 'ru' ? 'Модуль…' : 'Module…' }}
-              </option>
-              <optgroup
-                v-for="domain in PLAYBOOK_DOMAINS"
-                :key="`s3-dom-${domain.id}`"
-                :label="lang === 'ru' ? domain.labelRu : domain.labelEn"
-              >
-                <option
-                  v-for="item in domain.items"
-                  :key="`s3-pb-${item.playbookId}`"
-                  :value="item.playbookId"
-                >
-                  {{ item.code }} · {{
-                    lang === 'ru'
-                      ? (mergedPlaybooksById.get(item.playbookId)?.title_ru ?? item.shortRu)
-                      : (mergedPlaybooksById.get(item.playbookId)?.title ?? item.shortEn)
-                  }}
-                </option>
-              </optgroup>
-            </select>
+              panel-min-width="315px"
+              code-width-class="w-12"
+              class="w-[195px] sm:w-[235px]"
+              @update:model-value="handleState3ModuleSelect"
+            />
 
-            <select
-              :value="columnCountry"
+            <AppSelect
+              size="sm"
+              :model-value="columnCountry"
+              :groups="countrySelectGroups"
               :disabled="isRefreshingColumn || isStreaming"
               :aria-label="lang === 'ru' ? 'Выбрать страну' : 'Select sovereign country'"
-              @click.stop
-              @mousedown.stop="emit('activate')"
-              @change="onState3CountryChange"
-              class="rounded-[3px] border border-border-gray bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-black hover:border-smoke focus:outline-none focus:border-black transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <optgroup
-                v-for="group in SOVEREIGN_COUNTRY_GROUPS"
-                :key="`s3-cgrp-${group.id}`"
-                :label="lang === 'ru' ? group.labelRu : group.labelEn"
-              >
-                <option
-                  v-for="c in group.countries"
-                  :key="`s3-c-${c.code}`"
-                  :value="c.code"
-                >
-                  {{ c.code }} {{ lang === 'ru' ? c.nameRu : c.nameEn }}
-                </option>
-              </optgroup>
-            </select>
+              panel-min-width="225px"
+              code-width-class="w-7"
+              class="w-[145px] sm:w-[165px]"
+              @update:model-value="handleState3CountrySelect"
+            />
 
-            <select
-              :value="columnHorizon"
+            <AppSelect
+              size="sm"
+              mono
+              :model-value="columnHorizon"
+              :options="horizonSelectOptions"
               :disabled="isRefreshingColumn || isStreaming"
               :aria-label="lang === 'ru' ? 'Выбрать горизонт' : 'Select time horizon'"
-              @click.stop
-              @mousedown.stop="emit('activate')"
-              @change="onState3HorizonChange"
-              class="rounded-[3px] border border-border-gray bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-black hover:border-smoke focus:outline-none focus:border-black transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <option
-                v-for="h in PLAYBOOK_HORIZONS"
-                :key="`s3-h-${h.code}`"
-                :value="h.code"
-              >
-                {{ h.label }}
-              </option>
-            </select>
+              panel-min-width="92px"
+              class="w-[74px]"
+              @update:model-value="handleState3HorizonSelect"
+            />
           </div>
         </header>
 
-      <!-- Vertical Chart Stack + ReportLineagePanel Below -->
-      <div class="flex-1 px-3 py-2.5 pb-10 flex flex-col gap-4 bg-white">
-        <div
-          v-if="detailError"
-          role="alert"
-          class="px-4 py-2.5 rounded-lg bg-warm-white border border-silver text-[13px] text-graphite"
-        >
-          {{ detailError }}
-        </div>
-
-        <!-- Vertical Stack of Charts (1 chart per row inside the column) -->
-        <section aria-label="Report charts" class="flex flex-col gap-3">
-          <figure
-            v-for="(chart, origIdx) in report.charts"
-            :key="chartDomKey(chart, origIdx)"
-            :ref="(el) => setFigureRef(chartDomKey(chart, origIdx), el)"
-            :class="[
-              'group/fig m-0 py-1.5 flex flex-col gap-1.5 transition',
-              highlightedChartKey === chartDomKey(chart, origIdx)
-                ? 'rounded-[3px] ring-1 ring-charcoal/25 bg-warm-white/60 px-1.5'
-                : '',
-            ]"
+        <!-- Vertical Chart Stack + ReportLineagePanel Below (S-01 Elevated Sheets on Canvas) -->
+        <div class="flex-1 px-3.5 py-3.5 pb-10 flex flex-col gap-3.5 bg-canvas">
+          <div
+            v-if="detailError"
+            role="alert"
+            class="ml-alert px-4 py-2.5 text-[13px]"
           >
-            <!-- Card Header: Title + Subtle Icon Actions (Info, Export, Expand) -->
-            <div class="flex flex-col gap-1.5">
-              <figcaption class="flex flex-col gap-1 min-w-0">
-                <!-- Title & Units + Right-Aligned Borderless Icon Actions -->
+            {{ detailError }}
+          </div>
+
+          <!-- Vertical Stack of Architectural Corner-Tick Figure Cards -->
+          <section aria-label="Report charts" class="flex flex-col gap-3.5">
+            <AppCard
+              v-for="(chart, origIdx) in report.charts"
+              :key="chartDomKey(chart, origIdx)"
+              as="figure"
+              :ref="(el) => setFigureRef(chartDomKey(chart, origIdx), (el as { $el?: unknown })?.$el ?? el)"
+              :class="[
+                'group/fig m-0 flex flex-col transition-shadow',
+                highlightedChartKey === chartDomKey(chart, origIdx)
+                  ? 'ring-1 ring-accent'
+                  : '',
+              ]"
+            >
+              <!-- Figure Header -->
+              <figcaption class="px-3.5 pt-3 pb-1.5 flex flex-col gap-1 min-w-0">
                 <div class="flex items-start justify-between gap-2 min-w-0">
                   <div class="flex flex-col gap-0.5 min-w-0">
-                    <span class="text-[14.5px] font-semibold leading-snug text-black select-text">
+                    <!-- Figure Index + Monochrome/Sakura Diagnostic Badges -->
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-accent-text">
+                        FIG. {{ String(origIdx + 1).padStart(2, '0') }}
+                      </span>
+                      <AppBadge
+                        v-for="badge in getChartDiagnosticBadges(chart, origIdx)"
+                        :key="`inline-${badge.key}`"
+                        :tone="mapDiagnosticTone(badge.tone)"
+                        :title="badge.tooltip"
+                      >
+                        {{ badge.label }}
+                      </AppBadge>
+                    </div>
+
+                    <h3 class="m-0 font-display text-[15px] font-semibold leading-snug tracking-[-0.02em] text-ink-primary select-text">
                       {{ chart.title }}
-                    </span>
+                    </h3>
 
                     <div
                       v-if="longUnitLabel(chart, origIdx) || longSecondaryUnitLabel(chart, origIdx)"
-                      class="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-stone-gray"
+                      class="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] text-ink-muted"
                     >
                       <span v-if="longUnitLabel(chart, origIdx)">
                         {{ longUnitLabel(chart, origIdx) }}
@@ -2123,9 +2106,9 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
 
-                  <!-- Subtle Borderless Info + Export + Expand Icon Buttons -->
-                  <div class="flex items-center gap-0.5 shrink-0 -mt-0.5">
-                    <!-- Chart Source, Reading Guide & Diagnostics Info Icon + Hover/Click-to-Pin Popover -->
+                  <!-- Quiet Top-Right Icon Actions: [i] Info, [↓] Export/Copy, [⤢] Expand -->
+                  <div class="flex items-center gap-0.5 shrink-0">
+                    <!-- Chart Source, Reading Guide & Diagnostics Info Popover -->
                     <div
                       v-if="
                         chart.source ||
@@ -2146,10 +2129,10 @@ onBeforeUnmount(() => {
                         "
                         @click.stop="togglePinnedInfo(`chart-info:${chartDomKey(chart, origIdx)}`)"
                         :class="[
-                          'w-6 h-6 inline-flex items-center justify-center rounded border-none transition cursor-pointer',
+                          'ml-icon-btn w-6 h-6',
                           pinnedInfoKey === `chart-info:${chartDomKey(chart, origIdx)}`
-                            ? 'bg-black text-white opacity-100'
-                            : 'bg-transparent text-stone-gray opacity-55 hover:opacity-100 hover:text-black',
+                            ? 'ml-icon-btn--active'
+                            : '',
                         ]"
                       >
                         <svg
@@ -2180,82 +2163,76 @@ onBeforeUnmount(() => {
                         ]"
                       >
                         <div
-                          class="w-[300px] sm:w-[328px] rounded-[3px] border border-silver bg-white p-2.5 shadow-md font-mono text-[10.5px] text-charcoal select-text flex flex-col gap-2"
+                          class="ml-popover w-[300px] sm:w-[332px] p-3 font-mono text-[10.5px] select-text flex flex-col gap-2"
                         >
-                        <div
-                          v-if="getChartHowToReadLines(chart, origIdx).length > 0"
-                          class="flex flex-col gap-1.5"
-                        >
-                          <span
-                            class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
+                          <div
+                            v-if="getChartHowToReadLines(chart, origIdx).length > 0"
+                            class="flex flex-col gap-1.5"
                           >
-                            {{ lang === 'ru' ? 'Как читать' : 'How to read' }}
-                          </span>
-                          <div class="flex flex-col gap-1 font-sans text-[11px] leading-[1.38] text-charcoal">
-                            <div
-                              v-for="item in getChartHowToReadLines(chart, origIdx)"
-                              :key="item.key"
-                              class="flex flex-col"
+                            <span
+                              class="uppercase tracking-[0.06em] text-ink-muted text-[9.5px] font-semibold"
                             >
-                              <span>
-                                <strong class="font-mono text-[9.5px] uppercase tracking-[0.04em] text-stone-gray font-semibold mr-1.5">{{ item.label }}:</strong>{{ item.text }}
-                              </span>
+                              {{ lang === 'ru' ? 'Как читать' : 'How to read' }}
+                            </span>
+                            <div class="flex flex-col gap-1 font-sans text-[11.5px] leading-[1.4] text-ink-secondary">
+                              <div
+                                v-for="item in getChartHowToReadLines(chart, origIdx)"
+                                :key="item.key"
+                              >
+                                <strong class="font-mono text-[9.5px] uppercase tracking-[0.04em] text-ink-primary font-semibold mr-1.5">{{ item.label }}:</strong>{{ item.text }}
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        <div
-                          v-if="chart.source"
-                          :class="[
-                            'flex flex-col gap-1',
-                            getChartHowToReadLines(chart, origIdx).length > 0
-                              ? 'pt-2 border-t border-light-gray'
-                              : '',
-                          ]"
-                        >
-                          <span
-                            class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
+                          <div
+                            v-if="chart.source"
+                            :class="[
+                              'flex flex-col gap-1',
+                              getChartHowToReadLines(chart, origIdx).length > 0
+                                ? 'pt-2 border-t border-hairline'
+                                : '',
+                            ]"
                           >
-                            {{ lang === 'ru' ? 'Источник' : 'Source' }}
-                          </span>
-                          <span class="leading-snug text-black break-words">
-                            {{ chart.source }}
-                          </span>
-                        </div>
-
-                        <div
-                          v-if="getChartDiagnosticBadges(chart, origIdx).length > 0"
-                          :class="[
-                            'flex flex-col gap-1.5',
-                            chart.source || getChartHowToReadLines(chart, origIdx).length > 0
-                              ? 'pt-2 border-t border-light-gray'
-                              : '',
-                          ]"
-                        >
-                          <span
-                            class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
-                          >
-                            {{ lang === 'ru' ? 'Диагностика' : 'Diagnostics' }}
-                          </span>
-                          <div class="flex flex-wrap items-center gap-1">
                             <span
-                              v-for="badge in getChartDiagnosticBadges(chart, origIdx)"
-                              :key="badge.key"
-                              :title="badge.tooltip"
-                              :class="[
-                                'font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap',
-                                diagnosticBadgeClass(badge.tone),
-                              ]"
+                              class="uppercase tracking-[0.06em] text-ink-muted text-[9.5px] font-semibold"
                             >
-                              {{ badge.label }}
+                              {{ lang === 'ru' ? 'Источник' : 'Source' }}
+                            </span>
+                            <span class="leading-snug text-ink-primary break-words">
+                              {{ chart.source }}
                             </span>
                           </div>
-                        </div>
+
+                          <div
+                            v-if="getChartDiagnosticBadges(chart, origIdx).length > 0"
+                            :class="[
+                              'flex flex-col gap-1.5',
+                              chart.source || getChartHowToReadLines(chart, origIdx).length > 0
+                                ? 'pt-2 border-t border-hairline'
+                                : '',
+                            ]"
+                          >
+                            <span
+                              class="uppercase tracking-[0.06em] text-ink-muted text-[9.5px] font-semibold"
+                            >
+                              {{ lang === 'ru' ? 'Диагностика' : 'Diagnostics' }}
+                            </span>
+                            <div class="flex flex-wrap items-center gap-1">
+                              <AppBadge
+                                v-for="badge in getChartDiagnosticBadges(chart, origIdx)"
+                                :key="badge.key"
+                                :tone="mapDiagnosticTone(badge.tone)"
+                                :title="badge.tooltip"
+                              >
+                                {{ badge.label }}
+                              </AppBadge>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </div>
 
-                    <!-- Unified Export Dropdown (PNG / SVG / CSV) -->
+                    <!-- Unified Split Export & Copy Dropdown (PNG / SVG / CSV) -->
                     <div
                       :ref="(el) => setExportWrapperRef(chartDomKey(chart, origIdx), el)"
                       class="relative"
@@ -2268,10 +2245,10 @@ onBeforeUnmount(() => {
                         title="Export chart as PNG, SVG, or CSV"
                         @click="toggleExportMenu(chartDomKey(chart, origIdx))"
                         :class="[
-                          'w-6 h-6 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray hover:opacity-100 hover:text-black transition cursor-pointer',
+                          'ml-icon-btn w-6 h-6',
                           openExportMenuKey === chartDomKey(chart, origIdx)
-                            ? 'opacity-100 text-black'
-                            : 'opacity-55',
+                            ? 'bg-subtle text-ink-primary'
+                            : '',
                         ]"
                       >
                         <svg
@@ -2294,11 +2271,12 @@ onBeforeUnmount(() => {
                       <div
                         v-if="openExportMenuKey === chartDomKey(chart, origIdx)"
                         role="menu"
-                        class="absolute right-0 top-full mt-1 z-30 min-w-[158px] rounded-lg border border-border-gray bg-white py-1 shadow-md flex flex-col"
+                        class="ml-popover absolute right-0 top-full mt-1.5 z-40 min-w-[168px] py-1 flex flex-col font-mono text-[11px]"
                       >
+                        <!-- PNG Row -->
                         <div
                           v-if="getChartEngine(chart, origIdx) === 'echarts'"
-                          class="flex items-center hover:bg-warm-white transition"
+                          class="flex items-center justify-between px-2 py-1 hover:bg-subtle/70 transition"
                         >
                           <button
                             type="button"
@@ -2309,10 +2287,10 @@ onBeforeUnmount(() => {
                                 closeExportMenu()
                               }
                             "
-                            class="flex-1 px-3 py-1.5 text-left font-mono text-[11px] text-charcoal hover:text-black transition cursor-pointer bg-transparent border-none flex items-center justify-between gap-2"
+                            class="flex-1 text-left bg-transparent border-none text-ink-primary cursor-pointer flex items-center justify-between pr-2"
                           >
                             <span>PNG</span>
-                            <span class="text-[9.5px] text-stone-gray">2×</span>
+                            <span class="text-[9.5px] text-ink-muted">2×</span>
                           </button>
                           <button
                             type="button"
@@ -2321,10 +2299,10 @@ onBeforeUnmount(() => {
                             title="Copy PNG to clipboard"
                             @click.stop="copyChartPng(chart, origIdx)"
                             :class="[
-                              'w-7 h-7 mr-1 shrink-0 inline-flex items-center justify-center rounded bg-transparent border-none transition cursor-pointer',
+                              'w-6 h-6 shrink-0 inline-flex items-center justify-center bg-subtle border-none transition cursor-pointer',
                               copiedExportKey === `${chartDomKey(chart, origIdx)}:png`
-                                ? 'text-chart-emerald'
-                                : 'text-stone-gray hover:text-black hover:bg-sand/70',
+                                ? 'text-positive'
+                                : 'text-ink-muted hover:text-ink-primary',
                             ]"
                           >
                             <svg
@@ -2353,15 +2331,16 @@ onBeforeUnmount(() => {
                               stroke-linecap="round"
                               stroke-linejoin="round"
                             >
-                              <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+                              <rect x="5.5" y="5.5" width="8" height="8" rx="0.8" />
                               <path d="M10.5 5.5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8" />
                             </svg>
                           </button>
                         </div>
 
+                        <!-- SVG Row -->
                         <div
                           v-if="isObservablePlotCompatible(chart)"
-                          class="flex items-center hover:bg-warm-white transition"
+                          class="flex items-center justify-between px-2 py-1 hover:bg-subtle/70 transition"
                         >
                           <button
                             type="button"
@@ -2372,10 +2351,10 @@ onBeforeUnmount(() => {
                                 closeExportMenu()
                               }
                             "
-                            class="flex-1 px-3 py-1.5 text-left font-mono text-[11px] text-charcoal hover:text-black transition cursor-pointer bg-transparent border-none flex items-center justify-between gap-2"
+                            class="flex-1 text-left bg-transparent border-none text-ink-primary cursor-pointer flex items-center justify-between pr-2"
                           >
                             <span>SVG</span>
-                            <span class="text-[9.5px] text-stone-gray">Vector</span>
+                            <span class="text-[9.5px] text-ink-muted">Vector</span>
                           </button>
                           <button
                             type="button"
@@ -2384,10 +2363,10 @@ onBeforeUnmount(() => {
                             title="Copy SVG markup to clipboard"
                             @click.stop="copyChartSvg(chart, origIdx)"
                             :class="[
-                              'w-7 h-7 mr-1 shrink-0 inline-flex items-center justify-center rounded bg-transparent border-none transition cursor-pointer',
+                              'w-6 h-6 shrink-0 inline-flex items-center justify-center bg-subtle border-none transition cursor-pointer',
                               copiedExportKey === `${chartDomKey(chart, origIdx)}:svg`
-                                ? 'text-chart-emerald'
-                                : 'text-stone-gray hover:text-black hover:bg-sand/70',
+                                ? 'text-positive'
+                                : 'text-ink-muted hover:text-ink-primary',
                             ]"
                           >
                             <svg
@@ -2416,13 +2395,14 @@ onBeforeUnmount(() => {
                               stroke-linecap="round"
                               stroke-linejoin="round"
                             >
-                              <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+                              <rect x="5.5" y="5.5" width="8" height="8" rx="0.8" />
                               <path d="M10.5 5.5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8" />
                             </svg>
                           </button>
                         </div>
 
-                        <div class="flex items-center hover:bg-warm-white transition">
+                        <!-- CSV Row -->
+                        <div class="flex items-center justify-between px-2 py-1 hover:bg-subtle/70 transition">
                           <button
                             type="button"
                             role="menuitem"
@@ -2432,10 +2412,10 @@ onBeforeUnmount(() => {
                                 closeExportMenu()
                               }
                             "
-                            class="flex-1 px-3 py-1.5 text-left font-mono text-[11px] text-charcoal hover:text-black transition cursor-pointer bg-transparent border-none flex items-center justify-between gap-2"
+                            class="flex-1 text-left bg-transparent border-none text-ink-primary cursor-pointer flex items-center justify-between pr-2"
                           >
                             <span>CSV</span>
-                            <span class="text-[9.5px] text-stone-gray">Data</span>
+                            <span class="text-[9.5px] text-ink-muted">Data</span>
                           </button>
                           <button
                             type="button"
@@ -2444,10 +2424,10 @@ onBeforeUnmount(() => {
                             title="Copy CSV data to clipboard"
                             @click.stop="copyChartCsv(chart, origIdx)"
                             :class="[
-                              'w-7 h-7 mr-1 shrink-0 inline-flex items-center justify-center rounded bg-transparent border-none transition cursor-pointer',
+                              'w-6 h-6 shrink-0 inline-flex items-center justify-center bg-subtle border-none transition cursor-pointer',
                               copiedExportKey === `${chartDomKey(chart, origIdx)}:csv`
-                                ? 'text-chart-emerald'
-                                : 'text-stone-gray hover:text-black hover:bg-sand/70',
+                                ? 'text-positive'
+                                : 'text-ink-muted hover:text-ink-primary',
                             ]"
                           >
                             <svg
@@ -2476,7 +2456,7 @@ onBeforeUnmount(() => {
                               stroke-linecap="round"
                               stroke-linejoin="round"
                             >
-                              <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+                              <rect x="5.5" y="5.5" width="8" height="8" rx="0.8" />
                               <path d="M10.5 5.5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8" />
                             </svg>
                           </button>
@@ -2490,7 +2470,7 @@ onBeforeUnmount(() => {
                       aria-label="Expand chart"
                       title="Open widescreen 16:9 interactive lightbox"
                       @click="openChartLightbox(origIdx)"
-                      class="w-6 h-6 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-pointer"
+                      class="ml-icon-btn w-6 h-6"
                     >
                       <svg
                         aria-hidden="true"
@@ -2511,94 +2491,84 @@ onBeforeUnmount(() => {
                     </button>
                   </div>
                 </div>
-
               </figcaption>
-            </div>
 
-            <!-- Chart Canvas + Compact Right-Side Controls Rail -->
-            <div class="flex items-stretch gap-2 min-w-0">
-              <!-- Observable Plot Grammar-of-Graphics Vector SVG Canvas -->
-              <div
-                v-if="getChartEngine(chart, origIdx) === 'plot'"
-                class="flex-1 min-w-0 bg-white border border-light-gray rounded-lg overflow-hidden h-[360px]"
-              >
-                <ObservablePlotChart
-                  :chart="getPreparedChart(chart, origIdx)"
+              <!-- Chart Canvas + Compact Right-Side Controls Rail -->
+              <div class="px-3.5 pb-3 pt-1 flex items-stretch gap-2 min-w-0">
+                <div
+                  v-if="getChartEngine(chart, origIdx) === 'plot'"
+                  class="ml-plot-stage flex-1 min-w-0 overflow-hidden h-[360px]"
+                >
+                  <ObservablePlotChart
+                    :chart="getPreparedChart(chart, origIdx)"
+                    :active-layer-ids="getActiveLayerIds(chart, origIdx)"
+                    :spread-fill="isChartSpreadFill(chart, origIdx)"
+                  />
+                </div>
+
+                <div
+                  v-else
+                  :ref="(el) => setChartRef(chartDomKey(chart, origIdx), el)"
+                  :style="getChartCanvasStyle(chart)"
+                  :class="[
+                    'ml-plot-stage flex-1 min-w-0',
+                    isHeatmapChartPayload(chart) ? '' : 'h-[360px]',
+                  ]"
+                ></div>
+
+                <ChartLayersControl
+                  v-if="shouldShowLayerControls(chart, origIdx)"
+                  layout="rail"
+                  :available-layers="chart.available_layers ?? []"
                   :active-layer-ids="getActiveLayerIds(chart, origIdx)"
-                  :spread-fill="isChartSpreadFill(chart, origIdx)"
+                  :has-panel-group-sibling="hasPanelGroupSibling(report.charts, chart, origIdx)"
+                  :panel-group="chart.panel_group"
+                  :can-spread-fill="canSpreadFillChart(chart)"
+                  :spread-fill-active="isChartSpreadFill(chart, origIdx)"
+                  :can-rebase="canRebaseChart(chart, origIdx)"
+                  :rebased="isChartRebased(chart, origIdx)"
+                  :rebase-base-period="getRebaseBasePeriod(chart, origIdx)"
+                  :can-use-plot="isObservablePlotCompatible(chart)"
+                  :render-engine="getChartEngine(chart, origIdx)"
+                  :can-horizon-zoom="canHorizonZoomChart(chart)"
+                  :horizon="getChartHorizon(chart, origIdx)"
+                  :horizon-presets="HORIZON_PRESETS"
+                  :can-cues="canShowVisualCues(chart)"
+                  :cues-active="isChartCuesActive(chart, origIdx)"
+                  @update:active-layer-ids="(next) => updateChartLayers(chart, origIdx, next)"
+                  @update:spread-fill-active="(next) => updateChartSpreadFill(chart, origIdx, next)"
+                  @update:rebased="(next) => updateChartRebased(chart, origIdx, next)"
+                  @update:render-engine="(next) => updateChartEngine(chart, origIdx, next)"
+                  @update:horizon="(next) => updateChartHorizon(chart, origIdx, next)"
+                  @update:cues-active="(next) => updateChartCues(chart, origIdx, next)"
+                  @focus-panel-group="(pg) => focusPanelGroup(pg, origIdx)"
                 />
               </div>
 
-              <!-- ECharts 6 Continuous Time-Axis Interactive Canvas -->
               <div
-                v-else
-                :ref="(el) => setChartRef(chartDomKey(chart, origIdx), el)"
-                :style="getChartCanvasStyle(chart)"
-                :class="[
-                  'flex-1 min-w-0 bg-white border border-light-gray rounded-lg',
-                  isHeatmapChartPayload(chart) ? '' : 'h-[360px]',
-                ]"
-              ></div>
-
-              <ChartLayersControl
-                v-if="shouldShowLayerControls(chart, origIdx)"
-                layout="rail"
-                :available-layers="chart.available_layers ?? []"
-                :active-layer-ids="getActiveLayerIds(chart, origIdx)"
-                :has-panel-group-sibling="hasPanelGroupSibling(report.charts, chart, origIdx)"
-                :panel-group="chart.panel_group"
-                :can-spread-fill="canSpreadFillChart(chart)"
-                :spread-fill-active="isChartSpreadFill(chart, origIdx)"
-                :can-rebase="canRebaseChart(chart, origIdx)"
-                :rebased="isChartRebased(chart, origIdx)"
-                :rebase-base-period="getRebaseBasePeriod(chart, origIdx)"
-                :can-use-plot="isObservablePlotCompatible(chart)"
-                :render-engine="getChartEngine(chart, origIdx)"
-                :can-horizon-zoom="canHorizonZoomChart(chart)"
-                :horizon="getChartHorizon(chart, origIdx)"
-                :horizon-presets="HORIZON_PRESETS"
-                :can-cues="canShowVisualCues(chart)"
-                :cues-active="isChartCuesActive(chart, origIdx)"
-                @update:active-layer-ids="(next) => updateChartLayers(chart, origIdx, next)"
-                @update:spread-fill-active="(next) => updateChartSpreadFill(chart, origIdx, next)"
-                @update:rebased="(next) => updateChartRebased(chart, origIdx, next)"
-                @update:render-engine="(next) => updateChartEngine(chart, origIdx, next)"
-                @update:horizon="(next) => updateChartHorizon(chart, origIdx, next)"
-                @update:cues-active="(next) => updateChartCues(chart, origIdx, next)"
-                @focus-panel-group="(pg) => focusPanelGroup(pg, origIdx)"
-              />
-            </div>
-
-            <div
-              v-if="
-                getChartEngine(chart, origIdx) === 'echarts' &&
-                (isScatterChartPayload(chart) || isHeatmapChartPayload(chart))
-              "
-              class="flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1 text-[11px] text-stone-gray"
-            >
-              <span
-                v-if="isHeatmapChartPayload(chart)"
-                class="font-mono text-[10.5px]"
+                v-if="
+                  getChartEngine(chart, origIdx) === 'echarts' &&
+                  (isScatterChartPayload(chart) || isHeatmapChartPayload(chart))
+                "
+                class="px-3.5 pb-2.5 -mt-1 flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1 text-[11px] text-ink-muted"
               >
-                Robust Z-score matrix
-              </span>
-              <span
-                v-else-if="isScatterChartPayload(chart)"
-                class="font-mono text-[10.5px]"
-              >
-                Hollow: start, bold: latest
-              </span>
-            </div>
-          </figure>
-        </section>
+                <span v-if="isHeatmapChartPayload(chart)" class="font-mono text-[10.5px]">
+                  Robust Z-score matrix
+                </span>
+                <span v-else-if="isScatterChartPayload(chart)" class="font-mono text-[10.5px]">
+                  Hollow: start, bold: latest
+                </span>
+              </div>
+            </AppCard>
+          </section>
 
-        <!-- Below Charts: Collapsible Datasets, Methodology & Lineage, Analytical Skills, Series Diagnostics -->
-        <ReportLineagePanel
-          :report="report"
-          :downloading-dataset="downloadingDataset"
-          @download-csv="handleDownloadCsv"
-        />
-      </div>
+          <!-- Below Charts: Collapsible Datasets, Methodology & Lineage, Analytical Skills, Series Diagnostics -->
+          <ReportLineagePanel
+            :report="report"
+            :downloading-dataset="downloadingDataset"
+            @download-csv="handleDownloadCsv"
+          />
+        </div>
       </div>
     </div>
 

@@ -1,0 +1,121 @@
+/* ==========================================================================
+   Macroleak Design Tokens
+   - Light Theme: ECB Alabaster (#F3F5F7 / #FFFFFF) + Sakura Kasumi (#DFA1B3)
+   - Dark Theme:  Macrobond Graphite (#151618 / #1C1E21) + Sakura Kasumi (#E6A1B5)
+   - Typography:  Instrument Sans + JetBrains Mono
+   ========================================================================== */
+
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Font Stacks (F-04: Instrument Sans + JetBrains Mono) */
+  --font-sans-stack: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display-stack: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono-stack: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-serif-stack: 'Source Serif 4', 'Charter', Georgia, 'Times New Roman', serif;
+
+  /* 4-Layer Surface Hierarchy (S-01: Elevated Sheet on ECB Alabaster) */
+  --bg-canvas: #f3f5f7;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #e9eef2;
+  --bg-muted: #dce3ea;
+  --bg-backdrop: rgba(16, 27, 39, 0.45);
+  --bg-refresh-veil: rgba(243, 245, 247, 0.55);
+
+  /* Architectural Hairlines & Structural Rules */
+  --border-hairline: #ced7e0;
+  --border-strong: #a4b2c0;
+
+  /* Editorial Inks */
+  --ink-primary: #101b27;
+  --ink-secondary: #2d3d4e;
+  --ink-muted: #4b5b6d;
+
+  /* Brand Accent: Sakura Kasumi (Dusty Mineral Sakura — Light) */
+  --accent-primary: #dfa1b3;
+  --accent-ink: #121820;
+  --accent-text: #a4516b;
+  --accent-secondary: #33506b;
+  --accent-wash: rgba(223, 161, 179, 0.16);
+  --accent-wash-hover: rgba(223, 161, 179, 0.24);
+  --accent-wash-subtle: rgba(223, 161, 179, 0.11);
+
+  /* Semantic Statuses */
+  --semantic-positive: #0d695f;
+  --semantic-negative: #ad1538;
+  --semantic-warning: #96460b;
+  --semantic-neutral: #465668;
+  --semantic-negative-wash: rgba(173, 21, 56, 0.075);
+  --semantic-negative-border: rgba(173, 21, 56, 0.48);
+
+  /* Badge System (G-01 Hairline Stamp + P-02 Monochrome & Sakura Signal) */
+  --badge-sakura-bg: #e7dce2;
+  --badge-sakura-border: #caa7b8;
+  --badge-sakura-ink: #7b4158;
+  --badge-watch-border: #d5c2cf;
+
+  /* Layer Row System (K-04 Recessed Bar Row ON/OFF) */
+  --layer-row-active-bg: #e7e3e9;
+  --layer-row-active-border: #d5c0cd;
+  --layer-row-disabled-bg: #e9eef2;
+
+  /* Column Divider Hatch & Shadows */
+  --hatch-bg: #e3e9ef;
+  --hatch-stripe: #c8d2dc;
+  --popover-shadow: 0 8px 24px -4px rgba(16, 27, 39, 0.12), 0 2px 6px -1px rgba(16, 27, 39, 0.06);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* 4-Layer Surface Hierarchy (S-01: Elevated Sheet on Macrobond Graphite) */
+  --bg-canvas: #151618;
+  --bg-elevated: #1c1e21;
+  --bg-subtle: #25272b;
+  --bg-muted: #2e3136;
+  --bg-backdrop: rgba(8, 9, 11, 0.68);
+  --bg-refresh-veil: rgba(21, 22, 24, 0.58);
+
+  /* Architectural Hairlines & Structural Rules */
+  --border-hairline: #34383e;
+  --border-strong: #4d525b;
+
+  /* Editorial Inks */
+  --ink-primary: #ececec;
+  --ink-secondary: #babbbe;
+  --ink-muted: #92959b;
+
+  /* Brand Accent: Sakura Kasumi (Dusty Mineral Sakura — Dark) */
+  --accent-primary: #e6a1b5;
+  --accent-ink: #141215;
+  --accent-text: #e6a1b5;
+  --accent-secondary: #6e9ecf;
+  --accent-wash: rgba(230, 161, 181, 0.14);
+  --accent-wash-hover: rgba(230, 161, 181, 0.22);
+  --accent-wash-subtle: rgba(230, 161, 181, 0.1);
+
+  /* Semantic Statuses */
+  --semantic-positive: #4eb883;
+  --semantic-negative: #e26c64;
+  --semantic-warning: #daa141;
+  --semantic-neutral: #9699a0;
+  --semantic-negative-wash: rgba(226, 108, 100, 0.13);
+  --semantic-negative-border: rgba(226, 108, 100, 0.52);
+
+  /* Badge System (G-01 Hairline Stamp + P-02 Monochrome & Sakura Signal) */
+  --badge-sakura-bg: #3e373d;
+  --badge-sakura-border: #b18695;
+  --badge-sakura-ink: #e8b6c4;
+  --badge-watch-border: #78606a;
+
+  /* Layer Row System (K-04 Recessed Bar Row ON/OFF) */
+  --layer-row-active-bg: #3c363b;
+  --layer-row-active-border: #846773;
+  --layer-row-disabled-bg: #1b1d20;
+
+  /* Column Divider Hatch & Shadows */
+  --hatch-bg: #1b1d20;
+  --hatch-stripe: #30343a;
+  --popover-shadow: 0 12px 28px -4px rgba(0, 0, 0, 0.52), 0 4px 10px -2px rgba(0, 0, 0, 0.35);
+}

@@ -1,12 +1,15 @@
-/* Global base styling extracted from design */
+/* ==========================================================================
+   Global Base & Typography Rules
+   ========================================================================== */
+
 html,
 body {
   margin: 0;
   padding: 0;
   height: 100%;
-  background-color: var(--color-white, #ffffff);
-  color: var(--color-black, #1c1c1c);
-  font-family: var(--font-sans);
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans-stack);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -22,23 +25,42 @@ body {
   box-sizing: border-box;
 }
 
+::selection {
+  background-color: var(--accent-wash-hover);
+  color: var(--ink-primary);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display-stack);
+  letter-spacing: -0.024em;
+}
+
 a {
-  color: var(--color-black, #1c1c1c);
+  color: var(--ink-primary);
   text-decoration: none;
   transition: color 0.15s ease;
 }
 
 a:hover {
-  color: var(--color-medium-gray, #555555);
+  color: var(--accent-text);
 }
 
-button {
-  font-family: inherit;
-}
-
+button,
 input,
-textarea {
+textarea,
+select {
   font-family: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 1.5px solid var(--accent-primary);
+  outline-offset: 1px;
 }
 
 .no-scrollbar {

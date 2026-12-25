@@ -961,7 +961,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full w-full overflow-hidden bg-white text-black font-sans">
+  <div class="flex h-full w-full overflow-hidden bg-canvas text-ink-primary font-sans">
     <!-- Left Collapsible Workbench Navigator -->
     <WorkbenchSidebar
       v-model:open="isSidebarOpen"
@@ -982,15 +982,15 @@ onBeforeUnmount(() => {
     />
 
     <!-- Right Main Slide-View Workspace -->
-    <main class="relative flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-white">
-      <!-- Subtle Left-Edge Re-Open Handle when Navigator Sidebar is Collapsed -->
+    <main class="relative flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-canvas">
+      <!-- Left-Edge Re-Open Handle when Navigator Sidebar is Collapsed -->
       <button
         v-if="!isSidebarOpen"
         type="button"
         aria-label="Expand workbench sidebar"
         title="Open workbench navigator"
         @click="isSidebarOpen = true"
-        class="absolute left-0 top-3 z-20 w-5 h-9 inline-flex items-center justify-center rounded-r-md border border-l-0 border-border-gray bg-white/95 hover:bg-warm-white hover:border-smoke text-stone-gray hover:text-black shadow-xs transition cursor-pointer"
+        class="absolute left-0 top-3 z-20 w-5 h-8 inline-flex items-center justify-center border border-l-0 border-strong bg-elevated hover:bg-subtle hover:border-accent text-ink-secondary hover:text-ink-primary transition cursor-pointer"
       >
         <svg
           aria-hidden="true"
@@ -1007,28 +1007,23 @@ onBeforeUnmount(() => {
         </svg>
       </button>
 
-      <!-- Collapsed Hover-Reveal Slide Tabs Divider (sits directly under global navbar) -->
+      <!-- Collapsed Hover-Reveal Slide Tabs Divider -->
       <div
         v-if="columns.length > 1"
         class="relative shrink-0 z-30"
         @mouseenter="slideTabsOpen = true"
         @mouseleave="slideTabsOpen = false"
       >
-        <!-- Resting 6px Divider Strip -->
         <div
           aria-label="Show open slide tabs"
-          class="h-[6px] w-full bg-warm-white/90 hover:bg-sand border-b border-border-gray/70 flex items-center justify-center transition-colors cursor-default"
+          class="h-[6px] w-full bg-subtle hover:bg-muted border-b border-hairline flex items-center justify-center transition-colors cursor-default"
         >
-          <span
-            aria-hidden="true"
-            class="w-10 h-[2px] rounded-full bg-silver/90"
-          ></span>
+          <span aria-hidden="true" class="w-10 h-[2px] bg-strong"></span>
         </div>
 
-        <!-- Hover-Revealed Slide Tabs Drawer -->
         <div
           v-show="slideTabsOpen"
-          class="absolute top-0 inset-x-0 bg-white/95 backdrop-blur-xs border-b border-border-gray shadow-sm px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto"
+          class="absolute top-0 inset-x-0 bg-elevated border-b border-strong px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto shadow-sm"
         >
           <button
             v-for="col in columns"
@@ -1041,10 +1036,10 @@ onBeforeUnmount(() => {
               }
             "
             :class="[
-              'px-2 py-1 rounded-md border font-mono text-[10px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0',
+              'px-2.5 py-1 border font-mono text-[10px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0',
               col.id === activeColumnId
-                ? 'bg-black border-black text-white'
-                : 'bg-white border-border-gray text-graphite hover:border-smoke hover:text-black',
+                ? 'bg-accent border-accent text-accent-ink'
+                : 'bg-subtle border-hairline text-ink-secondary hover:border-strong hover:text-ink-primary',
             ]"
           >
             {{ getColumnShortLabel(col) }}
@@ -1057,27 +1052,27 @@ onBeforeUnmount(() => {
         v-if="loading"
         aria-live="polite"
         role="status"
-        class="shrink-0 border-b border-border-gray bg-sand/70 px-4 py-1.5 flex items-center justify-between gap-3 text-[12px]"
+        class="ml-stream-bar shrink-0 px-4 py-1.5 flex items-center justify-between gap-3 text-[12px]"
       >
         <div class="flex items-center gap-2 min-w-0">
           <span
             aria-hidden="true"
-            class="inline-block w-2 h-2 rounded-full bg-chart-cobalt animate-pulse shrink-0"
+            class="inline-block w-2 h-2 bg-accent animate-pulse shrink-0"
           ></span>
           <span
             v-if="streamStage"
-            class="font-mono text-[10.5px] uppercase tracking-[0.06em] text-graphite font-semibold shrink-0"
+            class="font-mono text-[10.5px] uppercase tracking-[0.06em] text-accent-text font-semibold shrink-0"
           >
             {{ stageLabels[streamStage] }}
           </span>
-          <span class="text-charcoal truncate">
+          <span class="text-ink-secondary truncate">
             {{ streamMessage || 'Preparing macroeconomic report…' }}
           </span>
         </div>
         <button
           type="button"
           @click="cancelStream"
-          class="shrink-0 px-2 py-0.5 rounded border border-silver bg-white hover:bg-warm-white font-mono text-[10.5px] font-medium text-charcoal cursor-pointer transition"
+          class="ml-btn ml-btn--compact shrink-0 px-2 py-0.5 font-mono text-[10.5px]"
         >
           Cancel
         </button>
@@ -1087,7 +1082,7 @@ onBeforeUnmount(() => {
       <div
         v-if="playbookError || streamError"
         role="alert"
-        class="shrink-0 border-b border-chart-vermilion/35 bg-[#fff5f3] px-4 py-2 flex items-center justify-between gap-3 text-[12.5px] text-charcoal"
+        class="ml-alert shrink-0 px-4 py-2 flex items-center justify-between gap-3 text-[12.5px]"
       >
         <span class="min-w-0 truncate">{{ playbookError || streamError }}</span>
         <div class="flex items-center gap-2 shrink-0">
@@ -1095,7 +1090,7 @@ onBeforeUnmount(() => {
             v-if="streamError && draft.trim()"
             type="button"
             @click="submit"
-            class="font-mono text-[11px] font-semibold underline text-black bg-transparent border-none cursor-pointer"
+            class="ml-btn ml-btn--compact px-2.5 py-0.5 font-mono text-[11px]"
           >
             Retry
           </button>
@@ -1107,34 +1102,24 @@ onBeforeUnmount(() => {
                 streamError = null
               }
             "
-            class="font-mono text-[11px] text-stone-gray hover:text-black bg-transparent border-none cursor-pointer"
+            class="font-mono text-[11px] text-ink-muted hover:text-ink-primary bg-transparent border-none cursor-pointer"
           >
             Dismiss
           </button>
         </div>
       </div>
 
-      <!-- Horizontal Slide-View Deck: Vertical Report Columns + 1/10-Width `+` Add Slide Rail -->
+      <!-- Horizontal Slide-View Deck: Vertical Report Columns + 28px `+` Add Slide Rail -->
       <div
         ref="slideTrackEl"
-        class="flex-1 min-h-0 flex overflow-x-auto overflow-y-hidden scroll-smooth bg-warm-white/40"
+        class="flex-1 min-h-0 flex overflow-x-auto overflow-y-hidden scroll-smooth bg-canvas"
       >
         <template v-for="(col, idx) in columns" :key="col.id">
-          <!-- 5px Gray Diagonal-Hatched Divider Between Columns (top-left to bottom-right stripes) -->
+          <!-- 5px Theme-Aware Diagonal-Hatched Divider Between Columns -->
           <div
             v-if="idx > 0"
             aria-hidden="true"
-            class="w-[5px] shrink-0 h-full"
-            style="
-              background-color: #e6e6e4;
-              background-image: repeating-linear-gradient(
-                45deg,
-                #d2d2cf 0px,
-                #d2d2cf 1.5px,
-                transparent 1.5px,
-                transparent 4.5px
-              );
-            "
+            class="ml-column-hatch w-[5px] shrink-0 h-full"
           ></div>
 
           <div
@@ -1146,7 +1131,7 @@ onBeforeUnmount(() => {
               columns.length === 1 ? 'flex-1 min-w-[340px]' : 'w-1/2 min-w-[500px] shrink-0',
               draggingColumnId === col.id ? 'opacity-55' : '',
               dragOverColumnId === col.id && draggingColumnId !== col.id
-                ? 'ring-2 ring-inset ring-black'
+                ? 'ring-2 ring-inset ring-accent'
                 : '',
             ]"
           >
@@ -1206,13 +1191,13 @@ onBeforeUnmount(() => {
           </div>
         </template>
 
-        <!-- Sleek 28px Right-Edge `+` Add Comparison Slide Strip -->
+        <!-- 28px Right-Edge `+` Add Comparison Slide Strip -->
         <button
           type="button"
           aria-label="Add comparison slide column"
           title="Add side-by-side comparison column"
           @click="addComparisonColumn()"
-          class="w-7 shrink-0 h-full flex items-start justify-center pt-3 border-l border-border-gray bg-warm-white/60 hover:bg-sand text-stone-gray hover:text-black transition cursor-pointer select-none"
+          class="w-7 shrink-0 h-full flex items-start justify-center pt-3 border-l border-hairline bg-subtle hover:bg-elevated text-ink-muted hover:text-ink-primary transition cursor-pointer select-none"
         >
           <svg
             aria-hidden="true"

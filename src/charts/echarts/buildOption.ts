@@ -1,5 +1,7 @@
 import * as echarts from '@/charts/echarts/echarts'
+import { applyMacroleakThemeToOption } from '@/charts/echarts/themeOption'
 import { applyVisualCuesToOption, canShowVisualCues } from '@/charts/echarts/visualCues'
+import type { MacroleakThemeMode } from '@/composables/useTheme'
 export { canShowVisualCues }
 import type {
   ChartAnnotation,
@@ -680,6 +682,7 @@ export interface BuildChartOptionParams {
   spreadFill?: boolean
   isLightbox?: boolean
   showCues?: boolean
+  themeMode?: MacroleakThemeMode
 }
 
 function unwrapTooltipYValue(raw: unknown, useTimeAxis: boolean): number | null {
@@ -714,7 +717,8 @@ export function buildChartOption(
   opts: BuildChartOptionParams = {},
 ): echarts.EChartsOption {
   const coreOption = buildCoreChartOption(chart, activeLayerIds, opts)
-  return applyVisualCuesToOption(coreOption, chart, opts)
+  const withCues = applyVisualCuesToOption(coreOption, chart, opts)
+  return applyMacroleakThemeToOption(withCues, chart, opts.themeMode)
 }
 
 function buildCoreChartOption(

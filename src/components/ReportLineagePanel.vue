@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import AppBadge, { type AppBadgeTone } from '@/components/AppBadge.vue'
+import AppButton from '@/components/AppButton.vue'
 import QueryArgsTable from '@/components/QueryArgsTable.vue'
+import AppCard from '@/components/ui/AppCard.vue'
 import type {
   DatasetInfo,
   ReportDetail,
@@ -17,7 +20,6 @@ const emit = defineEmits<{
   (e: 'download-csv', filename: string): void
 }>()
 
-// Collapsible sections (all collapsed by default)
 const notesExpanded = ref(false)
 const datasetsExpanded = ref(false)
 const skillsExpanded = ref(false)
@@ -33,11 +35,7 @@ watch(
   },
 )
 
-const hasNotes = computed<boolean>(() => {
-  const r = props.report
-  return Boolean(r.analysis && r.analysis.length > 0)
-})
-
+const hasNotes = computed<boolean>(() => Boolean(props.report.analysis?.length))
 const notesCount = computed<number>(() => props.report.analysis?.length ?? 0)
 
 const normalizedDatasets = computed<DatasetInfo[]>(() => {
@@ -70,7 +68,6 @@ const datasetOriginCounts = computed(() => {
 })
 
 const usedSkills = computed<SkillExecutionSummary[]>(() => props.report.used_skills ?? [])
-
 const diagnosticsSummary = computed<SeriesDiagnosticSummary[]>(
   () => props.report.diagnostics_summary ?? [],
 )
@@ -100,39 +97,6 @@ const formattedTimestamp = computed<string>(() => {
   }
   return props.report.date || '—'
 })
-
-const executionModeBadge = computed<{ label: string; tone: 'emerald' | 'cobalt' | 'neutral' }>(
-  () => {
-    const haystack = [
-      props.report.kicker,
-      props.report.prompt ?? '',
-      ...(props.report.about ?? []),
-      ...(props.report.analysis ?? []),
-    ]
-      .join(' ')
-      .toLowerCase()
-
-    if (
-      haystack.includes('ai econometric audit') ||
-      haystack.includes('llm audit') ||
-      haystack.includes('audited by')
-    ) {
-      return { label: 'Zero-LLM + AI Audit', tone: 'cobalt' }
-    }
-    if (
-      haystack.includes('zero-llm') ||
-      haystack.includes('0-llm') ||
-      haystack.includes('deterministic playbook') ||
-      /\[m\d+\]|\[matrix\]/i.test(`${props.report.kicker} ${props.report.title}`)
-    ) {
-      return { label: 'Zero-LLM Deterministic', tone: 'emerald' }
-    }
-    if (usedSkills.value.length > 0) {
-      return { label: 'Analytical Pipeline', tone: 'cobalt' }
-    }
-    return { label: 'Standard Report', tone: 'neutral' }
-  },
-)
 
 interface CitationEntry {
   source: string
@@ -215,16 +179,17 @@ const parseSkillReason = (
     return { metrics, findings, warnings }
   }
 
-  // Split by newlines, semicolons, or pipe delimiters into discrete scannable fragments
   const rawFragments = reason
     .split(/\r?\n|(?:\s*[;|]\s+)/)
     .map((frag) => frag.replace(/^[-•*]\s*/, '').trim())
     .filter(Boolean)
 
   for (const frag of rawFragments) {
-    // Check if fragment is a comma-separated list of compact key=value tokens
     const kvTokens = frag.split(/,\s+/).filter(Boolean)
-    if (kvTokens.length > 0 && kvTokens.every((tok) => /^[A-Za-z0-9_.\- /]{1,36}=[^=]{1,64}$/.test(tok))) {
+    if (
+      kvTokens.length > 0 &&
+      kvTokens.every((tok) => /^[A-Za-z0-9_.\- /]{1,36}=[^=]{1,64}$/.test(tok))
+    ) {
       for (const tok of kvTokens) {
         const eqIdx = tok.indexOf('=')
         const k = tok.slice(0, eqIdx).trim()
@@ -236,9 +201,12 @@ const parseSkillReason = (
       continue
     }
 
-    // Check if fragment is a single concise "Metric: Value" line (e.g. "ADF p-value: 0.012")
     const colonMatch = /^([A-Za-z0-9_.\- ()/]{2,36}):\s+(.{1,48})$/.exec(frag)
-    if (colonMatch && !/[.?!]$/.test(colonMatch[2]!) && colonMatch[2]!.split(/\s+/).length <= 6) {
+    if (
+      colonMatch &&
+      !/[.?!]$/.test(colonMatch[2]!) &&
+      colonMatch[2]!.split(/\s+/).length <= 6
+    ) {
       metrics.push({
         label: humanizeKey(colonMatch[1]!),
         value: colonMatch[2]!.trim(),
@@ -295,47 +263,20 @@ const parsedSkills = computed<ParsedSkillCard[]>(() =>
   }),
 )
 
-const skillStatusClasses = (status: SkillExecutionSummary['status']): string => {
-  if (status === 'executed') {
-    return 'bg-chart-emerald/10 border-chart-emerald/30 text-chart-emerald'
-  }
-  if (status === 'failed') {
-    return 'bg-chart-vermilion/10 border-chart-vermilion/30 text-chart-vermilion'
-  }
-  return 'bg-sand border-border-gray text-stone-gray'
-}
-
-const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
-  const rows: MetricRow[] = [
-    { label: 'Nature', value: diag.nature || '—' },
-    { label: 'Stationarity', value: diag.stationarity_verdict || '—' },
-  ]
-  if (typeof diag.seasonality_strength === 'number' && Number.isFinite(diag.seasonality_strength)) {
-    rows.push({
-      label: 'Seasonality',
-      value: `${(diag.seasonality_strength * 100).toFixed(0)}%`,
-    })
-  }
-  if (diag.break_periods && diag.break_periods.length > 0) {
-    rows.push({
-      label: 'Structural breaks',
-      value: diag.break_periods.join(', '),
-    })
-  }
-  if (diag.flat_window) {
-    rows.push({ label: 'Flat window', value: 'Detected' })
-  }
-  return rows
+const skillStatusTone = (status: SkillExecutionSummary['status']): AppBadgeTone => {
+  if (status === 'executed') return 'positive'
+  if (status === 'failed') return 'negative'
+  return 'neutral'
 }
 </script>
 
 <template>
-  <div class="flex flex-col border-t border-border-gray select-text" style="user-select: text">
-    <!-- Collapsible Notes Section (collapsed by default) -->
+  <AppCard ticks="top" class="px-4 py-1 flex flex-col select-text" style="user-select: text">
+    <!-- Collapsible Notes Section -->
     <section
       v-if="hasNotes"
       aria-label="Report notes"
-      class="border-b border-border-gray"
+      class="border-b border-hairline"
     >
       <button
         type="button"
@@ -344,17 +285,11 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
         class="w-full py-2.5 flex items-center justify-between gap-2 bg-transparent border-none text-left cursor-pointer group"
       >
         <span class="inline-flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            :class="[
-              'inline-block font-mono text-[11px] text-stone-gray transition-transform duration-150',
-              notesExpanded ? 'rotate-90' : '',
-            ]"
-          >
-            ▸
+          <span aria-hidden="true" class="font-mono text-[11px] text-accent-text">
+            {{ notesExpanded ? '▾' : '▸' }}
           </span>
           <span
-            class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-graphite group-hover:text-black transition"
+            class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-ink-secondary group-hover:text-ink-primary transition"
           >
             Notes ({{ notesCount }})
           </span>
@@ -368,7 +303,7 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
       >
         <div
           v-if="report.analysis && report.analysis.length"
-          class="flex flex-col gap-2 text-[13px] leading-[1.6] text-charcoal"
+          class="flex flex-col gap-2 text-[13px] leading-[1.6] text-ink-secondary"
         >
           <p
             v-for="(p, i) in report.analysis"
@@ -381,11 +316,11 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
       </div>
     </section>
 
-    <!-- (a) Collapsible Datasets Section (collapsed by default) -->
+    <!-- Collapsible Datasets Section -->
     <section
       v-if="normalizedDatasets.length > 0"
       aria-label="Report datasets"
-      class="border-b border-border-gray"
+      class="border-b border-hairline"
     >
       <button
         type="button"
@@ -394,23 +329,17 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
         class="w-full py-2.5 flex items-center justify-between gap-2 bg-transparent border-none text-left cursor-pointer group"
       >
         <span class="inline-flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            :class="[
-              'inline-block font-mono text-[11px] text-stone-gray transition-transform duration-150',
-              datasetsExpanded ? 'rotate-90' : '',
-            ]"
-          >
-            ▸
+          <span aria-hidden="true" class="font-mono text-[11px] text-accent-text">
+            {{ datasetsExpanded ? '▾' : '▸' }}
           </span>
           <span
-            class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-graphite group-hover:text-black transition"
+            class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-ink-secondary group-hover:text-ink-primary transition"
           >
             Datasets ({{ normalizedDatasets.length }})
           </span>
           <span
             v-if="datasetOriginCounts.derived > 0"
-            class="font-mono text-[11px] text-stone-gray"
+            class="font-mono text-[10.5px] text-ink-muted"
           >
             {{ datasetOriginCounts.source }} source, {{ datasetOriginCounts.derived }} derived
           </span>
@@ -419,7 +348,7 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
 
       <div
         v-if="datasetsExpanded"
-        class="pb-3.5 pl-4 flex flex-col divide-y divide-light-gray select-text"
+        class="pb-3.5 pl-4 flex flex-col divide-y divide-hairline select-text"
         style="user-select: text"
       >
         <article
@@ -430,45 +359,32 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
           <div class="flex flex-wrap items-start justify-between gap-2.5">
             <div class="flex flex-col gap-1 min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5">
-                <h4 class="m-0 font-sans text-[13.5px] font-semibold leading-snug text-black">
+                <h4 class="m-0 font-sans text-[13.5px] font-semibold leading-snug text-ink-primary">
                   {{ ds.title || ds.dataset || ds.filename }}
                 </h4>
-                <span
-                  v-if="ds.dataset"
-                  class="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-sand border border-border-gray text-charcoal"
-                >
+                <AppBadge v-if="ds.dataset" tone="neutral">
                   {{ ds.dataset }}
-                </span>
-                <span
-                  :class="[
-                    'font-mono text-[10.5px] px-1.5 py-0.5 rounded border',
-                    ds.origin === 'derived_skill'
-                      ? 'bg-chart-cobalt/10 border-chart-cobalt/30 text-chart-cobalt'
-                      : 'bg-warm-white border-border-gray text-stone-gray',
-                  ]"
-                >
+                </AppBadge>
+                <AppBadge :tone="ds.origin === 'derived_skill' ? 'info' : 'neutral'">
                   {{ datasetOriginLabel(ds) }}
-                </span>
+                </AppBadge>
               </div>
 
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-stone-gray">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-muted">
                 <a
                   v-if="ds.source_url"
                   :href="ds.source_url"
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="text-graphite underline decoration-silver underline-offset-3 hover:text-black hover:decoration-black transition"
+                  class="text-ink-secondary underline decoration-accent underline-offset-3 hover:text-ink-primary transition"
                 >
                   {{ ds.source }} <span aria-hidden="true">↗</span>
                 </a>
                 <span v-else-if="ds.source">{{ ds.source }}</span>
 
-                <span
-                  v-if="ds.unit"
-                  class="inline-flex items-center px-1.5 py-0.5 rounded-[2px] bg-sand border border-border-gray font-mono text-[10.5px] text-charcoal leading-none"
-                >
+                <AppBadge v-if="ds.unit" tone="positive">
                   {{ ds.unit }}
-                </span>
+                </AppBadge>
                 <span v-if="ds.frequency" class="font-mono text-[11px]">
                   {{ ds.frequency }}
                 </span>
@@ -482,28 +398,23 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
 
               <div
                 v-if="ds.parent_datasets && ds.parent_datasets.length > 0"
-                class="font-mono text-[11px] text-stone-gray"
+                class="font-mono text-[11px] text-ink-muted"
               >
-                <span class="text-graphite">Parents:</span>
+                <span class="text-ink-secondary">Parents:</span>
                 {{ ds.parent_datasets.join(', ') }}
               </div>
             </div>
 
             <div class="flex items-center gap-1.5 shrink-0">
-              <button
+              <AppButton
                 v-if="ds.filename || ds.csv_url"
-                type="button"
+                variant="secondary"
                 :disabled="isDownloading(ds)"
+                class="!px-2.5 !py-1 !text-[11px] font-mono"
                 @click="emit('download-csv', datasetDownloadKey(ds))"
-                :class="[
-                  'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border font-mono text-[11.5px] font-medium transition',
-                  isDownloading(ds)
-                    ? 'bg-sand border-border-gray text-stone-gray cursor-wait'
-                    : 'bg-white border-silver text-charcoal hover:bg-sand hover:border-smoke cursor-pointer',
-                ]"
               >
                 {{ isDownloading(ds) ? 'Downloading…' : 'Download CSV' }}
-              </button>
+              </AppButton>
             </div>
           </div>
 
@@ -516,46 +427,43 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
       </div>
     </section>
 
-    <!-- (b) Methodology & Lineage (flat hairline layout, full text selection) -->
+    <!-- Methodology & Lineage -->
     <section
       aria-label="Methodology and lineage"
-      class="py-3 border-b border-border-gray flex flex-col gap-2.5 select-text"
+      class="py-3 border-b border-hairline flex flex-col gap-2.5 select-text"
       style="user-select: text"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="m-0 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-graphite">
+        <h3 class="m-0 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-ink-secondary">
           Methodology &amp; Lineage
         </h3>
-        <span class="font-mono text-[11px] text-stone-gray tabular-nums">
+        <span class="font-mono text-[11px] text-ink-muted tabular-nums">
           {{ formattedTimestamp }}
           <span v-if="totalSkillDurationMs !== null" class="ml-2">{{ totalSkillDurationMs }} ms</span>
         </span>
       </div>
 
-      <!-- Flat Process Metadata Grid -->
-      <dl
-        class="m-0 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-[12px]"
-      >
+      <dl class="m-0 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-[12px]">
         <div class="flex flex-col gap-0.5 min-w-0">
-          <dt class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray">
+          <dt class="font-mono text-[10px] uppercase tracking-[0.06em] text-ink-muted">
             Report ID
           </dt>
-          <dd class="m-0 font-mono text-[11px] text-black break-all">
+          <dd class="m-0 font-mono text-[11px] text-ink-primary break-all">
             {{ report.id }}
           </dd>
         </div>
 
         <div v-if="report.prompt || report.kicker" class="flex flex-col gap-0.5 min-w-0">
-          <dt class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray">
+          <dt class="font-mono text-[10px] uppercase tracking-[0.06em] text-ink-muted">
             Context
           </dt>
-          <dd class="m-0 text-[12px] text-charcoal leading-snug">
+          <dd class="m-0 text-[12px] text-ink-secondary leading-snug">
             {{ report.prompt || report.kicker }}
           </dd>
         </div>
 
         <div v-if="citations.length > 0" class="flex flex-col gap-1 min-w-0 sm:col-span-2">
-          <dt class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray">
+          <dt class="font-mono text-[10px] uppercase tracking-[0.06em] text-ink-muted">
             Sources
           </dt>
           <dd class="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
@@ -565,11 +473,11 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
                 :href="cit.url"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="text-charcoal underline decoration-silver underline-offset-3 hover:text-black hover:decoration-black transition"
+                class="text-ink-primary underline decoration-accent underline-offset-3 hover:text-accent-text transition"
               >
                 {{ cit.source }} ↗
               </a>
-              <span v-else class="text-charcoal">
+              <span v-else class="text-ink-secondary">
                 {{ cit.source }}
               </span>
             </template>
@@ -577,10 +485,9 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
         </div>
       </dl>
 
-      <!-- Methodology Notes (report.about) -->
       <div
         v-if="report.about && report.about.length > 0"
-        class="flex flex-col gap-1.5 text-[12.5px] leading-relaxed text-graphite pt-1"
+        class="flex flex-col gap-1.5 text-[12.5px] leading-relaxed text-ink-secondary pt-1"
       >
         <p
           v-for="(note, nIdx) in report.about"
@@ -592,11 +499,11 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
       </div>
     </section>
 
-    <!-- (c) Collapsible Analytical Skills (collapsed by default) -->
+    <!-- Collapsible Analytical Skills -->
     <section
       v-if="parsedSkills.length > 0"
       aria-label="Analytical skills"
-      class="border-b border-border-gray select-text"
+      :class="['select-text', diagnosticsSummary.length > 0 ? 'border-b border-hairline' : '']"
       style="user-select: text"
     >
       <button
@@ -606,21 +513,15 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
         class="w-full py-2.5 flex items-center justify-between gap-2 bg-transparent border-none text-left cursor-pointer group"
       >
         <span class="inline-flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            :class="[
-              'inline-block font-mono text-[11px] text-stone-gray transition-transform duration-150',
-              skillsExpanded ? 'rotate-90' : '',
-            ]"
-          >
-            ▸
+          <span aria-hidden="true" class="font-mono text-[11px] text-accent-text">
+            {{ skillsExpanded ? '▾' : '▸' }}
           </span>
           <span
-            class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-graphite group-hover:text-black transition"
+            class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-ink-secondary group-hover:text-ink-primary transition"
           >
             Analytical Skills ({{ parsedSkills.length }})
           </span>
-          <span class="font-mono text-[11px] text-stone-gray">
+          <span class="font-mono text-[10.5px] text-ink-muted">
             {{ parsedSkills.filter((p) => p.skill.status === 'executed').length }} executed
           </span>
         </span>
@@ -628,7 +529,7 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
 
       <div
         v-if="skillsExpanded"
-        class="pb-3.5 pl-4 flex flex-col divide-y divide-light-gray select-text"
+        class="pb-3.5 pl-4 flex flex-col divide-y divide-hairline select-text"
         style="user-select: text"
       >
         <article
@@ -636,13 +537,12 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
           :key="`${card.skill.skill_id}-${sIdx}`"
           class="py-3 first:pt-0.5 flex flex-col gap-2"
         >
-          <!-- Skill Card Header -->
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-baseline gap-2 min-w-0">
-              <span class="font-mono text-[12.5px] font-semibold text-black">
+              <span class="font-mono text-[12px] font-semibold text-ink-primary">
                 {{ card.skill.skill_id }}
               </span>
-              <span v-if="card.skill.version" class="font-mono text-[11px] text-stone-gray">
+              <span v-if="card.skill.version" class="font-mono text-[10.5px] text-ink-muted">
                 v{{ card.skill.version }}
               </span>
             </div>
@@ -650,51 +550,32 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
             <div class="flex items-center gap-2 shrink-0">
               <span
                 v-if="typeof card.skill.duration_ms === 'number'"
-                class="font-mono text-[11px] text-stone-gray"
+                class="font-mono text-[10.5px] text-ink-muted"
               >
                 {{ card.skill.duration_ms }} ms
               </span>
-              <span
-                :class="[
-                  'font-mono text-[10.5px] font-semibold uppercase tracking-[0.04em] px-2 py-0.5 rounded-full border',
-                  skillStatusClasses(card.skill.status),
-                ]"
-              >
+              <AppBadge :tone="skillStatusTone(card.skill.status)" class="uppercase">
                 {{ card.skill.status }}
-              </span>
+              </AppBadge>
             </div>
           </div>
 
-          <!-- Compact Metric | Value Grid -->
-          <div
-            v-if="card.metrics.length > 0"
-            class="rounded-md border border-light-gray overflow-hidden"
-          >
-            <table class="w-full border-collapse text-left">
+          <!-- Statistical Matrix Grid Table (T-03) -->
+          <div v-if="card.metrics.length > 0" class="overflow-x-auto">
+            <table class="ml-table">
               <thead>
-                <tr class="bg-sand border-b border-light-gray">
-                  <th
-                    class="px-2.5 py-1 text-[10px] uppercase tracking-[0.07em] font-semibold text-stone-gray w-[42%]"
-                  >
-                    Metric
-                  </th>
-                  <th
-                    class="px-2.5 py-1 text-[10px] uppercase tracking-[0.07em] font-semibold text-stone-gray"
-                  >
-                    Value
-                  </th>
+                <tr>
+                  <th class="w-[42%]">Metric</th>
+                  <th>Value</th>
                 </tr>
               </thead>
               <tbody>
                 <tr
                   v-for="(m, mIdx) in card.metrics"
                   :key="`${card.skill.skill_id}-m-${mIdx}`"
-                  class="border-t first:border-t-0 border-light-gray"
                 >
-                  <td class="px-2.5 py-1.5 font-sans text-[11.5px] text-graphite align-top">
-                    {{ m.label }}
-                  </td>
-                  <td class="px-2.5 py-1.5 font-mono text-[11.5px] text-black break-words align-top">
+                  <td class="text-ink-secondary align-top">{{ m.label }}</td>
+                  <td class="font-mono text-[11.5px] text-ink-primary break-words align-top">
                     {{ m.value }}
                   </td>
                 </tr>
@@ -702,51 +583,48 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
             </table>
           </div>
 
-          <!-- Structured Warnings -->
           <ul
             v-if="card.warnings.length > 0"
-            class="m-0 pl-4 flex flex-col gap-1 text-[12px] leading-snug text-chart-vermilion list-disc"
+            class="m-0 pl-4 flex flex-col gap-1 text-[12px] leading-snug text-negative list-disc"
           >
             <li v-for="(warn, wIdx) in card.warnings" :key="`${card.skill.skill_id}-w-${wIdx}`">
               {{ warn }}
             </li>
           </ul>
 
-          <!-- Structured Findings / Notes -->
           <ul
             v-if="card.findings.length > 0"
-            class="m-0 pl-4 flex flex-col gap-1 text-[12px] leading-snug text-graphite list-disc"
+            class="m-0 pl-4 flex flex-col gap-1 text-[12px] leading-snug text-ink-secondary list-disc"
           >
             <li v-for="(note, fIdx) in card.findings" :key="`${card.skill.skill_id}-f-${fIdx}`">
               {{ note }}
             </li>
           </ul>
 
-          <!-- Produced Datasets -->
           <div
             v-if="card.skill.produced_datasets && card.skill.produced_datasets.length > 0"
-            class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-light-gray"
+            class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-hairline"
           >
-            <span class="text-[10.5px] uppercase tracking-[0.06em] text-stone-gray font-medium">
+            <span class="font-mono text-[10px] uppercase tracking-[0.06em] text-ink-muted font-semibold">
               Produced:
             </span>
-            <span
+            <AppBadge
               v-for="prod in card.skill.produced_datasets"
               :key="prod"
-              class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-sand border border-border-gray text-charcoal"
+              tone="neutral"
             >
               {{ prod }}
-            </span>
+            </AppBadge>
           </div>
         </article>
       </div>
     </section>
 
-    <!-- (d) Collapsible Series Diagnostics (collapsed by default) -->
+    <!-- Collapsible Series Diagnostics -->
     <section
       v-if="diagnosticsSummary.length > 0"
       aria-label="Series diagnostics"
-      class="border-b border-border-gray select-text"
+      class="select-text"
       style="user-select: text"
     >
       <button
@@ -756,17 +634,11 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
         class="w-full py-2.5 flex items-center justify-between gap-2 bg-transparent border-none text-left cursor-pointer group"
       >
         <span class="inline-flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            :class="[
-              'inline-block font-mono text-[11px] text-stone-gray transition-transform duration-150',
-              diagnosticsExpanded ? 'rotate-90' : '',
-            ]"
-          >
-            ▸
+          <span aria-hidden="true" class="font-mono text-[11px] text-accent-text">
+            {{ diagnosticsExpanded ? '▾' : '▸' }}
           </span>
           <span
-            class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-graphite group-hover:text-black transition"
+            class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-ink-secondary group-hover:text-ink-primary transition"
           >
             Series Diagnostics ({{ diagnosticsSummary.length }})
           </span>
@@ -778,39 +650,51 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
         class="pb-3.5 pl-4 overflow-x-auto select-text"
         style="user-select: text"
       >
-        <table class="w-full border-collapse text-left text-[12px]">
+        <table class="ml-table">
           <thead>
-            <tr class="border-b border-border-gray font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray">
-              <th class="py-1.5 pr-3 font-medium">Series</th>
-              <th class="py-1.5 pr-3 font-medium">Stationarity</th>
-              <th class="py-1.5 pr-3 font-medium">Nature</th>
-              <th class="py-1.5 font-medium">Breaks / Seasonality</th>
+            <tr>
+              <th>Series</th>
+              <th>Stationarity</th>
+              <th>Nature</th>
+              <th>Breaks / Seasonality</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-light-gray">
+          <tbody>
             <tr
               v-for="(diag, dIdx) in diagnosticsSummary"
               :key="`${diag.filename}-${diag.series_name}-${dIdx}`"
             >
-              <td class="py-1.5 pr-3 align-top">
-                <div class="font-medium text-black leading-snug">{{ diag.series_name }}</div>
-                <div class="font-mono text-[10.5px] text-stone-gray">{{ diag.filename }}</div>
+              <td class="align-top">
+                <div class="font-medium text-ink-primary leading-snug">{{ diag.series_name }}</div>
+                <div class="font-mono text-[10.5px] text-ink-muted">{{ diag.filename }}</div>
               </td>
-              <td class="py-1.5 pr-3 font-mono text-[11px] text-charcoal align-top whitespace-nowrap">
+              <td class="font-mono text-[11px] text-ink-secondary align-top whitespace-nowrap">
                 {{ diag.stationarity_verdict }}
               </td>
-              <td class="py-1.5 pr-3 font-mono text-[11px] text-stone-gray align-top whitespace-nowrap">
-                {{ diag.nature || '—' }}
+              <td class="font-mono text-[11px] text-ink-muted align-top whitespace-nowrap">
+                {{ diag.nature }}
               </td>
-              <td class="py-1.5 font-mono text-[11px] text-stone-gray align-top">
-                <span v-if="diag.break_periods && diag.break_periods.length">
-                  {{ diag.break_periods.join(', ') }}
-                </span>
-                <span v-else>—</span>
-                <span
-                  v-if="typeof diag.seasonality_strength === 'number' && Number.isFinite(diag.seasonality_strength)"
+              <td class="font-mono text-[11px] text-ink-secondary align-top">
+                <div v-if="diag.break_periods && diag.break_periods.length > 0">
+                  Breaks: {{ diag.break_periods.join(', ') }}
+                </div>
+                <div
+                  v-if="
+                    typeof diag.seasonality_strength === 'number' &&
+                    Number.isFinite(diag.seasonality_strength)
+                  "
+                  class="text-ink-muted"
                 >
-                  <span class="ml-2">seas {{ Math.round(diag.seasonality_strength * 100) }}%</span>
+                  Seasonality: {{ (diag.seasonality_strength * 100).toFixed(0) }}%
+                </div>
+                <span
+                  v-if="
+                    (!diag.break_periods || diag.break_periods.length === 0) &&
+                    typeof diag.seasonality_strength !== 'number'
+                  "
+                  class="text-ink-muted"
+                >
+                  —
                 </span>
               </td>
             </tr>
@@ -818,5 +702,5 @@ const diagnosticMetrics = (diag: SeriesDiagnosticSummary): MetricRow[] => {
         </table>
       </div>
     </section>
-  </div>
+  </AppCard>
 </template>

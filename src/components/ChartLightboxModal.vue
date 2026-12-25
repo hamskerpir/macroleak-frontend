@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from '@/charts/echarts/echarts'
+import AppBadge, { type AppBadgeTone } from '@/components/AppBadge.vue'
+import AppButton from '@/components/AppButton.vue'
 import ChartLayersControl from '@/components/ChartLayersControl.vue'
-import type { ChartRenderEngine } from '@/charts/plotCompat'
+import AppCard from '@/components/ui/AppCard.vue'
+import AppOptionGroup from '@/components/ui/AppOptionGroup.vue'
+import { useTheme } from '@/composables/useTheme'
 import type { ChartPayload } from '@/api/reports'
+import type { PlaybookLanguage } from '@/api/playbooks'
 import type { ChartHorizonPreset } from '@/charts/echarts/buildOption'
 import type { HowToReadLine } from '@/charts/howToRead'
-import type { PlaybookLanguage } from '@/api/playbooks'
+import type { ChartRenderEngine } from '@/charts/plotCompat'
 
 const ObservablePlotChart = defineAsyncComponent(
   () => import('@/components/ObservablePlotChart.vue'),
@@ -75,6 +80,8 @@ const emit = defineEmits<{
   (e: 'focus-panel-group', panelGroup: string): void
 }>()
 
+const { palette } = useTheme()
+
 const canvasEl = ref<HTMLDivElement | null>(null)
 const lightboxInfoWrapperEl = ref<HTMLElement | null>(null)
 const infoPinned = ref(false)
@@ -85,7 +92,16 @@ let resizeObserver: ResizeObserver | null = null
 let resizeRafId: number | null = null
 let previousBodyOverflow = ''
 
-const HORIZON_OPTIONS: ChartHorizonPreset[] = ['5Y', '10Y', 'MAX']
+const horizonGroupOptions = [
+  { value: '5Y', label: '5Y' },
+  { value: '10Y', label: '10Y' },
+  { value: 'MAX', label: 'Max' },
+] as const
+
+const engineOptions = [
+  { value: 'echarts', label: 'ECharts' },
+  { value: 'plot', label: 'Plot SVG' },
+] as const
 
 const activeEngine = computed<ChartRenderEngine>(() =>
   props.canUsePlot && props.engine === 'plot' ? 'plot' : 'echarts',
@@ -124,12 +140,12 @@ const isPngCopied = computed(
     Boolean(props.copiedExportToken?.endsWith(':png')),
 )
 
-const diagnosticBadgeClass = (tone: ChartDiagnosticBadgeLite['tone']): string => {
-  if (tone === 'emerald') return 'bg-[#f2faf7] border-[#b7dfd4] text-[#156551]'
-  if (tone === 'amber') return 'bg-[#fdf8ef] border-[#ebd2a4] text-[#945412]'
-  if (tone === 'vermilion') return 'bg-[#fff5f3] border-[#e8b4a8] text-[#9e331c]'
-  if (tone === 'cobalt') return 'bg-[#f2f6fc] border-[#bdd0ee] text-[#1b4f94]'
-  return 'bg-sand border-border-gray text-graphite'
+const mapDiagnosticTone = (tone: ChartDiagnosticBadgeLite['tone']): AppBadgeTone => {
+  if (tone === 'vermilion') return 'negative'
+  if (tone === 'amber') return 'warning'
+  if (tone === 'emerald') return 'positive'
+  if (tone === 'cobalt') return 'info'
+  return 'neutral'
 }
 
 const markLocalPngCopied = () => {
@@ -192,7 +208,7 @@ const downloadHighResPng = () => {
   const dataUrl = instance.getDataURL({
     type: 'png',
     pixelRatio: 2,
-    backgroundColor: '#ffffff',
+    backgroundColor: palette.value.bgElevated,
   })
   const slug = (props.chart.id || props.chart.title || 'chart')
     .toLowerCase()
@@ -212,7 +228,7 @@ const copyHighResPng = async () => {
     const dataUrl = instance.getDataURL({
       type: 'png',
       pixelRatio: 2,
-      backgroundColor: '#ffffff',
+      backgroundColor: palette.value.bgElevated,
     })
     const res = await fetch(dataUrl)
     const blob = await res.blob()
@@ -335,34 +351,45 @@ onBeforeUnmount(() => {
       aria-modal="true"
       :aria-label="chart.title"
       @click.self="emit('close')"
-      class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-6"
+      style="background-color: var(--bg-backdrop)"
+      class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
     >
-      <div
-        class="w-[min(96vw,1480px)] max-h-[94vh] bg-white rounded-[3px] border border-silver shadow-xl flex flex-col overflow-visible"
+      <AppCard
+        class="w-[min(96vw,1480px)] max-h-[94vh] shadow-2xl flex flex-col overflow-visible"
       >
         <!-- Header -->
         <header
-          class="relative z-40 px-5 py-3 rounded-t-[3px] border-b border-border-gray bg-white flex flex-wrap items-start justify-between gap-3 shrink-0"
+          class="relative z-40 px-5 py-3 border-b border-hairline bg-elevated flex flex-wrap items-start justify-between gap-3 shrink-0"
         >
           <div class="flex flex-col gap-0.5 min-w-0">
-            <h2 class="m-0 font-sans font-semibold text-[17px] sm:text-[19px] leading-snug tracking-[-0.01em] text-black">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-accent-text">
+                FIG. {{ String(chartIndex + 1).padStart(2, '0') }}
+              </span>
+              <AppBadge
+                v-for="badge in diagnosticBadges"
+                :key="`lb-b-${badge.key}`"
+                :tone="mapDiagnosticTone(badge.tone)"
+                :title="badge.tooltip"
+              >
+                {{ badge.label }}
+              </AppBadge>
+            </div>
+            <h2 class="m-0 font-display font-semibold text-[17px] sm:text-[19px] leading-snug tracking-[-0.024em] text-ink-primary">
               {{ chart.title }}
             </h2>
-            <span
-              v-if="chart.unit"
-              class="font-mono text-[11px] text-stone-gray"
-            >
+            <span v-if="chart.unit" class="font-mono text-[11px] text-ink-muted">
               {{ rebased ? `Index (${rebaseBasePeriod || 'start'} = 100)` : chart.unit }}
             </span>
           </div>
 
-          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
             <!-- Chart Navigation (← 1 / N →) -->
             <div
               v-if="totalCharts > 1"
               role="group"
               :aria-label="isRu ? 'Навигация по графикам' : 'Chart navigation'"
-              class="inline-flex items-center rounded-[3px] border border-border-gray divide-x divide-border-gray bg-white"
+              class="ml-joined-strip"
             >
               <button
                 type="button"
@@ -370,11 +397,13 @@ onBeforeUnmount(() => {
                 aria-label="Previous chart"
                 title="Previous chart (←)"
                 @click="emit('prev-chart')"
-                class="px-2 py-1 font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-white"
+                class="ml-joined-btn"
               >
                 ←
               </button>
-              <span class="px-2 py-1 font-mono text-[11px] text-stone-gray tabular-nums select-none">
+              <span
+                class="px-2.5 py-1 font-mono text-[11px] text-ink-muted border-l border-hairline tabular-nums select-none"
+              >
                 {{ chartIndex + 1 }} / {{ totalCharts }}
               </span>
               <button
@@ -383,53 +412,29 @@ onBeforeUnmount(() => {
                 aria-label="Next chart"
                 title="Next chart (→)"
                 @click="emit('next-chart')"
-                class="px-2 py-1 font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-white"
+                class="ml-joined-btn"
               >
                 →
               </button>
             </div>
 
             <!-- Dual-Engine Switcher: ECharts | Plot SVG -->
-            <div
+            <AppOptionGroup
               v-if="canUsePlot"
-              role="group"
+              :model-value="activeEngine"
+              :options="engineOptions"
+              size="xs"
               aria-label="Chart visualization engine"
-              class="inline-flex items-center rounded-[3px] border border-border-gray bg-warm-white p-0.5"
-            >
-              <button
-                type="button"
-                :aria-pressed="activeEngine === 'echarts'"
-                @click="emit('update:engine', 'echarts')"
-                :class="[
-                  'px-2 py-0.5 rounded-[2px] font-mono text-[11px] font-medium transition-colors cursor-pointer border-none',
-                  activeEngine === 'echarts'
-                    ? 'bg-white text-black shadow-2xs'
-                    : 'bg-transparent text-stone-gray hover:text-black',
-                ]"
-              >
-                ECharts
-              </button>
-              <button
-                type="button"
-                :aria-pressed="activeEngine === 'plot'"
-                @click="emit('update:engine', 'plot')"
-                :class="[
-                  'px-2 py-0.5 rounded-[2px] font-mono text-[11px] font-medium transition-colors cursor-pointer border-none',
-                  activeEngine === 'plot'
-                    ? 'bg-white text-black shadow-2xs'
-                    : 'bg-transparent text-stone-gray hover:text-black',
-                ]"
-              >
-                Plot SVG
-              </button>
-            </div>
+              @update:model-value="(val) => emit('update:engine', val as ChartRenderEngine)"
+            />
 
-            <div class="inline-flex items-center rounded-[3px] border border-border-gray divide-x divide-border-gray bg-white">
+            <!-- Download Strip: CSV | SVG | PNG -->
+            <div class="ml-joined-strip">
               <button
                 type="button"
                 @click="emit('export-csv')"
                 title="Export aligned CSV panel"
-                class="px-2 py-1 font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition-colors cursor-pointer"
+                class="ml-joined-btn"
               >
                 CSV
               </button>
@@ -438,7 +443,7 @@ onBeforeUnmount(() => {
                 type="button"
                 @click="emit('export-svg')"
                 title="Download vector SVG"
-                class="px-2 py-1 font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition-colors cursor-pointer"
+                class="ml-joined-btn"
               >
                 SVG
               </button>
@@ -447,23 +452,21 @@ onBeforeUnmount(() => {
                 type="button"
                 @click="downloadHighResPng"
                 title="Save 2x PNG snapshot"
-                class="px-2 py-1 font-mono text-[11px] text-charcoal hover:bg-warm-white hover:text-black transition-colors cursor-pointer"
+                class="ml-joined-btn"
               >
                 PNG
               </button>
             </div>
 
-            <!-- Copy to Clipboard Group (CSV / SVG / PNG) -->
-            <div class="inline-flex items-center rounded-[3px] border border-border-gray divide-x divide-border-gray bg-white">
+            <!-- Copy to Clipboard Strip: Copy CSV | Copy SVG | Copy PNG -->
+            <div class="ml-joined-strip">
               <button
                 type="button"
                 @click="emit('copy-csv')"
                 title="Copy CSV data to clipboard"
                 :class="[
-                  'px-2 py-1 font-mono text-[11px] transition-colors cursor-pointer',
-                  isCsvCopied
-                    ? 'text-chart-emerald bg-warm-white'
-                    : 'text-charcoal hover:bg-warm-white hover:text-black',
+                  'ml-joined-btn',
+                  isCsvCopied ? '!text-positive !bg-subtle' : '',
                 ]"
               >
                 {{ isCsvCopied ? '✓ CSV' : 'Copy CSV' }}
@@ -474,10 +477,8 @@ onBeforeUnmount(() => {
                 @click="emit('copy-svg')"
                 title="Copy vector SVG markup to clipboard"
                 :class="[
-                  'px-2 py-1 font-mono text-[11px] transition-colors cursor-pointer',
-                  isSvgCopied
-                    ? 'text-chart-emerald bg-warm-white'
-                    : 'text-charcoal hover:bg-warm-white hover:text-black',
+                  'ml-joined-btn',
+                  isSvgCopied ? '!text-positive !bg-subtle' : '',
                 ]"
               >
                 {{ isSvgCopied ? '✓ SVG' : 'Copy SVG' }}
@@ -488,17 +489,15 @@ onBeforeUnmount(() => {
                 @click="copyHighResPng"
                 title="Copy 2x PNG snapshot to clipboard"
                 :class="[
-                  'px-2 py-1 font-mono text-[11px] transition-colors cursor-pointer',
-                  isPngCopied
-                    ? 'text-chart-emerald bg-warm-white'
-                    : 'text-charcoal hover:bg-warm-white hover:text-black',
+                  'ml-joined-btn',
+                  isPngCopied ? '!text-positive !bg-subtle' : '',
                 ]"
               >
                 {{ isPngCopied ? '✓ PNG' : 'Copy PNG' }}
               </button>
             </div>
 
-            <!-- Chart Info (How to read, Diagnostics, Source) with hover & click-to-pin -->
+            <!-- Chart Info (How to read, Diagnostics, Source) -->
             <div
               v-if="hasInfoContent"
               ref="lightboxInfoWrapperEl"
@@ -516,10 +515,8 @@ onBeforeUnmount(() => {
                 "
                 @click.stop="infoPinned = !infoPinned"
                 :class="[
-                  'w-7 h-7 inline-flex items-center justify-center rounded-[3px] border-none transition-colors cursor-pointer',
-                  infoPinned
-                    ? 'bg-black text-white'
-                    : 'bg-transparent text-stone-gray hover:text-black hover:bg-warm-white',
+                  'ml-icon-btn w-7 h-7',
+                  infoPinned ? 'ml-icon-btn--active' : '',
                 ]"
               >
                 <svg
@@ -550,25 +547,17 @@ onBeforeUnmount(() => {
                 ]"
               >
                 <div
-                  class="w-[300px] sm:w-[340px] max-h-[65vh] overflow-y-auto rounded-[3px] border border-silver bg-white p-3 shadow-lg font-mono text-[10.5px] text-charcoal select-text flex flex-col gap-2"
+                  class="ml-popover w-[300px] sm:w-[344px] max-h-[65vh] overflow-y-auto p-3 font-mono text-[10.5px] select-text flex flex-col gap-2"
                 >
                   <div v-if="howToReadLines.length > 0" class="flex flex-col gap-1.5">
-                    <span
-                      class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
-                    >
+                    <span class="uppercase tracking-[0.06em] text-ink-muted text-[9.5px] font-semibold">
                       {{ howToReadHeading }}
                     </span>
-                    <div class="flex flex-col gap-1 font-sans text-[11px] leading-[1.38] text-charcoal">
-                      <div
-                        v-for="item in howToReadLines"
-                        :key="item.key"
-                        class="flex flex-col"
-                      >
-                        <span>
-                          <strong
-                            class="font-mono text-[9.5px] uppercase tracking-[0.04em] text-stone-gray font-semibold mr-1.5"
-                          >{{ item.label }}:</strong>{{ item.text }}
-                        </span>
+                    <div class="flex flex-col gap-1 font-sans text-[11.5px] leading-[1.4] text-ink-secondary">
+                      <div v-for="item in howToReadLines" :key="item.key">
+                        <strong
+                          class="font-mono text-[9.5px] uppercase tracking-[0.04em] text-ink-primary font-semibold mr-1.5"
+                        >{{ item.label }}:</strong>{{ item.text }}
                       </div>
                     </div>
                   </div>
@@ -577,26 +566,21 @@ onBeforeUnmount(() => {
                     v-if="diagnosticBadges.length > 0"
                     :class="[
                       'flex flex-col gap-1.5',
-                      howToReadLines.length > 0 ? 'pt-2 border-t border-light-gray' : '',
+                      howToReadLines.length > 0 ? 'pt-2 border-t border-hairline' : '',
                     ]"
                   >
-                    <span
-                      class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
-                    >
+                    <span class="uppercase tracking-[0.06em] text-ink-muted text-[9.5px] font-semibold">
                       {{ diagnosticsHeading }}
                     </span>
                     <div class="flex flex-wrap items-center gap-1">
-                      <span
+                      <AppBadge
                         v-for="badge in diagnosticBadges"
                         :key="badge.key"
+                        :tone="mapDiagnosticTone(badge.tone)"
                         :title="badge.tooltip"
-                        :class="[
-                          'font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap',
-                          diagnosticBadgeClass(badge.tone),
-                        ]"
                       >
                         {{ badge.label }}
-                      </span>
+                      </AppBadge>
                     </div>
                   </div>
 
@@ -605,16 +589,14 @@ onBeforeUnmount(() => {
                     :class="[
                       'flex flex-col gap-1',
                       howToReadLines.length > 0 || diagnosticBadges.length > 0
-                        ? 'pt-2 border-t border-light-gray'
+                        ? 'pt-2 border-t border-hairline'
                         : '',
                     ]"
                   >
-                    <span
-                      class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
-                    >
+                    <span class="uppercase tracking-[0.06em] text-ink-muted text-[9.5px] font-semibold">
                       {{ sourceHeading }}
                     </span>
-                    <span class="leading-snug text-black break-words">
+                    <span class="leading-snug text-ink-primary break-words">
                       {{ chart.source }}
                     </span>
                   </div>
@@ -627,7 +609,7 @@ onBeforeUnmount(() => {
               aria-label="Close fullscreen chart"
               title="Close (Esc)"
               @click="emit('close')"
-              class="w-7 h-7 inline-flex items-center justify-center rounded-[3px] text-stone-gray hover:text-black hover:bg-warm-white transition-colors cursor-pointer"
+              class="ml-icon-btn w-7 h-7"
             >
               <svg
                 aria-hidden="true"
@@ -654,47 +636,28 @@ onBeforeUnmount(() => {
             canCues ||
             (chart.available_layers && chart.available_layers.length > 0)
           "
-          class="relative z-30 px-5 py-2 border-b border-light-gray bg-warm-white/60 flex flex-wrap items-center justify-between gap-2 shrink-0"
+          class="relative z-30 px-5 py-2 border-b border-hairline bg-subtle/75 flex flex-wrap items-center justify-between gap-2 shrink-0"
         >
-          <div class="flex flex-wrap items-center gap-2">
-            <!-- Horizon Quick-Zoom Pills -->
-            <div
+          <div class="flex flex-wrap items-center gap-2.5">
+            <AppOptionGroup
               v-if="canHorizonZoom"
-              role="group"
+              :model-value="horizon"
+              :options="horizonGroupOptions"
+              size="xs"
               aria-label="Chart time horizon"
-              class="inline-flex items-center rounded-[3px] border border-border-gray bg-white p-0.5"
-            >
-              <button
-                v-for="h in HORIZON_OPTIONS"
-                :key="h"
-                type="button"
-                @click="emit('update:horizon', h)"
-                :class="[
-                  'px-2 py-0.5 rounded-[2px] font-mono text-[11px] font-medium transition-colors cursor-pointer border-none',
-                  horizon === h
-                    ? 'bg-sand text-black'
-                    : 'bg-transparent text-stone-gray hover:text-black',
-                ]"
-              >
-                {{ h === 'MAX' ? 'Max' : h }}
-              </button>
-            </div>
+              @update:model-value="(val) => emit('update:horizon', val as ChartHorizonPreset)"
+            />
 
-            <!-- Rebase 100 Toggle -->
-            <button
+            <AppButton
               v-if="canRebase"
-              type="button"
+              variant="compact"
+              :active="rebased"
               :aria-pressed="rebased"
+              class="!px-2.5 !py-1 !text-[11px] font-mono"
               @click="emit('update:rebased', !rebased)"
-              :class="[
-                'px-2 py-1 rounded-[3px] border font-mono text-[11px] font-medium transition-colors cursor-pointer',
-                rebased
-                  ? 'bg-black border-black text-white'
-                  : 'bg-white border-border-gray text-charcoal hover:border-smoke',
-              ]"
             >
               Rebase 100{{ rebased && rebaseBasePeriod ? ` (${rebaseBasePeriod})` : '' }}
-            </button>
+            </AppButton>
           </div>
 
           <ChartLayersControl
@@ -721,10 +684,10 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 16:9 High-Resolution ECharts / Observable Plot Stage -->
-        <div class="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 bg-white flex flex-col gap-2 rounded-b-[3px]">
+        <div class="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 bg-canvas flex flex-col gap-2">
           <div
             v-if="activeEngine === 'plot'"
-            class="w-full aspect-video max-h-[68vh] min-h-[360px] bg-white border border-light-gray rounded-[3px] overflow-hidden"
+            class="ml-plot-stage w-full aspect-video max-h-[68vh] min-h-[360px] overflow-hidden"
           >
             <ObservablePlotChart
               :chart="preparedChart ?? chart"
@@ -736,21 +699,21 @@ onBeforeUnmount(() => {
           <div
             v-else
             ref="canvasEl"
-            class="w-full aspect-video max-h-[68vh] min-h-[360px] bg-white border border-light-gray rounded-[3px]"
+            class="ml-plot-stage w-full aspect-video max-h-[68vh] min-h-[360px]"
           ></div>
 
           <footer
-            class="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-stone-gray px-0.5"
+            class="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-ink-muted px-0.5"
           >
             <span v-if="chart.source" class="font-mono text-[11px] select-text">
               {{ chart.source }}
             </span>
-            <span class="font-mono text-[10.5px] ml-auto text-stone-gray/80">
+            <span class="font-mono text-[10.5px] ml-auto">
               {{ totalCharts > 1 ? '← / → · Esc' : 'Esc' }}
             </span>
           </footer>
         </div>
-      </div>
+      </AppCard>
     </div>
   </Teleport>
 </template>

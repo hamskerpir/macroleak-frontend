@@ -1,5 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="4" fill="#1c1c1c"/>
-  <rect x="6" y="7" width="6" height="6" rx="1" fill="#1f5aa6"/>
-  <path d="M6 25V16h3.2l2.8 5.2L14.8 16H18v9h-2.5v-5.4L13 24.4h-2l-2.5-4.8V25H6zm14.5 0V16H23v6.8h3.5V25h-6z" fill="#ffffff"/>
+  <rect width="32" height="32" rx="2" fill="#151618"/>
+  <!-- Lower Tectonic Slab (shifted -X) -->
+  <g stroke="#151618" stroke-width="0.65" stroke-linejoin="round">
+    <polygon points="14.6,13.9 23.1,18.8 14.6,23.7 6.1,18.8" fill="#C9CDD3"/>
+    <polygon points="6.1,18.8 14.6,23.7 14.6,27.5 6.1,22.6" fill="#9BA1AA"/>
+    <polygon points="14.6,23.7 23.1,18.8 23.1,22.6 14.6,27.5" fill="#6D737C"/>
+  </g>
+  <!-- Middle Sakura Kasumi Shear Fault Slab -->
+  <g stroke="#151618" stroke-width="0.65" stroke-linejoin="round">
+    <polygon points="16.0,9.8 24.5,14.7 16.0,19.6 7.5,14.7" fill="#F2B8C9"/>
+    <polygon points="7.5,14.7 16.0,19.6 16.0,22.0 7.5,17.1" fill="#E6A1B5"/>
+    <polygon points="16.0,19.6 24.5,14.7 24.5,17.1 16.0,22.0" fill="#B57186"/>
+  </g>
+  <!-- Upper Tectonic Slab (shifted +X) -->
+  <g stroke="#151618" stroke-width="0.65" stroke-linejoin="round">
+    <polygon points="17.4,4.6 25.9,9.5 17.4,14.4 8.9,9.5" fill="#ECEEF1"/>
+    <polygon points="8.9,9.5 17.4,14.4 17.4,18.2 8.9,13.3" fill="#B9BFC8"/>
+    <polygon points="17.4,14.4 25.9,9.5 25.9,13.3 17.4,18.2" fill="#828892"/>
+  </g>
 </svg>

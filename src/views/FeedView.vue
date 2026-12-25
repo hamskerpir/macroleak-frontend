@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import AppBadge from '@/components/AppBadge.vue'
+import AppButton from '@/components/AppButton.vue'
+import AppCard from '@/components/ui/AppCard.vue'
+import AppOptionGroup, { type AppOptionItem } from '@/components/ui/AppOptionGroup.vue'
 import {
   fetchLiveFeed,
   translateFeedItems,
@@ -16,6 +20,10 @@ type FeedLanguage = 'EN' | 'RU'
 
 const sourceFilters: SourceFilter[] = ['All', 'ECB', 'Fed', 'BIS', 'CNB', 'OECD']
 const categoryFilters: CategoryFilter[] = ['All', 'Policy', 'Forecast', 'Speech', 'Research']
+const languageOptions: ReadonlyArray<AppOptionItem> = [
+  { value: 'EN', label: 'EN', title: 'Original English wire' },
+  { value: 'RU', label: 'RU', title: 'Russian headline translation' },
+]
 
 const selectedSource = ref<SourceFilter>('All')
 const selectedCategory = ref<CategoryFilter>('All')
@@ -133,18 +141,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-full bg-white text-black font-sans">
-    <main class="max-w-[1120px] mx-auto px-5 py-6 flex flex-col gap-5">
+  <div class="min-h-full bg-canvas text-ink-primary font-sans">
+    <main class="max-w-[1120px] mx-auto px-5 py-6 flex flex-col gap-4">
       <!-- Page Header -->
-      <header class="flex flex-wrap items-baseline justify-between gap-3">
+      <header class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h1
             id="feed-heading"
-            class="m-0 font-sans text-[18px] font-semibold tracking-tight leading-snug text-black"
+            class="m-0 font-display text-[19px] font-semibold tracking-[-0.024em] leading-snug text-ink-primary"
           >
             Central bank feed
           </h1>
-          <span class="text-[12px] text-stone-gray tabular-nums">
+          <span class="font-mono text-[11.5px] text-ink-muted tabular-nums">
             {{ filteredFeed.length }} items<template v-if="feedData?.updated_at"
               >, updated {{ formatDate(feedData.updated_at) }}</template
             ><template v-if="feedData?.sources_failed?.length"
@@ -153,34 +161,14 @@ onBeforeUnmount(() => {
           </span>
         </div>
 
-        <div class="flex items-center gap-2.5">
-          <div role="group" aria-label="Feed language" class="inline-flex items-center gap-1.5">
-            <button
-              type="button"
-              @click="language = 'EN'"
-              :class="[
-                'p-0 bg-transparent border-none font-sans text-[12px] transition-colors cursor-pointer',
-                language === 'EN'
-                  ? 'text-black font-semibold'
-                  : 'text-stone-gray hover:text-black',
-              ]"
-            >
-              EN
-            </button>
-            <span class="h-3 w-px bg-border-gray" aria-hidden="true" />
-            <button
-              type="button"
-              @click="language = 'RU'"
-              :class="[
-                'p-0 bg-transparent border-none font-sans text-[12px] transition-colors cursor-pointer',
-                language === 'RU'
-                  ? 'text-black font-semibold'
-                  : 'text-stone-gray hover:text-black',
-              ]"
-            >
-              RU
-            </button>
-          </div>
+        <div class="flex items-center gap-2">
+          <AppOptionGroup
+            :model-value="language"
+            :options="languageOptions"
+            aria-label="Feed language"
+            size="xs"
+            @update:model-value="(val) => (language = val as FeedLanguage)"
+          />
 
           <button
             type="button"
@@ -188,7 +176,7 @@ onBeforeUnmount(() => {
             aria-label="Refresh feed"
             title="Refresh central bank RSS feeds"
             @click="loadFeed(true)"
-            class="w-7 h-7 inline-flex items-center justify-center rounded-[3px] bg-transparent border-none text-stone-gray opacity-60 hover:opacity-100 hover:text-black transition cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+            class="ml-icon-btn w-7 h-7 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <svg
               aria-hidden="true"
@@ -209,121 +197,109 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <!-- Unified Underline Filter Bar -->
-      <div
-        class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border-gray"
+      <!-- Top-Overline (N-03) Filter Plate -->
+      <AppCard
+        ticks="top"
+        class="px-4 py-0 flex flex-wrap items-center justify-between gap-x-6 gap-y-1"
       >
-        <div class="flex flex-wrap items-center gap-4" role="group" aria-label="Source filter">
+        <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Source filter">
           <button
             v-for="src in sourceFilters"
             :key="src"
             type="button"
             @click="selectedSource = src"
             :class="[
-              'relative pb-2.5 p-0 bg-transparent border-none font-sans text-[12px] transition-colors cursor-pointer',
-              selectedSource === src
-                ? 'text-black font-semibold'
-                : 'text-stone-gray hover:text-black',
+              'ml-nav-tab h-9 px-2 text-[12px]',
+              selectedSource === src ? 'ml-nav-tab--active' : '',
             ]"
           >
             {{ src === 'All' ? 'All institutions' : src }}
-            <span
-              v-if="selectedSource === src"
-              class="absolute inset-x-0 -bottom-px h-[1.5px] bg-black"
-              aria-hidden="true"
-            />
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center gap-4" role="group" aria-label="Category filter">
+        <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Category filter">
           <button
             v-for="cat in categoryFilters"
             :key="cat"
             type="button"
             @click="selectedCategory = cat"
             :class="[
-              'relative pb-2.5 p-0 bg-transparent border-none font-sans text-[12px] transition-colors cursor-pointer',
-              selectedCategory === cat
-                ? 'text-black font-semibold'
-                : 'text-stone-gray hover:text-black',
+              'ml-nav-tab h-9 px-2 text-[12px]',
+              selectedCategory === cat ? 'ml-nav-tab--active' : '',
             ]"
           >
             {{ cat === 'All' ? 'All types' : cat }}
-            <span
-              v-if="selectedCategory === cat"
-              class="absolute inset-x-0 -bottom-px h-[1.5px] bg-black"
-              aria-hidden="true"
-            />
           </button>
         </div>
-      </div>
+      </AppCard>
 
       <!-- Status & Error Notices -->
-      <div v-if="translating" class="text-[12px] text-stone-gray">
+      <div v-if="translating" class="font-mono text-[11.5px] text-ink-muted">
         Translating headlines to Russian…
       </div>
-      <div v-if="translateError" class="text-[12px] text-chart-vermilion">
+      <div v-if="translateError" class="text-[12px] text-negative">
         {{ translateError }}
       </div>
       <div
         v-if="error"
         role="alert"
-        class="py-2.5 px-3 rounded-[3px] border border-border-gray bg-warm-white text-[12px] text-charcoal flex items-center justify-between gap-3"
+        class="ml-alert flex items-center justify-between gap-3"
       >
         <span>{{ error }}</span>
-        <button
-          type="button"
-          @click="loadFeed(true)"
-          class="px-2.5 py-1 rounded-[3px] border border-border-gray bg-white font-sans text-[12px] font-medium text-black hover:border-smoke cursor-pointer"
-        >
+        <AppButton variant="compact" @click="loadFeed(true)">
           Retry
-        </button>
+        </AppButton>
       </div>
 
       <!-- Loading State -->
-      <div v-if="loading && !feedData" class="divide-y divide-light-gray">
+      <AppCard v-if="loading && !feedData" class="px-4 py-1 divide-y divide-hairline">
         <div
           v-for="i in 6"
           :key="i"
-          class="py-3.5 grid grid-cols-1 sm:grid-cols-[150px_minmax(0,1fr)] gap-2 sm:gap-6"
+          class="py-3.5 grid grid-cols-1 sm:grid-cols-[160px_minmax(0,1fr)] gap-2 sm:gap-6"
         >
-          <div class="h-3.5 w-24 bg-sand rounded-[2px]" />
+          <div class="h-4 w-24 bg-subtle" />
           <div class="flex flex-col gap-2">
-            <div class="h-4 w-2/3 bg-sand rounded-[2px]" />
-            <div class="h-3.5 w-1/2 bg-light-gray rounded-[2px]" />
+            <div class="h-4 w-2/3 bg-subtle" />
+            <div class="h-3.5 w-1/2 bg-muted" />
           </div>
         </div>
-      </div>
+      </AppCard>
 
       <!-- Chronological Wire List -->
-      <section
+      <AppCard
         v-else-if="filteredFeed.length > 0"
+        as="section"
         aria-labelledby="feed-heading"
-        class="divide-y divide-light-gray"
+        class="px-4 py-1 divide-y divide-hairline"
       >
         <article
           v-for="item in filteredFeed"
           :key="item.id"
-          class="py-3.5 grid grid-cols-1 sm:grid-cols-[150px_minmax(0,1fr)] gap-1.5 sm:gap-6 items-baseline"
+          class="py-3.5 grid grid-cols-1 sm:grid-cols-[160px_minmax(0,1fr)] gap-1.5 sm:gap-6 items-baseline"
         >
-          <div class="flex sm:flex-col items-baseline gap-2 sm:gap-0.5 text-[11px] tabular-nums">
-            <div class="flex items-baseline gap-2">
-              <span class="font-mono font-semibold text-black">{{ item.source }}</span>
-              <span class="font-sans text-stone-gray">{{ item.category }}</span>
+          <div class="flex sm:flex-col items-baseline gap-2 sm:gap-1 tabular-nums">
+            <div class="flex items-center gap-2">
+              <AppBadge :tone="item.category === 'Policy' ? 'accent' : 'neutral'">
+                {{ item.source }}
+              </AppBadge>
+              <span class="font-mono text-[10.5px] uppercase tracking-[0.04em] text-ink-muted">
+                {{ item.category }}
+              </span>
             </div>
-            <time v-if="item.published_at" class="font-mono text-stone-gray">
+            <time v-if="item.published_at" class="font-mono text-[11px] text-ink-muted">
               {{ formatDate(item.published_at) }}
             </time>
           </div>
 
           <div class="min-w-0 max-w-[760px]">
-            <h2 class="m-0 font-sans text-[15px] font-semibold leading-snug text-black">
+            <h2 class="m-0 font-sans text-[15px] font-semibold leading-snug text-ink-primary">
               <a
                 v-if="item.url"
                 :href="item.url"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="text-black hover:text-chart-cobalt transition-colors"
+                class="text-ink-primary hover:text-accent-text transition-colors"
               >
                 {{ displayTitle(item) }}
               </a>
@@ -332,28 +308,25 @@ onBeforeUnmount(() => {
 
             <p
               v-if="displaySummary(item)"
-              class="m-0 mt-1 font-sans text-[13px] leading-relaxed text-graphite line-clamp-2"
+              class="m-0 mt-1 font-sans text-[13px] leading-relaxed text-ink-secondary line-clamp-2"
             >
               {{ displaySummary(item) }}
             </p>
           </div>
         </article>
-      </section>
+      </AppCard>
 
       <!-- Empty State -->
-      <div
+      <AppCard
         v-else-if="!loading"
-        class="py-8 flex items-center justify-between gap-4 border-b border-light-gray"
+        ticks="top"
+        class="px-4 py-5 flex items-center justify-between gap-4"
       >
-        <p class="m-0 text-[13px] text-stone-gray">No items match the selected filters.</p>
-        <button
-          type="button"
-          @click="resetFilters"
-          class="p-0 bg-transparent border-none font-sans text-[12px] text-chart-cobalt hover:underline cursor-pointer"
-        >
+        <p class="m-0 text-[13px] text-ink-muted">No items match the selected filters.</p>
+        <AppButton variant="compact" @click="resetFilters">
           Reset filters
-        </button>
-      </div>
+        </AppButton>
+      </AppCard>
     </main>
   </div>
 </template>

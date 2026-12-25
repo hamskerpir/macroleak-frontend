@@ -1,49 +1,62 @@
 <script setup lang="ts">
-withDefaults(
+import { computed } from 'vue'
+
+export type AppBadgeTone = 'neutral' | 'positive' | 'info' | 'warning' | 'negative' | 'accent'
+
+const props = withDefaults(
   defineProps<{
-    variant?: 'suggestion' | 'selected' | 'kicker' | 'subtle'
+    tone?: AppBadgeTone
+    variant?: 'stamp' | 'suggestion' | 'selected' | 'kicker' | 'subtle'
     clickable?: boolean
+    disabled?: boolean
   }>(),
   {
-    variant: 'suggestion',
+    tone: 'neutral',
+    variant: 'stamp',
     clickable: false,
+    disabled: false,
   },
 )
 
 const emit = defineEmits<{
   (e: 'click', event: MouseEvent): void
 }>()
+
+const isInteractive = computed(
+  () => props.clickable || props.variant === 'suggestion' || props.variant === 'selected',
+)
+
+const badgeClasses = computed(() => {
+  if (props.variant === 'subtle') {
+    return 'inline-flex items-center font-mono text-[10.5px] font-medium text-ink-muted select-none'
+  }
+  const toneClass =
+    props.variant === 'selected'
+      ? 'ml-badge--selected'
+      : props.variant === 'suggestion'
+        ? 'ml-badge--positive text-[11px] px-2 py-0.5'
+        : `ml-badge--${props.tone}`
+
+  return [
+    'ml-badge',
+    toneClass,
+    isInteractive.value ? 'ml-badge--clickable' : '',
+    props.disabled ? 'opacity-50 !cursor-not-allowed' : '',
+  ].join(' ')
+})
 </script>
 
 <template>
   <button
-    v-if="clickable || variant === 'suggestion' || variant === 'selected'"
+    v-if="isInteractive"
     type="button"
-    @click="emit('click', $event)"
-    :class="[
-      'font-sans inline-flex items-center transition-colors select-none cursor-pointer rounded-[2px]',
-      variant === 'suggestion' &&
-        'px-2 py-0.5 border border-border-gray bg-sand text-[12px] text-dark-charcoal hover:border-smoke',
-      variant === 'selected' &&
-        'px-2 py-0.5 border border-black bg-black text-white text-[12px]',
-      variant === 'kicker' &&
-        'text-[11px] text-stone-gray font-medium px-1.5 py-0.5 bg-sand border border-border-gray',
-      variant === 'subtle' &&
-        'text-[11px] text-stone-gray font-medium',
-    ]"
+    :disabled="disabled"
+    @click="!disabled && emit('click', $event)"
+    :class="badgeClasses"
   >
     <slot />
   </button>
-  <span
-    v-else
-    :class="[
-      'font-sans inline-flex items-center select-none rounded-[2px]',
-      variant === 'kicker' &&
-        'text-[11px] text-stone-gray font-medium px-1.5 py-0.5 bg-sand border border-border-gray',
-      variant === 'subtle' &&
-        'text-[11px] text-stone-gray font-medium',
-    ]"
-  >
+  <span v-else :class="badgeClasses">
     <slot />
   </span>
 </template>

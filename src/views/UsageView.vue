@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from '@/charts/echarts/echarts'
+import AppBadge from '@/components/AppBadge.vue'
+import AppButton from '@/components/AppButton.vue'
+import AppCard from '@/components/ui/AppCard.vue'
 import UsageMeter from '@/components/UsageMeter.vue'
+import { useTheme } from '@/composables/useTheme'
 import {
   useUsage,
   formatCompact,
@@ -14,6 +18,7 @@ import {
 import { fetchCacheStats, type CacheStats } from '@/api/cache'
 
 const { data, loading, error, refresh } = useUsage()
+const { theme, palette, typography } = useTheme()
 
 const cacheStats = ref<CacheStats | null>(null)
 const cacheLoading = ref(false)
@@ -225,10 +230,12 @@ const drawChart = () => {
     resizeObserver.observe(el)
   }
 
-  const axisFont = { fontFamily: 'IBM Plex Mono', color: '#6b6b68', fontSize: 11 }
-  const labelFont = { fontFamily: 'IBM Plex Sans', color: '#4a4a48', fontSize: 11 }
+  const pal = palette.value
+  const axisFont = { fontFamily: typography.mono, color: pal.inkMuted, fontSize: 11 }
+  const labelFont = { fontFamily: typography.sans, color: pal.inkSecondary, fontSize: 11 }
+
   chart.setOption({
-    color: ['#1c1c1c', '#1f5aa6', '#bdbdb9'],
+    color: [pal.chartPalette[0], pal.accentSecondary, pal.inkMuted],
     grid: { left: 4, right: 8, top: 32, bottom: 4, containLabel: true },
     legend: {
       top: 0,
@@ -241,15 +248,17 @@ const drawChart = () => {
     },
     tooltip: {
       trigger: 'axis',
-      backgroundColor: '#ffffff',
-      borderColor: '#e4e4e2',
-      textStyle: { fontFamily: 'IBM Plex Sans', color: '#1c1c1c', fontSize: 12 },
+      backgroundColor: pal.bgElevated,
+      borderColor: pal.borderStrong,
+      borderWidth: 1,
+      borderRadius: 0,
+      textStyle: { fontFamily: typography.sans, color: pal.inkPrimary, fontSize: 12 },
       valueFormatter: (v: unknown) => (typeof v === 'number' ? `${formatFull(v)} tokens` : '—'),
     },
     xAxis: {
       type: 'category',
       data: daily.map((d) => formatDay(d.date)),
-      axisLine: { lineStyle: { color: '#e4e4e2' } },
+      axisLine: { lineStyle: { color: pal.borderStrong } },
       axisTick: { show: false },
       axisLabel: { ...axisFont, hideOverlap: true },
     },
@@ -257,7 +266,7 @@ const drawChart = () => {
       type: 'value',
       axisLine: { show: false },
       axisTick: { show: false },
-      splitLine: { lineStyle: { color: '#f2f2f0' } },
+      splitLine: { lineStyle: { color: pal.borderHairline, type: 'dashed' } },
       axisLabel: { ...axisFont, formatter: (v: number) => formatCompact(v) },
     },
     series: [
@@ -287,7 +296,7 @@ const drawChart = () => {
 }
 
 watch(
-  data,
+  [data, theme],
   async () => {
     await nextTick()
     drawChart()
@@ -308,18 +317,21 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-full bg-white text-black font-sans">
-    <main class="max-w-[1120px] mx-auto px-5 py-6 flex flex-col gap-7">
+  <div class="min-h-full bg-canvas text-ink-primary font-sans">
+    <main class="max-w-[1120px] mx-auto px-5 py-6 flex flex-col gap-5">
       <!-- Page Header -->
-      <header class="pb-3 border-b border-border-gray flex flex-wrap items-baseline justify-between gap-3">
+      <header class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 class="m-0 font-sans font-semibold text-[18px] tracking-tight leading-snug text-black">
+          <h1
+            class="m-0 font-display font-semibold text-[19px] tracking-[-0.024em] leading-snug text-ink-primary"
+          >
             System telemetry
           </h1>
-          <span class="text-[12px] text-stone-gray tabular-nums">
+          <span class="font-mono text-[11.5px] text-ink-muted tabular-nums">
             <template v-if="data">
               {{ formatDay(data.period.start) }} – {{ formatDay(data.period.end) }}, updated
-              {{ formatDateTime(data.updated_at) }}<template v-if="data.tier">, {{ data.tier }} tier</template>
+              {{ formatDateTime(data.updated_at)
+              }}<template v-if="data.tier">, {{ data.tier }} tier</template>
             </template>
             <template v-else>API token accounting and object cache telemetry</template>
           </span>
@@ -331,7 +343,7 @@ onBeforeUnmount(() => {
           aria-label="Refresh telemetry"
           title="Refresh usage and cache metrics"
           @click="refreshAll"
-          class="w-7 h-7 inline-flex items-center justify-center rounded-[3px] bg-transparent border-none text-stone-gray opacity-60 hover:opacity-100 hover:text-black transition cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+          class="ml-icon-btn w-7 h-7 disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <svg
             aria-hidden="true"
@@ -352,53 +364,55 @@ onBeforeUnmount(() => {
       </header>
 
       <!-- Loading / Error without data -->
-      <div v-if="!data && loading" role="status" aria-live="polite" class="text-[12px] text-stone-gray">
+      <div
+        v-if="!data && loading"
+        role="status"
+        aria-live="polite"
+        class="font-mono text-[12px] text-ink-muted"
+      >
         Loading usage metrics…
       </div>
 
       <div
         v-else-if="!data && error"
         role="alert"
-        class="py-2.5 px-3 rounded-[3px] border border-border-gray bg-warm-white text-[12px] text-charcoal flex items-center justify-between gap-4"
+        class="ml-alert flex items-center justify-between gap-4"
       >
         <span>Unable to load usage: {{ error }}</span>
-        <button
-          type="button"
-          @click="refresh"
-          class="px-2.5 py-1 rounded-[3px] border border-border-gray bg-white font-sans text-[12px] font-medium text-black hover:border-smoke cursor-pointer shrink-0"
-        >
+        <AppButton variant="compact" @click="refresh">
           Retry
-        </button>
+        </AppButton>
       </div>
 
       <template v-if="data">
-        <div
-          v-if="error"
-          role="alert"
-          class="py-2 px-3 rounded-[3px] bg-warm-white border border-border-gray text-[12px] text-graphite"
-        >
+        <div v-if="error" role="alert" class="ml-alert">
           Showing last known figures. {{ error }}
         </div>
 
-        <!-- Token Totals & Allowance -->
-        <section aria-labelledby="usage-totals" class="flex flex-col gap-4">
+        <!-- Token Totals, Allowance & Daily Chart -->
+        <AppCard as="section" aria-labelledby="usage-totals" class="p-4 flex flex-col gap-4">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="usage-totals" class="m-0 font-sans text-[13px] font-semibold text-black">
+            <h2 id="usage-totals" class="m-0 font-sans text-[13.5px] font-semibold text-ink-primary">
               Token usage
             </h2>
             <span
               v-if="data.totals.cost_usd != null"
-              class="text-[12px] text-stone-gray tabular-nums"
+              class="text-[12px] text-ink-muted tabular-nums"
             >
-              Estimated cost: <span class="font-mono text-charcoal">{{ formatUsd(data.totals.cost_usd) }}</span>
+              Estimated cost:
+              <span class="font-mono font-medium text-ink-primary">{{
+                formatUsd(data.totals.cost_usd)
+              }}</span>
             </span>
           </div>
 
           <dl class="m-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-6 gap-y-4">
             <div v-for="c in totalsMetrics" :key="c.label" class="flex flex-col gap-0.5">
-              <dt class="font-sans text-[11px] text-stone-gray">{{ c.label }}</dt>
+              <dt class="font-mono text-[10.5px] uppercase tracking-[0.04em] text-ink-muted">
+                {{ c.label }}
+              </dt>
               <dd
-                class="m-0 font-mono text-[15px] font-medium text-black tabular-nums"
+                class="m-0 font-mono text-[15px] font-medium text-ink-primary tabular-nums"
                 :title="formatFull(c.value)"
               >
                 {{ formatCompact(c.value) }}
@@ -409,14 +423,16 @@ onBeforeUnmount(() => {
           <!-- Compact Budget Bar (when configured) -->
           <div
             v-if="data.budget.limit_tokens !== null || data.budget.used_tokens > 0"
-            class="pt-3 border-t border-light-gray flex flex-col gap-1.5"
+            class="pt-3 border-t border-hairline flex flex-col gap-1.5"
           >
             <div class="flex flex-wrap items-baseline justify-between gap-2 text-[12px]">
-              <span class="text-charcoal">{{ data.budget.label }}</span>
-              <span class="font-mono text-charcoal tabular-nums">
+              <span class="text-ink-secondary">{{ data.budget.label }}</span>
+              <span class="font-mono text-ink-primary tabular-nums">
                 {{ formatCompact(data.budget.used_tokens) }}
                 <template v-if="data.budget.limit_tokens !== null">
-                  / {{ formatCompact(data.budget.limit_tokens) }} tokens<template v-if="budgetRatio !== null">
+                  / {{ formatCompact(data.budget.limit_tokens) }} tokens<template
+                    v-if="budgetRatio !== null"
+                  >
                     ({{ Math.round(budgetRatio * 100) }}%)</template
                   >
                 </template>
@@ -432,168 +448,172 @@ onBeforeUnmount(() => {
             />
             <div
               v-if="data.budget.remaining_tokens !== null || data.budget.resets_at"
-              class="flex flex-wrap justify-between gap-4 text-[11px] text-stone-gray tabular-nums"
+              class="flex flex-wrap justify-between gap-4 font-mono text-[11px] text-ink-muted tabular-nums"
             >
               <span v-if="data.budget.remaining_tokens !== null">
                 {{ formatFull(data.budget.remaining_tokens) }} remaining
               </span>
-              <span v-if="data.budget.resets_at">Resets {{ formatDay(data.budget.resets_at) }}</span>
+              <span v-if="data.budget.resets_at"
+                >Resets {{ formatDay(data.budget.resets_at) }}</span
+              >
             </div>
           </div>
-        </section>
 
-        <!-- Daily Volume Chart -->
-        <section
-          v-if="data.daily.length"
-          aria-labelledby="usage-daily"
-          class="flex flex-col gap-2 pt-5 border-t border-border-gray"
-        >
-          <h2 id="usage-daily" class="m-0 font-sans text-[13px] font-semibold text-black">
-            Daily token volume
-          </h2>
-          <figure class="m-0">
-            <div
-              ref="chartEl"
-              role="img"
-              :aria-label="`Daily token usage from ${formatDay(data.daily[0]?.date)} to ${formatDay(data.daily[data.daily.length - 1]?.date)}`"
-              class="w-full h-[220px]"
-            />
-          </figure>
-        </section>
+          <!-- Daily Volume Chart -->
+          <div
+            v-if="data.daily.length"
+            class="pt-4 border-t border-hairline flex flex-col gap-2"
+          >
+            <h3 id="usage-daily" class="m-0 font-sans text-[12.5px] font-semibold text-ink-primary">
+              Daily token volume
+            </h3>
+            <figure class="m-0 ml-plot-stage p-2">
+              <div
+                ref="chartEl"
+                role="img"
+                :aria-label="`Daily token usage from ${formatDay(data.daily[0]?.date)} to ${formatDay(data.daily[data.daily.length - 1]?.date)}`"
+                class="w-full h-[220px]"
+              />
+            </figure>
+          </div>
+        </AppCard>
 
-        <!-- Rate Limits & Quotas Table -->
-        <section
+        <!-- Rate Limits & Quotas Table (T-03 Bordered Grid) -->
+        <AppCard
           v-if="data.quotas.length"
+          as="section"
           aria-labelledby="usage-quotas"
-          class="flex flex-col gap-3 pt-5 border-t border-border-gray"
+          class="p-4 flex flex-col gap-3"
         >
           <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="usage-quotas" class="m-0 font-sans text-[13px] font-semibold text-black">
+            <h2 id="usage-quotas" class="m-0 font-sans text-[13.5px] font-semibold text-ink-primary">
               Rate limits &amp; quotas
             </h2>
-            <span class="text-[11px] text-stone-gray">Upstream metrics may lag by a few minutes</span>
+            <span class="font-mono text-[11px] text-ink-muted"
+              >Upstream metrics may lag by a few minutes</span
+            >
           </div>
 
           <div class="overflow-x-auto">
-            <table class="w-full border-collapse text-left tabular-nums">
+            <table class="ml-table text-left tabular-nums">
               <thead>
-                <tr class="border-b border-border-gray font-sans text-[11px] text-stone-gray">
-                  <th scope="col" class="pb-2 pr-4 font-medium">Quota</th>
-                  <th scope="col" class="pb-2 pr-4 font-medium">Window</th>
-                  <th scope="col" class="pb-2 pr-4 font-medium text-right">Usage</th>
-                  <th scope="col" class="pb-2 pr-4 font-medium w-32">Utilization</th>
-                  <th scope="col" class="pb-2 font-medium text-right">Resets</th>
+                <tr>
+                  <th scope="col">Quota</th>
+                  <th scope="col">Window</th>
+                  <th scope="col" class="text-right">Usage</th>
+                  <th scope="col" class="w-36">Utilization</th>
+                  <th scope="col" class="text-right">Resets</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-light-gray text-[12px]">
+              <tbody>
                 <tr v-for="q in data.quotas" :key="q.id">
-                  <td class="py-2 pr-4 text-black">
+                  <td class="text-ink-primary">
                     <span>{{ q.label }}</span>
-                    <span v-if="q.model" class="ml-1.5 font-mono text-[11px] text-stone-gray">
+                    <span v-if="q.model" class="ml-1.5 font-mono text-[11px] text-accent-text">
                       {{ q.model }}
                     </span>
                   </td>
-                  <td class="py-2 pr-4 text-stone-gray">
+                  <td class="text-ink-muted">
                     {{ windowLabels[q.window] }}, {{ q.unit }}
                   </td>
-                  <td class="py-2 pr-4 text-right font-mono text-charcoal whitespace-nowrap">
-                    {{ formatCompact(q.used) }} / {{ q.limit !== null ? formatCompact(q.limit) : '—' }}
+                  <td class="text-right font-mono text-ink-secondary whitespace-nowrap">
+                    {{ formatCompact(q.used) }} /
+                    {{ q.limit !== null ? formatCompact(q.limit) : '—' }}
                   </td>
-                  <td class="py-2 pr-4 align-middle">
+                  <td class="align-middle">
                     <UsageMeter
                       v-if="q.limit !== null"
                       :used="q.used"
                       :limit="q.limit"
                       :label="`${q.label}${q.model ? `, ${q.model}` : ''}`"
                     />
-                    <span v-else class="text-[11px] text-stone-gray">—</span>
+                    <span v-else class="font-mono text-[11px] text-ink-muted">—</span>
                   </td>
-                  <td class="py-2 text-right font-mono text-[11px] text-stone-gray whitespace-nowrap">
+                  <td class="text-right font-mono text-[11px] text-ink-muted whitespace-nowrap">
                     {{ q.resets_at ? formatDateTime(q.resets_at) : '—' }}
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
-        </section>
+        </AppCard>
 
-        <!-- By Model Table -->
-        <section
+        <!-- By Model Table (T-03 Bordered Grid) -->
+        <AppCard
           v-if="data.by_model.length"
+          as="section"
           aria-labelledby="usage-models"
-          class="flex flex-col gap-3 pt-5 border-t border-border-gray"
+          class="p-4 flex flex-col gap-3"
         >
-          <h2 id="usage-models" class="m-0 font-sans text-[13px] font-semibold text-black">
+          <h2 id="usage-models" class="m-0 font-sans text-[13.5px] font-semibold text-ink-primary">
             Usage by model
           </h2>
           <div class="overflow-x-auto">
-            <table class="w-full border-collapse text-[12px] tabular-nums">
+            <table class="ml-table tabular-nums">
               <thead>
-                <tr class="border-b border-border-gray font-sans text-[11px] text-stone-gray">
-                  <th scope="col" class="text-left font-medium pb-2 pr-4">Model</th>
-                  <th scope="col" class="text-right font-medium pb-2 px-3">Requests</th>
-                  <th scope="col" class="text-right font-medium pb-2 px-3">Input</th>
-                  <th scope="col" class="text-right font-medium pb-2 px-3">Output</th>
-                  <th scope="col" class="text-right font-medium pb-2 px-3">Cached</th>
-                  <th scope="col" class="text-right font-medium pb-2 px-3">Thinking</th>
-                  <th scope="col" class="text-right font-medium pb-2 pl-3">Total</th>
+                <tr>
+                  <th scope="col" class="text-left">Model</th>
+                  <th scope="col" class="text-right">Requests</th>
+                  <th scope="col" class="text-right">Input</th>
+                  <th scope="col" class="text-right">Output</th>
+                  <th scope="col" class="text-right">Cached</th>
+                  <th scope="col" class="text-right">Thinking</th>
+                  <th scope="col" class="text-right">Total</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-light-gray">
+              <tbody>
                 <tr v-for="m in data.by_model" :key="m.model">
                   <th
                     scope="row"
-                    class="text-left font-mono font-medium text-black py-2 pr-4 whitespace-nowrap"
+                    class="text-left font-mono font-medium text-accent-text whitespace-nowrap"
                   >
                     {{ m.model }}
                   </th>
-                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                  <td class="text-right font-mono text-ink-secondary">
                     {{ formatFull(m.requests) }}
                   </td>
-                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                  <td class="text-right font-mono text-ink-secondary">
                     {{ formatCompact(m.input_tokens) }}
                   </td>
-                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                  <td class="text-right font-mono text-ink-secondary">
                     {{ formatCompact(m.output_tokens) }}
                   </td>
-                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                  <td class="text-right font-mono text-ink-secondary">
                     {{ formatCompact(m.cached_tokens) }}
                   </td>
-                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                  <td class="text-right font-mono text-ink-secondary">
                     {{ formatCompact(m.thinking_tokens) }}
                   </td>
-                  <td class="text-right font-mono font-medium text-black py-2 pl-3">
+                  <td class="text-right font-mono font-semibold text-ink-primary">
                     {{ formatCompact(m.total_tokens) }}
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
-        </section>
+        </AppCard>
       </template>
 
       <!-- Object Cache Telemetry -->
-      <section
-        aria-labelledby="cache-telemetry"
-        class="flex flex-col gap-4 pt-5 border-t border-border-gray"
-      >
-        <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h2 id="cache-telemetry" class="m-0 font-sans text-[13px] font-semibold text-black">
+      <AppCard as="section" aria-labelledby="cache-telemetry" class="p-4 flex flex-col gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h2
+              id="cache-telemetry"
+              class="m-0 font-sans text-[13.5px] font-semibold text-ink-primary"
+            >
               Object cache
             </h2>
-            <span
+            <AppBadge
               v-if="cacheStats"
-              :class="[
-                'text-[12px]',
-                isCircuitDegraded ? 'text-chart-vermilion' : 'text-stone-gray',
-              ]"
+              :tone="isCircuitDegraded ? 'negative' : cacheStats.enabled ? 'positive' : 'neutral'"
             >
               {{ cacheStatusSummary }}
-            </span>
+            </AppBadge>
           </div>
-          <span v-if="cacheStats?.bucket" class="font-mono text-[11px] text-stone-gray">
-            {{ cacheStats.bucket }}<template v-if="cacheStats.prefix">/{{ cacheStats.prefix }}</template>
+          <span v-if="cacheStats?.bucket" class="font-mono text-[11px] text-ink-muted">
+            {{ cacheStats.bucket
+            }}<template v-if="cacheStats.prefix">/{{ cacheStats.prefix }}</template>
           </span>
         </div>
 
@@ -601,7 +621,7 @@ onBeforeUnmount(() => {
           v-if="!cacheStats && cacheLoading"
           role="status"
           aria-live="polite"
-          class="text-[12px] text-stone-gray"
+          class="font-mono text-[12px] text-ink-muted"
         >
           Loading cache telemetry…
         </div>
@@ -609,36 +629,30 @@ onBeforeUnmount(() => {
         <div
           v-else-if="!cacheStats && cacheError"
           role="alert"
-          class="py-2.5 px-3 rounded-[3px] border border-border-gray bg-warm-white text-[12px] text-charcoal flex items-center justify-between gap-4"
+          class="ml-alert flex items-center justify-between gap-4"
         >
           <span>Cache telemetry unavailable: {{ cacheError }}</span>
-          <button
-            type="button"
-            @click="loadCacheStats"
-            class="px-2.5 py-1 rounded-[3px] border border-border-gray bg-white font-sans text-[12px] font-medium text-black hover:border-smoke cursor-pointer shrink-0"
-          >
+          <AppButton variant="compact" @click="loadCacheStats">
             Retry
-          </button>
+          </AppButton>
         </div>
 
         <template v-if="cacheStats">
-          <div
-            v-if="cacheError"
-            role="alert"
-            class="py-2 px-3 rounded-[3px] bg-warm-white border border-border-gray text-[12px] text-graphite"
-          >
+          <div v-if="cacheError" role="alert" class="ml-alert">
             Showing last known cache telemetry. {{ cacheError }}
           </div>
 
           <!-- Open Cache Summary Ledger -->
           <dl class="m-0 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-x-6 gap-y-4">
             <div v-for="item in cacheSummaryMetrics" :key="item.label" class="flex flex-col gap-0.5">
-              <dt class="font-sans text-[11px] text-stone-gray">{{ item.label }}</dt>
+              <dt class="font-mono text-[10.5px] uppercase tracking-[0.04em] text-ink-muted">
+                {{ item.label }}
+              </dt>
               <dd
                 :title="item.title"
                 :class="[
                   'm-0 font-mono text-[15px] font-medium tabular-nums',
-                  item.alert ? 'text-chart-vermilion' : 'text-black',
+                  item.alert ? 'text-negative' : 'text-ink-primary',
                 ]"
               >
                 {{ item.display }}
@@ -646,40 +660,40 @@ onBeforeUnmount(() => {
             </div>
           </dl>
 
-          <!-- Per-Tier Table -->
-          <div v-if="cacheTierRows.length" class="overflow-x-auto pt-2">
-            <table class="w-full border-collapse text-[12px] tabular-nums">
+          <!-- Per-Tier Table (T-03 Bordered Grid) -->
+          <div v-if="cacheTierRows.length" class="overflow-x-auto pt-1">
+            <table class="ml-table tabular-nums">
               <thead>
-                <tr class="border-b border-border-gray font-sans text-[11px] text-stone-gray">
-                  <th scope="col" class="text-left font-medium pb-2 pr-4">Cache tier</th>
-                  <th scope="col" class="text-right font-medium pb-2 px-3">Hits</th>
-                  <th scope="col" class="text-right font-medium pb-2 px-3">Misses</th>
-                  <th scope="col" class="text-right font-medium pb-2 px-3">304 revalidated</th>
-                  <th scope="col" class="text-right font-medium pb-2 px-3">Stale rescues</th>
-                  <th scope="col" class="text-right font-medium pb-2 pl-3">Hit rate</th>
+                <tr>
+                  <th scope="col" class="text-left">Cache tier</th>
+                  <th scope="col" class="text-right">Hits</th>
+                  <th scope="col" class="text-right">Misses</th>
+                  <th scope="col" class="text-right">304 revalidated</th>
+                  <th scope="col" class="text-right">Stale rescues</th>
+                  <th scope="col" class="text-right">Hit rate</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-light-gray">
+              <tbody>
                 <tr v-for="row in cacheTierRows" :key="row.tier">
                   <th
                     scope="row"
-                    class="text-left font-mono font-medium text-black py-2 pr-4 whitespace-nowrap"
+                    class="text-left font-mono font-medium text-accent-text whitespace-nowrap"
                   >
                     {{ row.tier }}
                   </th>
-                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                  <td class="text-right font-mono text-ink-secondary">
                     {{ formatFull(row.hits) }}
                   </td>
-                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                  <td class="text-right font-mono text-ink-secondary">
                     {{ formatFull(row.misses) }}
                   </td>
-                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                  <td class="text-right font-mono text-ink-secondary">
                     {{ formatFull(row.revalidated_304) }}
                   </td>
-                  <td class="text-right font-mono text-charcoal py-2 px-3">
+                  <td class="text-right font-mono text-ink-secondary">
                     {{ formatFull(row.stale_rescues) }}
                   </td>
-                  <td class="text-right font-mono font-medium text-black py-2 pl-3">
+                  <td class="text-right font-mono font-semibold text-ink-primary">
                     {{ row.hit_rate_pct.toFixed(1) }}%
                   </td>
                 </tr>
@@ -687,7 +701,7 @@ onBeforeUnmount(() => {
             </table>
           </div>
         </template>
-      </section>
+      </AppCard>
     </main>
   </div>
 </template>

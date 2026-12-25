@@ -1,22 +1,15 @@
 <script lang="ts">
 import * as Plot from '@observablehq/plot'
-import type { ChartPayload, ChartSeries } from '@/api/reports'
+import type { ChartPayload, ChartSeries, SpreadPolarity } from '@/api/reports'
 import {
-  CHART_PALETTE,
-  NET_OVERLAY_LINE_COLORS,
-  STACKED_CONTRIB_PALETTE,
   computeSmartYAxisBounds,
   formatAxisTickWithUnit,
   formatAxisValueWithUnit,
   formatTickNumber,
-  isHeatmapChartPayload,
   isPrimarySeries,
-  isScatterChartPayload,
   resolveForecastBoundarySpan,
-  resolveOverlaySeriesColor,
   shortSeriesTag,
 } from '@/charts/echarts/buildOption'
-import { resolveSpreadPolarityPalette } from '@/charts/echarts/customSeries'
 import {
   isIrfHorizonCategories,
   isObservablePlotCompatible,
@@ -24,6 +17,12 @@ import {
   type ChartRenderEngine,
 } from '@/charts/plotCompat'
 import { parseIsoPeriodToDate } from '@/charts/echarts/timeAxis'
+import {
+  MACROLEAK_TYPOGRAPHY,
+  getActiveThemeMode,
+  getActiveThemePalette,
+  type MacroleakThemePalette,
+} from '@/composables/useTheme'
 
 export {
   isIrfHorizonCategories,
@@ -44,12 +43,17 @@ export function resolveObservablePlotMode(
   if (hint === 'plot_facets') return 'plot_facets'
   if (hint === 'plot_difference') return 'plot_difference'
 
-  if (isIrfHorizonCategories(chart.categories) && parseIsoPeriodToDate(chart.categories[0] ?? '') === null) {
+  if (
+    isIrfHorizonCategories(chart.categories) &&
+    parseIsoPeriodToDate(chart.categories[0] ?? '') === null
+  ) {
     return 'plot_irf'
   }
 
   const primaries = chart.series.filter(isPrimarySeries)
-  const hasBar = primaries.some((s) => (s.type || chart.chart_type) === 'bar' || Boolean(s.stack_group))
+  const hasBar = primaries.some(
+    (s) => (s.type || chart.chart_type) === 'bar' || Boolean(s.stack_group),
+  )
   const axis0PrimaryLines = primaries.filter((s) => s.y_axis_index !== 1)
 
   if (!hasBar && axis0PrimaryLines.length === 2 && spreadFill) {
@@ -93,10 +97,49 @@ function collectBandPairs(
   )
 }
 
+function resolvePlotOverlayColor(
+  s: ChartSeries,
+  fallbackIdx: number,
+  palette: MacroleakThemePalette,
+): string {
+  const lid = (s.layer_id || '').toLowerCase()
+  if (s.role === 'zscore' || lid.startsWith('zscore_')) return palette.overlayColors.zscore
+  if (s.role === 'volatility' || lid === 'ewma_vol') return palette.overlayColors.volatility
+  if (lid === 'drawdown') return palette.overlayColors.drawdown
+  if (lid === 'trend_line') return palette.overlayColors.trendLine
+  if (s.role === 'baseline') return palette.overlayColors.baseline
+  const list = [
+    palette.overlayColors.zscore,
+    palette.overlayColors.volatility,
+    palette.overlayColors.trendLine,
+    palette.overlayColors.drawdown,
+  ]
+  return list[fallbackIdx % list.length] ?? palette.overlayColors.zscore
+}
+
+function resolvePlotSpreadHexes(
+  polarity: SpreadPolarity | null | undefined,
+  palette: MacroleakThemePalette,
+): { positiveHex: string; negativeHex: string } {
+  const sp = palette.spreadPolarityColors
+  if (polarity === 'lower_good') {
+    return { positiveHex: sp.higherGoodNeg, negativeHex: sp.higherGoodPos }
+  }
+  if (polarity === 'neutral') {
+    return { positiveHex: sp.neutralPos, negativeHex: sp.neutralNeg }
+  }
+  return { positiveHex: sp.higherGoodPos, negativeHex: sp.higherGoodNeg }
+}
+
 export function createObservablePlotNode(
   chart: ChartPayload,
   opts: BuildObservablePlotOptions,
 ): HTMLElement | SVGSVGElement {
+  const palette = getActiveThemePalette()
+  const isDark = getActiveThemeMode() === 'dark'
+  const primaryA = palette.chartPalette[0]
+  const primaryB = palette.chartPalette[1]
+
   const width = Math.max(280, Math.round(opts.width))
   const height = Math.max(220, Math.round(opts.height))
   const isLightbox = Boolean(opts.isLightbox)
@@ -105,9 +148,9 @@ export function createObservablePlotNode(
   const unitTrimmed = (chart.unit || '').trim()
 
   const baseStyle: Partial<CSSStyleDeclaration> = {
-    background: '#ffffff',
-    color: '#2a2a28',
-    fontFamily: "'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif",
+    background: palette.bgElevated,
+    color: palette.inkPrimary,
+    fontFamily: MACROLEAK_TYPOGRAPHY.sans,
     fontSize: isLightbox ? '12px' : '11px',
     overflow: 'visible',
   }
@@ -136,9 +179,9 @@ export function createObservablePlotNode(
     )
 
     const marks: Plot.Markish[] = [
-      Plot.gridY({ stroke: '#efefed', strokeOpacity: 1 }),
+      Plot.gridY({ stroke: palette.borderHairline, strokeOpacity: 1 }),
       Plot.ruleY([0], {
-        stroke: '#334155',
+        stroke: palette.borderStrong,
         strokeWidth: 1.25,
         strokeDasharray: '4,3',
       }),
@@ -171,22 +214,22 @@ export function createObservablePlotNode(
             x: 'h',
             y1: 'lo',
             y2: 'hi',
-            fill: '#1f5aa6',
-            fillOpacity: 0.16,
+            fill: primaryA,
+            fillOpacity: isDark ? 0.2 : 0.16,
           }),
           Plot.lineY(bandRows, {
             x: 'h',
             y: 'hi',
-            stroke: '#1f5aa6',
-            strokeOpacity: 0.38,
+            stroke: primaryA,
+            strokeOpacity: 0.42,
             strokeWidth: 1,
             strokeDasharray: '3,3',
           }),
           Plot.lineY(bandRows, {
             x: 'h',
             y: 'lo',
-            stroke: '#1f5aa6',
-            strokeOpacity: 0.38,
+            stroke: primaryA,
+            strokeOpacity: 0.42,
             strokeWidth: 1,
             strokeDasharray: '3,3',
           }),
@@ -207,8 +250,8 @@ export function createObservablePlotNode(
     responseLines.forEach((s, sIdx) => {
       const color =
         s.role === 'baseline'
-          ? '#64748b'
-          : (CHART_PALETTE[sIdx % CHART_PALETTE.length] ?? '#1f5aa6')
+          ? palette.overlayColors.baseline
+          : (palette.chartPalette[sIdx % palette.chartPalette.length] ?? primaryA)
       const rows: IrfPointRow[] = []
       for (let i = 0; i < steps.length; i += 1) {
         const h = steps[i]
@@ -247,7 +290,8 @@ export function createObservablePlotNode(
             y: 'y',
             stroke: color,
             strokeWidth: s.role === 'baseline' ? 1.3 : isLightbox ? 2.6 : 2.25,
-            strokeDasharray: s.line_style === 'dashed' || s.role === 'baseline' ? '4,3' : undefined,
+            strokeDasharray:
+              s.line_style === 'dashed' || s.role === 'baseline' ? '4,3' : undefined,
           }),
         )
         if (s.role !== 'baseline' && rows.length <= 36) {
@@ -256,7 +300,7 @@ export function createObservablePlotNode(
               x: 'h',
               y: 'y',
               r: isLightbox ? 3.5 : 3,
-              fill: '#ffffff',
+              fill: palette.bgElevated,
               stroke: color,
               strokeWidth: 1.8,
             }),
@@ -272,8 +316,8 @@ export function createObservablePlotNode(
           Plot.pointerX({
             x: 'h',
             y: 'y',
-            fill: '#ffffff',
-            stroke: '#d9d9d6',
+            fill: palette.bgElevated,
+            stroke: palette.borderStrong,
             title: (d: IrfPointRow) =>
               `${d.horizon} (${d.series})\nResponse: ${formatAxisValueWithUnit(d.y, unitTrimmed)}${d.ciRange ? `\n95% CI: ${d.ciRange}` : ''}`,
           }),
@@ -310,7 +354,6 @@ export function createObservablePlotNode(
     )
     const seriesToFacet = facetSeries.length > 0 ? facetSeries : chart.series
 
-    // Case 2A: Temporal multi-country / multi-series small multiples (`fx: seriesName`)
     if (allDatesValid) {
       interface FacetTimeRow {
         facet: string
@@ -326,7 +369,7 @@ export function createObservablePlotNode(
 
       seriesToFacet.forEach((s, sIdx) => {
         const facetName = shortSeriesTag(s.name).length <= 4 ? s.name : s.name
-        const color = CHART_PALETTE[sIdx % CHART_PALETTE.length] ?? '#1f5aa6'
+        const color = palette.chartPalette[sIdx % palette.chartPalette.length] ?? primaryA
         facetDomain.push(facetName)
         colorRange.push(color)
         let latestPt: FacetTimeRow | null = null
@@ -364,14 +407,18 @@ export function createObservablePlotNode(
       const facetChannel = horizontalStrip ? { fx: 'facet' as const } : { fy: 'facet' as const }
 
       const marks: Plot.Markish[] = [
-        Plot.frame({ stroke: '#e4e4e2', fill: '#fafaf9', fillOpacity: 0.55 }),
-        Plot.gridY({ stroke: '#efefed' }),
+        Plot.frame({
+          stroke: palette.borderHairline,
+          fill: palette.bgSubtle,
+          fillOpacity: isDark ? 0.35 : 0.5,
+        }),
+        Plot.gridY({ stroke: palette.borderHairline }),
       ]
 
       if (refLine !== null) {
         marks.push(
           Plot.ruleY([refLine], {
-            stroke: '#64748b',
+            stroke: palette.borderStrong,
             strokeWidth: 1.1,
             strokeDasharray: '3,3',
           }),
@@ -385,7 +432,7 @@ export function createObservablePlotNode(
           y1: refLine ?? minY,
           y2: 'y',
           fill: 'facet',
-          fillOpacity: 0.13,
+          fillOpacity: isDark ? 0.16 : 0.13,
         }),
         Plot.lineY(rows, {
           ...facetChannel,
@@ -399,7 +446,7 @@ export function createObservablePlotNode(
           x: 'date',
           y: 'y',
           fill: 'facet',
-          stroke: '#ffffff',
+          stroke: palette.bgElevated,
           strokeWidth: 1.4,
           r: isLightbox ? 3.8 : 3.2,
         }),
@@ -410,10 +457,10 @@ export function createObservablePlotNode(
           text: (d: FacetTimeRow) => formatAxisTickWithUnit(d.y, unitTrimmed),
           dy: -9,
           textAnchor: 'end',
-          fontFamily: "'IBM Plex Mono', monospace",
+          fontFamily: MACROLEAK_TYPOGRAPHY.mono,
           fontSize: isLightbox ? 10.5 : 9.5,
           fontWeight: '600',
-          fill: '#1c1c1c',
+          fill: palette.inkPrimary,
         }),
         Plot.tip(
           rows,
@@ -421,8 +468,8 @@ export function createObservablePlotNode(
             ...facetChannel,
             x: 'date',
             y: 'y',
-            fill: '#ffffff',
-            stroke: '#d9d9d6',
+            fill: palette.bgElevated,
+            stroke: palette.borderStrong,
             title: (d: FacetTimeRow) =>
               `${d.facet}, ${d.period}\n${formatAxisValueWithUnit(d.y, unitTrimmed)}`,
           }),
@@ -457,7 +504,6 @@ export function createObservablePlotNode(
       })
     }
 
-    // Case 2B: Cross-sectional multi-country / multi-indicator small-multiple bar facets
     interface FacetCatRow {
       facet: string
       cat: string
@@ -497,14 +543,18 @@ export function createObservablePlotNode(
         tickFormat: (d: number) => formatAxisTickWithUnit(d, unitTrimmed),
       },
       marks: [
-        Plot.frame({ stroke: '#e4e4e2', fill: '#fafaf9', fillOpacity: 0.55 }),
-        Plot.ruleY([0], { stroke: '#334155', strokeDasharray: '3,3' }),
+        Plot.frame({
+          stroke: palette.borderHairline,
+          fill: palette.bgSubtle,
+          fillOpacity: isDark ? 0.35 : 0.5,
+        }),
+        Plot.ruleY([0], { stroke: palette.borderStrong, strokeDasharray: '3,3' }),
         Plot.barY(catRows, {
           ...facetChannel,
           x: 'cat',
           y: 'y',
-          fill: (d: FacetCatRow) => (d.y >= 0 ? '#1f8a70' : '#c84b31'),
-          fillOpacity: 0.85,
+          fill: (d: FacetCatRow) => (d.y >= 0 ? palette.semanticPositive : palette.semanticNegative),
+          fillOpacity: 0.88,
           tip: true,
         }),
       ],
@@ -512,7 +562,7 @@ export function createObservablePlotNode(
   }
 
   // =========================================================================
-  // VIEW 3: `plot_difference` — 2-Series `Plot.differenceY` Emerald/Vermilion Wedge
+  // VIEW 3: `plot_difference` — 2-Series `Plot.differenceY` Wedge
   // =========================================================================
   const axis0PrimaryLines = visibleSeries.filter(
     (s) =>
@@ -537,7 +587,12 @@ export function createObservablePlotNode(
     for (let i = 0; i < chart.categories.length; i += 1) {
       const va = seriesA.data[i]
       const vb = seriesB.data[i]
-      if (typeof va === 'number' && Number.isFinite(va) && typeof vb === 'number' && Number.isFinite(vb)) {
+      if (
+        typeof va === 'number' &&
+        Number.isFinite(va) &&
+        typeof vb === 'number' &&
+        Number.isFinite(vb)
+      ) {
         diffRows.push({
           x: allDatesValid ? dates[i]! : i,
           period: chart.categories[i] ?? `${i + 1}`,
@@ -548,8 +603,8 @@ export function createObservablePlotNode(
       }
     }
 
-    const marks: Plot.Markish[] = [Plot.gridY({ stroke: '#efefed' })]
-    const spreadPalette = resolveSpreadPolarityPalette(chart.spread_polarity)
+    const marks: Plot.Markish[] = [Plot.gridY({ stroke: palette.borderHairline })]
+    const spreadHexes = resolvePlotSpreadHexes(chart.spread_polarity, palette)
     const forecastSpanDiff = resolveForecastBoundarySpan(chart.categories, chart.forecast_start)
 
     if (forecastSpanDiff !== null) {
@@ -561,14 +616,14 @@ export function createObservablePlotNode(
             Plot.rectX([{ x1: fsStartDt, x2: fsEndDt }], {
               x1: 'x1',
               x2: 'x2',
-              fill: '#6b6b68',
-              fillOpacity: 0.045,
+              fill: palette.inkMuted,
+              fillOpacity: isDark ? 0.08 : 0.05,
             }),
           )
           if (forecastSpanDiff.startIdx > 0) {
             marks.push(
               Plot.ruleX([fsStartDt], {
-                stroke: '#8c8c88',
+                stroke: palette.inkMuted,
                 strokeWidth: 1.1,
                 strokeDasharray: '4,3',
               }),
@@ -582,8 +637,8 @@ export function createObservablePlotNode(
             {
               x1: 'x1',
               x2: 'x2',
-              fill: '#6b6b68',
-              fillOpacity: 0.045,
+              fill: palette.inkMuted,
+              fillOpacity: isDark ? 0.08 : 0.05,
             },
           ),
         )
@@ -597,8 +652,8 @@ export function createObservablePlotNode(
             Plot.rectY([{ y1: ann.start, y2: ann.end }], {
               y1: 'y1',
               y2: 'y2',
-              fill: '#1f5aa6',
-              fillOpacity: 0.07,
+              fill: palette.accentSecondary,
+              fillOpacity: isDark ? 0.12 : 0.07,
             }),
           )
         } else if (ann.axis === 'x') {
@@ -614,8 +669,8 @@ export function createObservablePlotNode(
                 Plot.rectX([{ x1: clampedStart, x2: clampedEnd }], {
                   x1: 'x1',
                   x2: 'x2',
-                  fill: '#c84b31',
-                  fillOpacity: 0.085,
+                  fill: palette.semanticNegative,
+                  fillOpacity: isDark ? 0.14 : 0.09,
                 }),
               )
             }
@@ -627,8 +682,8 @@ export function createObservablePlotNode(
                 Plot.rectX([{ x1: iStart, x2: iEnd }], {
                   x1: 'x1',
                   x2: 'x2',
-                  fill: '#c84b31',
-                  fillOpacity: 0.085,
+                  fill: palette.semanticNegative,
+                  fillOpacity: isDark ? 0.14 : 0.09,
                 }),
               )
             }
@@ -642,7 +697,7 @@ export function createObservablePlotNode(
     const maxVal = Math.max(...allVals)
     if (minVal <= 0 && maxVal >= 0) {
       marks.push(
-        Plot.ruleY([0], { stroke: '#334155', strokeWidth: 1.15, strokeDasharray: '4,3' }),
+        Plot.ruleY([0], { stroke: palette.borderStrong, strokeWidth: 1.15, strokeDasharray: '4,3' }),
       )
     }
 
@@ -650,7 +705,7 @@ export function createObservablePlotNode(
       if (ann.kind === 'mark_line' && ann.axis === 'y' && typeof ann.value === 'number') {
         marks.push(
           Plot.ruleY([ann.value], {
-            stroke: '#475569',
+            stroke: palette.borderStrong,
             strokeWidth: 1.15,
             strokeDasharray: ann.line_style === 'solid' ? undefined : '4,3',
           }),
@@ -661,7 +716,7 @@ export function createObservablePlotNode(
           if (dt) {
             marks.push(
               Plot.ruleX([dt], {
-                stroke: '#c84b31',
+                stroke: palette.semanticNegative,
                 strokeWidth: 1.2,
                 strokeDasharray: '4,3',
               }),
@@ -672,30 +727,28 @@ export function createObservablePlotNode(
     }
 
     if (diffRows.length >= 2) {
-      // In Plot.differenceY: y1 is comparison (B), y2 is primary (A).
-      // Polarity palette maps A > B and A < B to higher_good / lower_good / neutral colors.
       marks.push(
         Plot.differenceY(diffRows, {
           x: 'x',
           y1: 'b',
           y2: 'a',
-          positiveFill: spreadPalette.positiveHex,
-          negativeFill: spreadPalette.negativeHex,
-          positiveFillOpacity: 0.2,
-          negativeFillOpacity: 0.22,
+          positiveFill: spreadHexes.positiveHex,
+          negativeFill: spreadHexes.negativeHex,
+          positiveFillOpacity: isDark ? 0.23 : 0.19,
+          negativeFillOpacity: isDark ? 0.24 : 0.21,
           stroke: 'none',
         }),
         Plot.lineY(diffRows, {
           x: 'x',
           y: 'b',
-          stroke: '#c84b31',
+          stroke: primaryB,
           strokeWidth: isLightbox ? 2.0 : 1.75,
           strokeDasharray: seriesB.line_style === 'dashed' ? '5,3' : undefined,
         }),
         Plot.lineY(diffRows, {
           x: 'x',
           y: 'a',
-          stroke: '#1f5aa6',
+          stroke: primaryA,
           strokeWidth: isLightbox ? 2.6 : 2.3,
         }),
       )
@@ -710,16 +763,16 @@ export function createObservablePlotNode(
           x: 'x',
           y: 'a',
           r: 3.6,
-          fill: '#1f5aa6',
-          stroke: '#ffffff',
+          fill: primaryA,
+          stroke: palette.bgElevated,
           strokeWidth: 1.4,
         }),
         Plot.dot([last], {
           x: 'x',
           y: 'b',
           r: 3.4,
-          fill: '#c84b31',
-          stroke: '#ffffff',
+          fill: primaryB,
+          stroke: palette.bgElevated,
           strokeWidth: 1.4,
         }),
         Plot.text([last], {
@@ -728,11 +781,12 @@ export function createObservablePlotNode(
           dx: 7,
           dy: last.a >= last.b ? -nudge : nudge,
           textAnchor: 'start',
-          text: () => `${shortSeriesTag(seriesA.name)} ${formatAxisTickWithUnit(last.a, unitTrimmed)}`,
-          fontFamily: "'IBM Plex Mono', monospace",
+          text: () =>
+            `${shortSeriesTag(seriesA.name)} ${formatAxisTickWithUnit(last.a, unitTrimmed)}`,
+          fontFamily: MACROLEAK_TYPOGRAPHY.mono,
           fontSize: isLightbox ? 11 : 10,
           fontWeight: '600',
-          fill: '#1f5aa6',
+          fill: primaryA,
         }),
         Plot.text([last], {
           x: 'x',
@@ -740,19 +794,20 @@ export function createObservablePlotNode(
           dx: 7,
           dy: last.b > last.a ? -nudge : nudge,
           textAnchor: 'start',
-          text: () => `${shortSeriesTag(seriesB.name)} ${formatAxisTickWithUnit(last.b, unitTrimmed)}`,
-          fontFamily: "'IBM Plex Mono', monospace",
+          text: () =>
+            `${shortSeriesTag(seriesB.name)} ${formatAxisTickWithUnit(last.b, unitTrimmed)}`,
+          fontFamily: MACROLEAK_TYPOGRAPHY.mono,
           fontSize: isLightbox ? 11 : 10,
           fontWeight: '600',
-          fill: '#c84b31',
+          fill: primaryB,
         }),
         Plot.tip(
           diffRows,
           Plot.pointerX({
             x: 'x',
             y: 'a',
-            fill: '#ffffff',
-            stroke: '#d9d9d6',
+            fill: palette.bgElevated,
+            stroke: palette.borderStrong,
             title: (d: DiffRow) => {
               const sign = d.spread > 0 ? '+' : ''
               return (
@@ -802,7 +857,7 @@ export function createObservablePlotNode(
   const lineSeries = nonBandSeries.filter((s) => (s.type || chart.chart_type) !== 'bar')
   const hasStackedBars = barSeries.some((s) => Boolean(s.stack_group))
 
-  const marks: Plot.Markish[] = [Plot.gridY({ stroke: '#efefed' })]
+  const marks: Plot.Markish[] = [Plot.gridY({ stroke: palette.borderHairline })]
 
   const forecastSpanStd = resolveForecastBoundarySpan(chart.categories, chart.forecast_start)
   if (forecastSpanStd !== null && allDatesValid) {
@@ -813,14 +868,14 @@ export function createObservablePlotNode(
         Plot.rectX([{ x1: fsStartDt, x2: fsEndDt }], {
           x1: 'x1',
           x2: 'x2',
-          fill: '#6b6b68',
-          fillOpacity: 0.045,
+          fill: palette.inkMuted,
+          fillOpacity: isDark ? 0.08 : 0.05,
         }),
       )
       if (forecastSpanStd.startIdx > 0) {
         marks.push(
           Plot.ruleX([fsStartDt], {
-            stroke: '#8c8c88',
+            stroke: palette.inkMuted,
             strokeWidth: 1.1,
             strokeDasharray: '4,3',
           }),
@@ -836,8 +891,8 @@ export function createObservablePlotNode(
           Plot.rectY([{ y1: ann.start, y2: ann.end }], {
             y1: 'y1',
             y2: 'y2',
-            fill: '#1f5aa6',
-            fillOpacity: 0.07,
+            fill: palette.accentSecondary,
+            fillOpacity: isDark ? 0.12 : 0.07,
           }),
         )
       } else if (ann.axis === 'x') {
@@ -853,8 +908,8 @@ export function createObservablePlotNode(
               Plot.rectX([{ x1: clampedStart, x2: clampedEnd }], {
                 x1: 'x1',
                 x2: 'x2',
-                fill: '#c84b31',
-                fillOpacity: 0.085,
+                fill: palette.semanticNegative,
+                fillOpacity: isDark ? 0.14 : 0.09,
               }),
             )
           }
@@ -866,8 +921,8 @@ export function createObservablePlotNode(
               Plot.rectX([{ x1: sCat, x2: eCat }], {
                 x1: 'x1',
                 x2: 'x2',
-                fill: '#c84b31',
-                fillOpacity: 0.085,
+                fill: palette.semanticNegative,
+                fillOpacity: isDark ? 0.14 : 0.09,
               }),
             )
           }
@@ -887,14 +942,14 @@ export function createObservablePlotNode(
     }
   }
   if ((minY <= 0 && maxY >= 0) || barSeries.length > 0) {
-    marks.push(Plot.ruleY([0], { stroke: '#334155', strokeWidth: 1.15 }))
+    marks.push(Plot.ruleY([0], { stroke: palette.borderStrong, strokeWidth: 1.15 }))
   }
 
   for (const ann of visibleAnnotations) {
     if (ann.kind === 'mark_line' && ann.axis === 'y' && typeof ann.value === 'number') {
       marks.push(
         Plot.ruleY([ann.value], {
-          stroke: '#475569',
+          stroke: palette.borderStrong,
           strokeWidth: 1.15,
           strokeDasharray: ann.line_style === 'solid' ? undefined : '4,3',
         }),
@@ -904,7 +959,7 @@ export function createObservablePlotNode(
       if (allDatesValid && dt) {
         marks.push(
           Plot.ruleX([dt], {
-            stroke: '#c84b31',
+            stroke: palette.semanticNegative,
             strokeWidth: 1.2,
             strokeDasharray: '4,3',
           }),
@@ -913,7 +968,6 @@ export function createObservablePlotNode(
     }
   }
 
-  // Dispersion bands on axis 0
   for (const band of bands) {
     interface BandRow {
       x: Date | string
@@ -924,7 +978,12 @@ export function createObservablePlotNode(
     for (let i = 0; i < chart.categories.length; i += 1) {
       const lo = band.lower.data[i]
       const hi = band.upper.data[i]
-      if (typeof lo === 'number' && Number.isFinite(lo) && typeof hi === 'number' && Number.isFinite(hi)) {
+      if (
+        typeof lo === 'number' &&
+        Number.isFinite(lo) &&
+        typeof hi === 'number' &&
+        Number.isFinite(hi)
+      ) {
         bandRows.push({
           x: allDatesValid ? dates[i]! : (chart.categories[i] ?? `${i}`),
           lo,
@@ -938,14 +997,13 @@ export function createObservablePlotNode(
           x: 'x',
           y1: 'lo',
           y2: 'hi',
-          fill: '#1f5aa6',
-          fillOpacity: 0.14,
+          fill: primaryA,
+          fillOpacity: isDark ? 0.18 : 0.14,
         }),
       )
     }
   }
 
-  // Bars (Signed cumulative [y1, y2] stacked contribution bars OR sign-colored impulse bars)
   if (barSeries.length > 0) {
     const slotKeyBySeries = new Map<ChartSeries, string>()
     const slotOrder: string[] = []
@@ -985,13 +1043,12 @@ export function createObservablePlotNode(
       const stackedBarPoints: StackedRectBarRow[] = []
       const isSingleImpulse = barSeries.length === 1 && !hasStackedBars && lineSeries.length <= 1
       const hasNegImpulse =
-        isSingleImpulse && (barSeries[0]?.data.some((v) => typeof v === 'number' && v < 0) ?? false)
+        isSingleImpulse &&
+        (barSeries[0]?.data.some((v) => typeof v === 'number' && v < 0) ?? false)
 
       const baseColorBySeries = new Map<ChartSeries, string>()
       barSeries.forEach((s, bIdx) => {
-        const baseColor = hasStackedBars
-          ? (STACKED_CONTRIB_PALETTE[bIdx % STACKED_CONTRIB_PALETTE.length] ?? '#1f5aa6')
-          : (CHART_PALETTE[bIdx % CHART_PALETTE.length] ?? '#1f5aa6')
+        const baseColor = palette.chartPalette[bIdx % palette.chartPalette.length] ?? primaryA
         baseColorBySeries.set(s, baseColor)
       })
 
@@ -1033,13 +1090,13 @@ export function createObservablePlotNode(
           if (y1 < minY) minY = y1
           if (y2 > maxY) maxY = y2
 
-          const baseColor = baseColorBySeries.get(s) ?? '#1f5aa6'
+          const baseColor = baseColorBySeries.get(s) ?? primaryA
           const fill = isSingleImpulse
             ? v < 0
-              ? '#c84b31'
+              ? palette.semanticNegative
               : hasNegImpulse
-                ? '#1f8a70'
-                : '#1f5aa6'
+                ? palette.semanticPositive
+                : primaryA
             : baseColor
 
           stackedBarPoints.push({
@@ -1065,7 +1122,7 @@ export function createObservablePlotNode(
             y2: 'y2',
             fill: 'fill',
             fillOpacity: 0.9,
-            stroke: hasStackedBars ? '#ffffff' : undefined,
+            stroke: hasStackedBars ? palette.bgElevated : undefined,
             strokeWidth: hasStackedBars ? 0.75 : undefined,
             title: (d: StackedRectBarRow) =>
               `${d.period} — ${d.series}: ${formatAxisValueWithUnit(d.y, unitTrimmed)}`,
@@ -1084,13 +1141,12 @@ export function createObservablePlotNode(
       const catBarRows: StackedCatBarRow[] = []
       const isSingleImpulse = barSeries.length === 1 && !hasStackedBars
       const hasNegImpulse =
-        isSingleImpulse && (barSeries[0]?.data.some((v) => typeof v === 'number' && v < 0) ?? false)
+        isSingleImpulse &&
+        (barSeries[0]?.data.some((v) => typeof v === 'number' && v < 0) ?? false)
 
       const baseColorBySeries = new Map<ChartSeries, string>()
       barSeries.forEach((s, bIdx) => {
-        const baseColor = hasStackedBars
-          ? (STACKED_CONTRIB_PALETTE[bIdx % STACKED_CONTRIB_PALETTE.length] ?? '#1f5aa6')
-          : (CHART_PALETTE[bIdx % CHART_PALETTE.length] ?? '#1f5aa6')
+        const baseColor = palette.chartPalette[bIdx % palette.chartPalette.length] ?? primaryA
         baseColorBySeries.set(s, baseColor)
       })
 
@@ -1124,7 +1180,7 @@ export function createObservablePlotNode(
           if (y1 < minY) minY = y1
           if (y2 > maxY) maxY = y2
 
-          const baseColor = baseColorBySeries.get(s) ?? '#1f5aa6'
+          const baseColor = baseColorBySeries.get(s) ?? primaryA
           catBarRows.push({
             cat: chart.categories[i] ?? `${i + 1}`,
             series: s.name,
@@ -1133,10 +1189,10 @@ export function createObservablePlotNode(
             y: v,
             fill: isSingleImpulse
               ? v < 0
-                ? '#c84b31'
+                ? palette.semanticNegative
                 : hasNegImpulse
-                  ? '#1f8a70'
-                  : '#1f5aa6'
+                  ? palette.semanticPositive
+                  : primaryA
               : baseColor,
           })
         }
@@ -1149,7 +1205,7 @@ export function createObservablePlotNode(
             y1: 'y1',
             y2: 'y2',
             fill: 'fill',
-            stroke: hasStackedBars ? '#ffffff' : undefined,
+            stroke: hasStackedBars ? palette.bgElevated : undefined,
             strokeWidth: hasStackedBars ? 0.75 : undefined,
             title: (d: StackedCatBarRow) =>
               `${d.cat} — ${d.series}: ${formatAxisValueWithUnit(d.y, unitTrimmed)}`,
@@ -1160,7 +1216,6 @@ export function createObservablePlotNode(
     }
   }
 
-  // Line & Area Series + Direct End Labels
   interface StdLineRow {
     x: Date | string
     period: string
@@ -1170,7 +1225,8 @@ export function createObservablePlotNode(
   }
   const allInteractiveLineRows: StdLineRow[] = []
   const endLabelRows: StdLineRow[] = []
-  const showDirectLabels = barSeries.length === 0 && lineSeries.length >= 1 && lineSeries.length <= 4
+  const showDirectLabels =
+    barSeries.length === 0 && lineSeries.length >= 1 && lineSeries.length <= 4
 
   let primaryLineIdx = 0
   let overlayIdx = 0
@@ -1180,13 +1236,15 @@ export function createObservablePlotNode(
     const isOverlaidNet = hasStackedBars && isPrimarySeries(s)
     let color: string
     if (isOverlaidNet) {
-      color = NET_OVERLAY_LINE_COLORS[netOverlayIdx % NET_OVERLAY_LINE_COLORS.length] ?? '#1c1c1c'
+      color =
+        palette.netOverlayColors[netOverlayIdx % palette.netOverlayColors.length] ??
+        palette.inkPrimary
       netOverlayIdx += 1
     } else if (isPrimarySeries(s)) {
-      color = CHART_PALETTE[primaryLineIdx % CHART_PALETTE.length] ?? '#1f5aa6'
+      color = palette.chartPalette[primaryLineIdx % palette.chartPalette.length] ?? primaryA
       primaryLineIdx += 1
     } else {
-      color = resolveOverlaySeriesColor(s, overlayIdx)
+      color = resolvePlotOverlayColor(s, overlayIdx, palette)
       overlayIdx += 1
     }
 
@@ -1211,13 +1269,18 @@ export function createObservablePlotNode(
     if (sRows.length === 0) return
 
     const effType = s.type || chart.chart_type
-    if (effType === 'area' && isPrimarySeries(s) && barSeries.length === 0 && lineSeries.length === 1) {
+    if (
+      effType === 'area' &&
+      isPrimarySeries(s) &&
+      barSeries.length === 0 &&
+      lineSeries.length === 1
+    ) {
       marks.push(
         Plot.areaY(sRows, {
           x: 'x',
           y: 'y',
           fill: color,
-          fillOpacity: 0.15,
+          fillOpacity: isDark ? 0.19 : 0.15,
         }),
       )
     }
@@ -1253,7 +1316,7 @@ export function createObservablePlotNode(
           y: 'y',
           r: isOverlaidNet ? 4 : 3.2,
           fill: color,
-          stroke: '#ffffff',
+          stroke: palette.bgElevated,
           strokeWidth: 1.4,
         }),
       )
@@ -1272,7 +1335,7 @@ export function createObservablePlotNode(
         textAnchor: 'start',
         text: (d: StdLineRow) =>
           `${endLabelRows.length > 1 ? `${shortSeriesTag(d.series)} ` : ''}${formatAxisTickWithUnit(d.y, unitTrimmed)}`,
-        fontFamily: "'IBM Plex Mono', monospace",
+        fontFamily: MACROLEAK_TYPOGRAPHY.mono,
         fontSize: isLightbox ? 11 : 10,
         fontWeight: '600',
         fill: (d: StdLineRow) => d.color,
@@ -1287,8 +1350,8 @@ export function createObservablePlotNode(
         Plot.pointer({
           x: 'x',
           y: 'y',
-          fill: '#ffffff',
-          stroke: '#d9d9d6',
+          fill: palette.bgElevated,
+          stroke: palette.borderStrong,
           title: (d: StdLineRow) =>
             `${d.period} — ${d.series}\n${formatAxisValueWithUnit(d.y, unitTrimmed)}`,
         }),
@@ -1333,6 +1396,7 @@ export function serializePlotNodeToStandaloneSvg(
   node: HTMLElement | SVGSVGElement,
   chart: ChartPayload,
 ): string {
+  const palette = getActiveThemePalette()
   const rawSvg =
     node instanceof SVGSVGElement ? node : (node.querySelector('svg') as SVGSVGElement | null)
   if (!rawSvg) return ''
@@ -1341,7 +1405,6 @@ export function serializePlotNodeToStandaloneSvg(
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
   clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
 
-  // Remove interactive hover tip layers if currently empty/active
   clone.querySelectorAll('[aria-label="tip"]').forEach((el) => el.remove())
 
   const w = Number(clone.getAttribute('width')) || 960
@@ -1357,19 +1420,19 @@ export function serializePlotNodeToStandaloneSvg(
   wrapper.setAttribute('viewBox', `0 0 ${w} ${totalH}`)
   wrapper.setAttribute(
     'style',
-    "background:#ffffff;font-family:'IBM Plex Sans',-apple-system,BlinkMacSystemFont,sans-serif;color:#1c1c1c;",
+    `background:${palette.bgElevated};font-family:${MACROLEAK_TYPOGRAPHY.sans};color:${palette.inkPrimary};`,
   )
 
   const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
   bg.setAttribute('width', String(w))
   bg.setAttribute('height', String(totalH))
-  bg.setAttribute('fill', '#ffffff')
+  bg.setAttribute('fill', palette.bgElevated)
   wrapper.appendChild(bg)
 
   const titleEl = document.createElementNS('http://www.w3.org/2000/svg', 'text')
   titleEl.setAttribute('x', '20')
   titleEl.setAttribute('y', '26')
-  titleEl.setAttribute('fill', '#1c1c1c')
+  titleEl.setAttribute('fill', palette.inkPrimary)
   titleEl.setAttribute('font-size', '16')
   titleEl.setAttribute('font-weight', '600')
   titleEl.textContent = chart.title
@@ -1380,7 +1443,7 @@ export function serializePlotNodeToStandaloneSvg(
     const subEl = document.createElementNS('http://www.w3.org/2000/svg', 'text')
     subEl.setAttribute('x', '20')
     subEl.setAttribute('y', '44')
-    subEl.setAttribute('fill', '#6b6b68')
+    subEl.setAttribute('fill', palette.inkMuted)
     subEl.setAttribute('font-size', '11.5')
     subEl.textContent = subParts.join(' — ')
     wrapper.appendChild(subEl)
@@ -1397,8 +1460,9 @@ export function serializePlotNodeToStandaloneSvg(
     const srcEl = document.createElementNS('http://www.w3.org/2000/svg', 'text')
     srcEl.setAttribute('x', '20')
     srcEl.setAttribute('y', String(h + headerPad + 16))
-    srcEl.setAttribute('fill', '#6b6b68')
+    srcEl.setAttribute('fill', palette.inkMuted)
     srcEl.setAttribute('font-size', '10.5')
+    srcEl.setAttribute('font-family', MACROLEAK_TYPOGRAPHY.mono)
     srcEl.textContent = `Source: ${chart.source}`
     wrapper.appendChild(srcEl)
   }
@@ -1448,7 +1512,9 @@ export function downloadObservablePlotSvg(
 </script>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import AppOptionGroup from '@/components/ui/AppOptionGroup.vue'
+import { useTheme } from '@/composables/useTheme'
 
 const props = defineProps<{
   chart: ChartPayload
@@ -1456,6 +1522,8 @@ const props = defineProps<{
   spreadFill?: boolean
   isLightbox?: boolean
 }>()
+
+const { theme } = useTheme()
 
 const hostEl = ref<HTMLDivElement | null>(null)
 const selectedSubMode = ref<ObservablePlotMode | null>(null)
@@ -1482,22 +1550,22 @@ const activePlotMode = computed<ObservablePlotMode>(() =>
   resolveObservablePlotMode(props.chart, Boolean(props.spreadFill), selectedSubMode.value),
 )
 
-const availableSubModes = computed<Array<{ id: ObservablePlotMode; label: string }>>(() => {
+const availableSubModes = computed<Array<{ value: ObservablePlotMode; label: string }>>(() => {
   if (
     props.chart.renderer_hint === 'plot_irf' ||
     (isIrfHorizonCategories(props.chart.categories) &&
       parseIsoPeriodToDate(props.chart.categories[0] ?? '') === null)
   ) {
-    return [{ id: 'plot_irf', label: 'IRF 95% CI' }]
+    return [{ value: 'plot_irf', label: 'IRF 95% CI' }]
   }
-  const list: Array<{ id: ObservablePlotMode; label: string }> = [
-    { id: 'plot_standard', label: 'Combined SVG' },
+  const list: Array<{ value: ObservablePlotMode; label: string }> = [
+    { value: 'plot_standard', label: 'Combined SVG' },
   ]
   if (canChooseDifference.value) {
-    list.push({ id: 'plot_difference', label: 'Difference Wedge' })
+    list.push({ value: 'plot_difference', label: 'Difference Wedge' })
   }
   if (canChooseFacets.value) {
-    list.push({ id: 'plot_facets', label: 'Small Multiples (fx)' })
+    list.push({ value: 'plot_facets', label: 'Small Multiples (fx)' })
   }
   return list
 })
@@ -1505,15 +1573,14 @@ const availableSubModes = computed<Array<{ id: ObservablePlotMode; label: string
 let lastRenderKey = ''
 let lastRenderedWidth = -1
 let lastRenderedHeight = -1
+let lastChartRef: ChartPayload | null = null
 
 const buildPlotInputKey = (width: number, height: number): string => {
   const layerKey = (props.activeLayerIds ?? []).join('|')
   const polarityKey = props.chart.spread_polarity ?? ''
   const forecastKey = props.chart.forecast_start ?? ''
-  return `${Math.round(width)}x${Math.round(height)}:${props.isLightbox ? 1 : 0}:${props.spreadFill ? 1 : 0}:${activePlotMode.value}:${polarityKey}:${forecastKey}:${layerKey}`
+  return `${theme.value}:${Math.round(width)}x${Math.round(height)}:${props.isLightbox ? 1 : 0}:${props.spreadFill ? 1 : 0}:${activePlotMode.value}:${polarityKey}:${forecastKey}:${layerKey}`
 }
-
-let lastChartRef: ChartPayload | null = null
 
 const renderPlot = (force = false) => {
   const el = hostEl.value
@@ -1573,6 +1640,7 @@ watch(
 
 watch(
   () => [
+    theme.value,
     props.chart,
     (props.activeLayerIds ?? []).join('\u0000'),
     props.spreadFill,
@@ -1607,33 +1675,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="w-full h-full flex flex-col bg-white rounded-lg overflow-hidden">
-    <!-- Subtle Grammar-of-Graphics View Strip when multiple statistical views apply -->
+  <div class="w-full h-full flex flex-col bg-elevated overflow-hidden">
     <div
       v-if="availableSubModes.length > 1"
-      class="px-2.5 py-1 border-b border-light-gray bg-warm-white/70 flex flex-wrap items-center justify-end gap-2 shrink-0"
+      class="px-2.5 py-1 border-b border-hairline bg-subtle/65 flex flex-wrap items-center justify-end gap-2 shrink-0"
     >
-      <div
-        role="group"
+      <AppOptionGroup
+        :model-value="activePlotMode"
+        :options="availableSubModes"
+        size="xs"
         aria-label="Statistical Plot view mode"
-        class="inline-flex items-center gap-1"
-      >
-        <button
-          v-for="m in availableSubModes"
-          :key="m.id"
-          type="button"
-          :aria-pressed="activePlotMode === m.id"
-          @click="selectedSubMode = m.id"
-          :class="[
-            'px-2 py-0.5 rounded font-mono text-[10px] font-medium transition cursor-pointer border',
-            activePlotMode === m.id
-              ? 'bg-black border-black text-white'
-              : 'bg-white border-border-gray text-graphite hover:text-black hover:border-smoke',
-          ]"
-        >
-          {{ m.label }}
-        </button>
-      </div>
+        @update:model-value="(val) => (selectedSubMode = val as ObservablePlotMode)"
+      />
     </div>
 
     <div ref="hostEl" class="flex-1 min-h-0 w-full relative"></div>

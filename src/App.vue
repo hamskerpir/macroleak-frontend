@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { RouterLink, RouterView, useRoute } from 'vue-router'
+import MacroleakBrand from '@/components/brand/MacroleakBrand.vue'
+import { useTheme } from '@/composables/useTheme'
 
 const route = useRoute()
+const { isDark, toggleTheme } = useTheme()
 
 const navItems = [
   { label: 'Workbench', to: '/', name: 'desk' },
@@ -13,18 +16,17 @@ const isActive = (name: string) => route.name === name
 </script>
 
 <template>
-  <div class="h-screen w-full flex flex-col overflow-hidden bg-white text-black font-sans">
+  <div class="h-screen w-full flex flex-col overflow-hidden bg-canvas text-ink-primary font-sans">
     <header
-      class="h-11 shrink-0 z-40 bg-white border-b border-border-gray px-4 sm:px-5 flex items-center justify-between gap-4"
+      class="h-11 shrink-0 z-40 bg-elevated border-b border-hairline px-4 sm:px-5 flex items-center justify-between gap-4"
     >
       <div class="flex items-center gap-6 min-w-0 h-full">
         <RouterLink
           to="/"
-          class="inline-flex items-center shrink-0 text-black hover:text-black focus:outline-none"
+          aria-label="Macroleak Workbench"
+          class="inline-flex items-center shrink-0 text-ink-primary hover:text-ink-primary focus:outline-none"
         >
-          <span class="font-sans text-[15px] font-semibold tracking-[-0.02em] leading-none">
-            Macroleak
-          </span>
+          <MacroleakBrand :icon-size="21" wordmark-size="sm" />
         </RouterLink>
 
         <nav aria-label="Primary navigation" class="flex items-center gap-1 h-full">
@@ -32,34 +34,71 @@ const isActive = (name: string) => route.name === name
             v-for="item in navItems"
             :key="item.to"
             :to="item.to"
-            class="relative h-full inline-flex items-center px-2.5 text-[13px] transition-colors whitespace-nowrap"
-            :class="
-              isActive(item.name)
-                ? 'text-black font-semibold'
-                : 'text-stone-gray font-normal hover:text-black'
-            "
+            :class="[
+              'ml-nav-tab h-full px-2.5 text-[13px]',
+              isActive(item.name) ? 'ml-nav-tab--active' : '',
+            ]"
           >
             {{ item.label }}
-            <span
-              v-if="isActive(item.name)"
-              class="absolute inset-x-2 bottom-0 h-[1.5px] bg-black"
-              aria-hidden="true"
-            />
           </RouterLink>
         </nav>
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
-        <!-- Subtle System & Cache Telemetry Icon (links to /usage) -->
+        <!-- Light / Dark Theme Toggle -->
+        <button
+          type="button"
+          :aria-label="isDark ? 'Switch to Light theme' : 'Switch to Dark theme'"
+          :title="
+            isDark
+              ? 'Switch to Light theme (ECB Alabaster)'
+              : 'Switch to Dark theme (Macrobond Graphite)'
+          "
+          @click="toggleTheme"
+          class="h-7 px-2 border border-hairline bg-subtle hover:border-strong text-ink-secondary hover:text-ink-primary font-mono text-[10.5px] inline-flex items-center gap-1.5 transition-colors cursor-pointer select-none"
+        >
+          <svg
+            v-if="isDark"
+            aria-hidden="true"
+            width="12"
+            height="12"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7Z" />
+          </svg>
+          <svg
+            v-else
+            aria-hidden="true"
+            width="12"
+            height="12"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <circle cx="8" cy="8" r="3" />
+            <path
+              d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.58 3.58l1.06 1.06M11.36 11.36l1.06 1.06M12.42 3.58l-1.06 1.06M4.64 11.36 3.58 12.42"
+            />
+          </svg>
+          <span class="hidden sm:inline">{{ isDark ? 'Dark' : 'Light' }}</span>
+        </button>
+
+        <!-- System & Cache Telemetry Icon (/usage) -->
         <RouterLink
           to="/usage"
           aria-label="System telemetry and cache stats"
           title="System telemetry, cache hit rate & API usage"
           :class="[
-            'w-7 h-7 inline-flex items-center justify-center rounded-[3px] transition',
-            isActive('usage')
-              ? 'text-black bg-sand'
-              : 'text-stone-gray opacity-65 hover:opacity-100 hover:text-black hover:bg-warm-white',
+            'ml-icon-btn w-7 h-7',
+            isActive('usage') ? 'bg-subtle !border-accent !text-ink-primary' : '',
           ]"
         >
           <svg

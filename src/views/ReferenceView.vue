@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import AppBadge from '@/components/AppBadge.vue'
+import AppButton from '@/components/AppButton.vue'
+import AppCard from '@/components/ui/AppCard.vue'
+import AppFilterInput from '@/components/ui/AppFilterInput.vue'
+import AppSelect, { type AppSelectOption } from '@/components/ui/AppSelect.vue'
 import {
   fetchReferenceCatalog,
   type ReferenceCatalogResponse,
@@ -38,6 +43,22 @@ const formatLabel = (raw: string | null | undefined): string => {
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (ch, idx) => (idx === 0 ? ch.toUpperCase() : ch))
 }
+
+const categoryOptions = computed<AppSelectOption[]>(() => {
+  const cats = catalog.value?.categories ?? []
+  return [
+    { value: 'all', label: 'All categories' },
+    ...cats.map((cat) => ({ value: cat, label: formatLabel(cat) })),
+  ]
+})
+
+const sourceOptions = computed<AppSelectOption[]>(() => {
+  const srcs = catalog.value?.sources ?? []
+  return [
+    { value: 'all', label: 'All sources' },
+    ...srcs.map((src) => ({ value: src, label: src })),
+  ]
+})
 
 const toggleBindings = (conceptId: string) => {
   expandedConcepts.value = {
@@ -90,7 +111,7 @@ const filteredPlaybooks = computed(() => {
   const q = search.value.trim().toLowerCase()
   if (!q) return list
   return list.filter((p) =>
-    `${p.title} ${p.title_ru} ${p.subtitle} ${p.theory_note} ${p.category}`
+    `${p.module_code} ${p.title} ${p.title_ru} ${p.subtitle} ${p.theory_note} ${p.category}`
       .toLowerCase()
       .includes(q),
   )
@@ -106,38 +127,37 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-full bg-white text-black font-sans">
-    <main class="max-w-[1120px] mx-auto px-5 py-6 flex flex-col gap-5">
-      <!-- Page Header & Underline Section Tabs -->
-      <header class="border-b border-border-gray flex flex-wrap items-end justify-between gap-4">
-        <div class="pb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 class="m-0 font-sans font-semibold text-[18px] tracking-tight leading-snug text-black">
+  <div class="min-h-full bg-canvas text-ink-primary font-sans">
+    <main class="max-w-[1120px] mx-auto px-5 py-6 flex flex-col gap-4">
+      <!-- Page Header & Top-Overline (N-03) Section Tabs -->
+      <AppCard
+        as="section"
+        ticks="top"
+        class="px-4 py-0 flex flex-wrap items-center justify-between gap-4"
+      >
+        <div class="py-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1
+            class="m-0 font-display font-semibold text-[19px] tracking-[-0.024em] leading-snug text-ink-primary"
+          >
             Dataset &amp; methodology reference
           </h1>
-          <span v-if="catalog" class="text-[12px] text-stone-gray tabular-nums">
+          <span v-if="catalog" class="font-mono text-[11.5px] text-ink-muted tabular-nums">
             {{ catalog.concept_count }} concepts, {{ catalog.playbook_count }} playbooks
           </span>
         </div>
 
-        <div role="tablist" aria-label="Reference sections" class="flex items-center gap-5">
+        <div role="tablist" aria-label="Reference sections" class="flex items-center gap-2">
           <button
             type="button"
             role="tab"
             :aria-selected="activeTab === 'concepts'"
             @click="activeTab = 'concepts'"
             :class="[
-              'relative pb-3 p-0 bg-transparent border-none font-sans text-[13px] transition-colors cursor-pointer',
-              activeTab === 'concepts'
-                ? 'text-black font-semibold'
-                : 'text-stone-gray hover:text-black',
+              'ml-nav-tab h-11 px-2.5 text-[13px]',
+              activeTab === 'concepts' ? 'ml-nav-tab--active' : '',
             ]"
           >
             Concepts
-            <span
-              v-if="activeTab === 'concepts'"
-              class="absolute inset-x-0 -bottom-px h-[1.5px] bg-black"
-              aria-hidden="true"
-            />
           </button>
           <button
             type="button"
@@ -145,57 +165,43 @@ onBeforeUnmount(() => {
             :aria-selected="activeTab === 'playbooks'"
             @click="activeTab = 'playbooks'"
             :class="[
-              'relative pb-3 p-0 bg-transparent border-none font-sans text-[13px] transition-colors cursor-pointer',
-              activeTab === 'playbooks'
-                ? 'text-black font-semibold'
-                : 'text-stone-gray hover:text-black',
+              'ml-nav-tab h-11 px-2.5 text-[13px]',
+              activeTab === 'playbooks' ? 'ml-nav-tab--active' : '',
             ]"
           >
             Playbooks
-            <span
-              v-if="activeTab === 'playbooks'"
-              class="absolute inset-x-0 -bottom-px h-[1.5px] bg-black"
-              aria-hidden="true"
-            />
           </button>
         </div>
-      </header>
+      </AppCard>
 
-      <!-- Filter & Search Row -->
+      <!-- Filter & Search Row (D-03 Recessed Wells) -->
       <div class="flex flex-wrap items-center gap-2">
-        <input
+        <AppFilterInput
           v-model="search"
-          type="text"
+          class="flex-1 min-w-[240px]"
           :placeholder="
             activeTab === 'concepts'
               ? 'Filter concepts, dataset codes, or descriptions'
               : 'Filter playbooks or methodology notes'
           "
-          class="flex-1 min-w-[240px] h-8 px-2.5 rounded-[3px] border border-border-gray bg-white font-sans text-[13px] text-black placeholder:text-stone-gray focus:outline-none focus:border-black"
         />
 
         <template v-if="activeTab === 'concepts' && catalog">
-          <select
+          <AppSelect
             v-model="selectedCategory"
+            :options="categoryOptions"
             aria-label="Filter by category"
-            class="h-8 px-2.5 rounded-[3px] border border-border-gray bg-white font-sans text-[12px] text-charcoal cursor-pointer focus:outline-none focus:border-black"
-          >
-            <option value="all">All categories</option>
-            <option v-for="cat in catalog.categories" :key="cat" :value="cat">
-              {{ formatLabel(cat) }}
-            </option>
-          </select>
+            class="min-w-[180px]"
+            panel-min-width="210px"
+          />
 
-          <select
+          <AppSelect
             v-model="selectedSource"
+            :options="sourceOptions"
             aria-label="Filter by source"
-            class="h-8 px-2.5 rounded-[3px] border border-border-gray bg-white font-sans text-[12px] text-charcoal cursor-pointer focus:outline-none focus:border-black"
-          >
-            <option value="all">All sources</option>
-            <option v-for="src in catalog.sources" :key="src" :value="src">
-              {{ src }}
-            </option>
-          </select>
+            class="min-w-[150px]"
+            panel-min-width="170px"
+          />
         </template>
       </div>
 
@@ -203,58 +209,57 @@ onBeforeUnmount(() => {
       <div
         v-if="error"
         role="alert"
-        class="py-2.5 px-3 rounded-[3px] border border-border-gray bg-warm-white text-[12px] text-charcoal flex items-center justify-between gap-3"
+        class="ml-alert flex items-center justify-between gap-3"
       >
         <span>{{ error }}</span>
-        <button
-          type="button"
-          @click="loadCatalog"
-          class="px-2.5 py-1 rounded-[3px] border border-border-gray bg-white font-sans text-[12px] font-medium text-black hover:border-smoke cursor-pointer"
-        >
+        <AppButton variant="compact" @click="loadCatalog">
           Retry
-        </button>
+        </AppButton>
       </div>
-      <div v-else-if="loading && !catalog" class="text-[12px] text-stone-gray">
+      <div v-else-if="loading && !catalog" class="font-mono text-[12px] text-ink-muted">
         Loading reference catalog…
       </div>
 
-      <!-- Concepts Table -->
-      <div v-else-if="activeTab === 'concepts'" class="overflow-x-auto">
-        <table class="w-full border-collapse text-left">
+      <!-- Concepts Table (T-03 Statistical Matrix Grid) -->
+      <AppCard v-else-if="activeTab === 'concepts'" class="p-3.5 overflow-x-auto">
+        <table class="ml-table text-left">
           <thead>
-            <tr class="border-b border-border-gray font-sans text-[11px] text-stone-gray">
-              <th scope="col" class="pb-2 pr-5 font-medium">Concept</th>
-              <th scope="col" class="pb-2 pr-5 font-medium">Unit &amp; form</th>
-              <th scope="col" class="pb-2 pr-5 font-medium">Upstream bindings</th>
-              <th scope="col" class="pb-2 font-medium">Economies</th>
+            <tr>
+              <th scope="col">Concept</th>
+              <th scope="col">Unit &amp; form</th>
+              <th scope="col">Upstream bindings</th>
+              <th scope="col">Economies</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-light-gray">
-            <tr
-              v-for="c in filteredConcepts"
-              :key="c.concept_id"
-              class="hover:bg-warm-white/60 transition-colors"
-            >
-              <td class="py-3 pr-5 align-top max-w-[340px]">
-                <div class="text-[13px] font-medium text-black leading-snug">{{ c.title }}</div>
-                <div class="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[11px] text-stone-gray">
-                  <span>{{ formatLabel(c.category) }}</span>
-                  <span class="font-mono">{{ c.concept_id }}</span>
+          <tbody>
+            <tr v-for="c in filteredConcepts" :key="c.concept_id">
+              <td class="align-top max-w-[340px]">
+                <div class="text-[13px] font-semibold text-ink-primary leading-snug">
+                  {{ c.title }}
                 </div>
-                <p v-if="c.description" class="m-0 mt-1 text-[12px] text-graphite leading-relaxed">
+                <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                  <AppBadge tone="neutral">{{ formatLabel(c.category) }}</AppBadge>
+                  <span class="font-mono text-[11px] text-accent-text">{{ c.concept_id }}</span>
+                </div>
+                <p
+                  v-if="c.description"
+                  class="m-0 mt-1.5 text-[12px] text-ink-secondary leading-relaxed"
+                >
                   {{ c.description }}
                 </p>
               </td>
 
-              <td class="py-3 pr-5 align-top whitespace-nowrap text-[12px]">
-                <div class="text-charcoal">{{ c.unit }}</div>
-                <div class="mt-0.5 text-[11px] text-stone-gray">
+              <td class="align-top whitespace-nowrap text-[12px]">
+                <div class="font-mono text-[11.5px] text-ink-primary">{{ c.unit }}</div>
+                <div class="mt-0.5 text-[11px] text-ink-muted">
                   {{ formatLabel(c.preferred_transform)
-                  }}<template v-if="c.nature_hint">, {{ formatLabel(c.nature_hint).toLowerCase() }}</template>
+                  }}<template v-if="c.nature_hint"
+                    >, {{ formatLabel(c.nature_hint).toLowerCase() }}</template
+                  >
                 </div>
               </td>
 
-              <td class="py-3 pr-5 align-top">
+              <td class="align-top">
                 <div
                   v-for="(b, idx) in expandedConcepts[c.concept_id]
                     ? c.bindings
@@ -262,9 +267,11 @@ onBeforeUnmount(() => {
                   :key="idx"
                   class="leading-relaxed flex flex-wrap items-baseline gap-x-1.5 text-[12px]"
                 >
-                  <span class="font-medium text-black">{{ b.source }}</span>
-                  <span class="font-mono text-[11px] text-charcoal">{{ b.dataset }}</span>
-                  <span v-if="b.freq_hint" class="text-[11px] text-stone-gray">
+                  <span class="font-mono font-semibold text-[11px] text-ink-primary">{{
+                    b.source
+                  }}</span>
+                  <span class="font-mono text-[11px] text-ink-secondary">{{ b.dataset }}</span>
+                  <span v-if="b.freq_hint" class="font-mono text-[10.5px] text-ink-muted">
                     ({{ b.freq_hint }})
                   </span>
                 </div>
@@ -272,7 +279,7 @@ onBeforeUnmount(() => {
                   v-if="c.bindings.length > 4"
                   type="button"
                   @click="toggleBindings(c.concept_id)"
-                  class="mt-0.5 p-0 bg-transparent border-none font-sans text-[11px] text-chart-cobalt hover:underline cursor-pointer"
+                  class="mt-1 p-0 bg-transparent border-none font-mono text-[11px] text-accent-text underline decoration-accent hover:text-ink-primary cursor-pointer"
                 >
                   {{
                     expandedConcepts[c.concept_id]
@@ -282,42 +289,50 @@ onBeforeUnmount(() => {
                 </button>
               </td>
 
-              <td class="py-3 align-top font-mono text-[11px] text-stone-gray leading-relaxed max-w-[190px]">
+              <td class="align-top font-mono text-[11px] text-ink-muted leading-relaxed max-w-[190px]">
                 {{ c.regions.join(', ') }}
               </td>
             </tr>
           </tbody>
         </table>
-      </div>
+      </AppCard>
 
       <!-- Playbooks Methodology List -->
-      <div v-else class="divide-y divide-light-gray">
+      <AppCard v-else class="px-4 py-1 divide-y divide-hairline">
         <article
           v-for="pb in filteredPlaybooks"
           :key="pb.id"
-          class="py-4 flex flex-col gap-1"
+          class="py-4 flex flex-col gap-1.5"
         >
-          <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 class="m-0 font-sans font-semibold text-[15px] leading-snug">
-              <RouterLink
-                :to="`/?playbook=${pb.id}`"
-                class="text-black hover:text-chart-cobalt transition-colors"
-              >
-                {{ pb.title }}
-              </RouterLink>
-            </h2>
-            <span v-if="pb.category" class="text-[12px] text-stone-gray">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2.5">
+              <AppBadge :tone="pb.module_code === 'MATRIX' ? 'accent' : 'neutral'">
+                {{ pb.module_code }}
+              </AppBadge>
+              <h2 class="m-0 font-sans font-semibold text-[15px] leading-snug">
+                <RouterLink
+                  :to="`/?playbook=${pb.id}`"
+                  class="text-ink-primary hover:text-accent-text transition-colors"
+                >
+                  {{ pb.title }}
+                </RouterLink>
+              </h2>
+            </div>
+            <AppBadge v-if="pb.category" variant="subtle">
               {{ formatLabel(pb.category) }}
-            </span>
+            </AppBadge>
           </div>
-          <p class="m-0 text-[13px] text-charcoal max-w-[820px]">
+          <p class="m-0 text-[13px] text-ink-secondary max-w-[840px]">
             {{ pb.subtitle }}
           </p>
-          <p v-if="pb.theory_note" class="m-0 mt-0.5 text-[12px] text-graphite leading-relaxed max-w-[820px]">
+          <p
+            v-if="pb.theory_note"
+            class="m-0 text-[12px] text-ink-muted leading-relaxed max-w-[840px]"
+          >
             {{ pb.theory_note }}
           </p>
         </article>
-      </div>
+      </AppCard>
     </main>
   </div>
 </template>

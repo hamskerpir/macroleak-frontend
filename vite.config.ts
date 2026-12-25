@@ -27,6 +27,9 @@ export default defineConfig({
             if (id.includes('/echarts/') || id.includes('/zrender/')) {
               return 'vendor-echarts'
             }
+            if (id.includes('/three/')) {
+              return 'vendor-three'
+            }
             if (id.includes('/@observablehq/plot/') || id.includes('/d3-') || id.includes('/isoformat/') || id.includes('/interval-tree-1d/')) {
               return 'vendor-plot'
             }

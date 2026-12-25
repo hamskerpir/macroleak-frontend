@@ -1,12 +1,16 @@
 <script setup lang="ts">
-withDefaults(
+import { computed } from 'vue'
+
+const props = withDefaults(
   defineProps<{
-    variant?: 'primary' | 'outline' | 'compact'
+    variant?: 'primary' | 'secondary' | 'outline' | 'compact' | 'ghost'
+    active?: boolean
     disabled?: boolean
     type?: 'button' | 'submit' | 'reset'
   }>(),
   {
     variant: 'primary',
+    active: false,
     disabled: false,
     type: 'button',
   },
@@ -15,6 +19,28 @@ withDefaults(
 const emit = defineEmits<{
   (e: 'click', event: MouseEvent): void
 }>()
+
+const variantClasses = computed(() => {
+  if (props.variant === 'primary') {
+    return 'ml-btn--primary px-3.5 py-1.5 text-[12px]'
+  }
+  if (props.variant === 'ghost') {
+    return [
+      'ml-btn--ghost px-2.5 py-1 text-[12px]',
+      props.active ? 'ml-btn--active' : '',
+    ].join(' ')
+  }
+  if (props.variant === 'compact') {
+    return [
+      'ml-btn--compact px-2.5 py-1 text-[11.5px]',
+      props.active ? 'ml-btn--active' : '',
+    ].join(' ')
+  }
+  return [
+    'ml-btn--secondary px-3 py-1.5 text-[12px]',
+    props.active ? 'ml-btn--active' : '',
+  ].join(' ')
+})
 </script>
 
 <template>
@@ -22,16 +48,7 @@ const emit = defineEmits<{
     :type="type"
     :disabled="disabled"
     @click="emit('click', $event)"
-    :class="[
-      'font-sans transition-colors select-none inline-flex items-center justify-center rounded-[3px]',
-      disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-      variant === 'primary' &&
-        'px-3.5 py-1.5 bg-black text-white border border-black text-[12px] font-medium hover:bg-charcoal',
-      variant === 'outline' &&
-        'px-3 py-1.5 bg-white border border-border-gray text-[12px] font-medium text-black hover:bg-warm-white hover:border-smoke',
-      variant === 'compact' &&
-        'px-2.5 py-1 bg-white border border-border-gray text-[12px] font-medium text-black hover:bg-warm-white hover:border-smoke',
-    ]"
+    :class="['ml-btn', variantClasses]"
   >
     <slot />
   </button>

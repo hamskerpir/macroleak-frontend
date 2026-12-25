@@ -32,14 +32,15 @@ const hasHelp = computed(() =>
     <div v-if="title || hasHelp" class="flex flex-wrap justify-between items-center gap-2">
       <div
         v-if="title"
-        class="text-[11px] uppercase tracking-[0.08em] text-stone-gray font-medium"
+        class="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted font-semibold"
       >
         {{ title }}
       </div>
       <AppButton
         v-if="hasHelp"
         variant="compact"
-        class="!px-2 !py-0.5 !text-[11px]"
+        :active="showHelp"
+        class="!px-2 !py-0.5 !text-[10.5px]"
         @click="showHelp = !showHelp"
       >
         {{ showHelp ? 'Hide explanations' : 'Explain args' }}
@@ -48,7 +49,7 @@ const hasHelp = computed(() =>
 
     <!-- Compact horizontal inline key=value strip -->
     <div
-      class="w-full overflow-x-auto rounded-lg border border-border-gray bg-warm-white px-2.5 py-2 select-text"
+      class="w-full overflow-x-auto border border-hairline bg-subtle px-2.5 py-2 select-text"
       style="user-select: text"
     >
       <div class="flex flex-nowrap items-center gap-1.5 min-w-max">
@@ -56,11 +57,11 @@ const hasHelp = computed(() =>
           v-for="(a, idx) in args"
           :key="`${a.key}-${a.value}-${idx}`"
           :title="a.help ? `${a.key}=${a.value} — ${a.help}` : `${a.key}=${a.value}`"
-          class="inline-flex items-baseline gap-0.5 px-2 py-1 rounded-md border border-border-gray bg-white font-mono text-[11.5px] leading-none whitespace-nowrap select-text"
+          class="inline-flex items-baseline gap-0.5 px-2 py-1 border border-hairline bg-elevated font-mono text-[11px] leading-none whitespace-nowrap select-text"
         >
-          <span class="text-stone-gray">{{ a.key }}</span
-          ><span class="text-smoke">=</span
-          ><span class="text-black font-medium">{{ a.value }}</span>
+          <span class="text-ink-muted">{{ a.key }}</span
+          ><span class="text-accent-text">=</span
+          ><span class="text-ink-primary font-medium">{{ a.value }}</span>
         </span>
       </div>
     </div>
@@ -68,7 +69,7 @@ const hasHelp = computed(() =>
     <!-- Optional expanded explanations -->
     <div
       v-if="showHelp && hasHelp"
-      class="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-x-5 gap-y-2.5 p-3 bg-warm-white border border-border-gray rounded-lg select-text"
+      class="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-x-5 gap-y-2.5 p-3 bg-subtle border border-hairline select-text"
       style="user-select: text"
     >
       <div
@@ -76,8 +77,8 @@ const hasHelp = computed(() =>
         :key="`${a.key}-help-${idx}`"
         class="flex flex-col gap-0.5"
       >
-        <span class="font-mono text-[11.5px] font-semibold text-black">{{ a.key }}</span>
-        <span class="text-[12.5px] leading-snug text-graphite">{{ a.help }}</span>
+        <span class="font-mono text-[11px] font-semibold text-accent-text">{{ a.key }}</span>
+        <span class="text-[12px] leading-snug text-ink-secondary">{{ a.help }}</span>
       </div>
     </div>
   </div>
