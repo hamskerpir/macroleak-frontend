@@ -30,9 +30,15 @@ import type {
 } from '@/api/reports'
 import {
   SOVEREIGN_COUNTRY_GROUPS,
+  isSovereignCountryCode,
   type PlaybookInfo,
   type PlaybookLanguage,
 } from '@/api/playbooks'
+import {
+  PLAYBOOK_DOMAINS,
+  PLAYBOOK_HORIZONS,
+  mergePlaybooksMap,
+} from '@/constants/playbookDomains'
 import { parseCacheHeader, type ParsedCacheBadge } from '@/api/cache'
 import {
   GLOBAL_TIME_SYNC_GROUP,
@@ -84,7 +90,25 @@ const emit = defineEmits<{
   (e: 'duplicate-compare'): void
   (e: 'refresh-playbook'): void
   (e: 'retry-load'): void
-  (e: 'launch-playbook', payload: { playbook: PlaybookInfo; country?: SovereignCountryCode }): void
+  (
+    e: 'launch-playbook',
+    payload: {
+      playbook: PlaybookInfo
+      country?: SovereignCountryCode
+      horizon?: PlaybookHorizonCode
+    },
+  ): void
+  (
+    e: 'drilldown-playbook',
+    payload: {
+      playbook: PlaybookInfo
+      country: SovereignCountryCode
+      horizon?: PlaybookHorizonCode
+    },
+  ): void
+  (e: 'update:columnCountry', country: SovereignCountryCode): void
+  (e: 'update:columnHorizon', horizon: PlaybookHorizonCode): void
+  (e: 'update:lang', lang: PlaybookLanguage): void
   (e: 'select-report', reportId: string): void
   (e: 'column-drag-start', event: DragEvent): void
   (e: 'column-drag-end'): void
@@ -92,6 +116,7 @@ const emit = defineEmits<{
 
 const downloadingDataset = ref<string | null>(null)
 const pickerCountry = ref<SovereignCountryCode>(props.columnCountry)
+const savedReportsExpanded = ref(true)
 
 watch(
   () => props.columnCountry,
@@ -99,6 +124,53 @@ watch(
     pickerCountry.value = next
   },
 )
+
+const mergedPlaybooksById = computed(() => mergePlaybooksMap(props.playbooks))
+
+const handlePickerCountryChange = (next: SovereignCountryCode) => {
+  pickerCountry.value = next
+  emit('update:columnCountry', next)
+}
+
+const onPickerCountrySelectChange = (event: Event) => {
+  const next = (event.target as HTMLSelectElement).value as SovereignCountryCode
+  handlePickerCountryChange(next)
+}
+
+const onState3ModuleChange = (event: Event) => {
+  const nextId = (event.target as HTMLSelectElement).value
+  const pb = mergedPlaybooksById.value.get(nextId)
+  if (!pb || isRefreshingColumn.value || props.isStreaming) return
+  emit('launch-playbook', {
+    playbook: pb,
+    country: props.columnCountry,
+    horizon: props.columnHorizon,
+  })
+}
+
+const onState3CountryChange = (event: Event) => {
+  const nextCountry = (event.target as HTMLSelectElement).value as SovereignCountryCode
+  emit('update:columnCountry', nextCountry)
+  if (props.matchedPlaybook && !isRefreshingColumn.value && !props.isStreaming) {
+    emit('launch-playbook', {
+      playbook: props.matchedPlaybook,
+      country: nextCountry,
+      horizon: props.columnHorizon,
+    })
+  }
+}
+
+const onState3HorizonChange = (event: Event) => {
+  const nextHorizon = (event.target as HTMLSelectElement).value as PlaybookHorizonCode
+  emit('update:columnHorizon', nextHorizon)
+  if (props.matchedPlaybook && !isRefreshingColumn.value && !props.isStreaming) {
+    emit('launch-playbook', {
+      playbook: props.matchedPlaybook,
+      country: props.columnCountry,
+      horizon: nextHorizon,
+    })
+  }
+}
 
 const cacheBadge = computed<ParsedCacheBadge | null>(() => parseCacheHeader(props.cacheHeader))
 
@@ -121,8 +193,56 @@ const displayReportTitle = computed<string>(() =>
 const isRefreshingColumn = computed<boolean>(() => Boolean(props.executingPlaybookId))
 
 const openExportMenuKey = ref<string | null>(null)
+const pinnedInfoKey = ref<string | null>(null)
+const infoWrapperRefs = new Map<string, HTMLElement>()
+const exportWrapperRefs = new Map<string, HTMLElement>()
 const copiedExportKey = ref<string | null>(null)
 let copiedExportTimer: ReturnType<typeof setTimeout> | null = null
+
+const setInfoWrapperRef = (key: string, el: unknown) => {
+  if (el instanceof HTMLElement) {
+    infoWrapperRefs.set(key, el)
+  } else {
+    infoWrapperRefs.delete(key)
+  }
+}
+
+const setExportWrapperRef = (key: string, el: unknown) => {
+  if (el instanceof HTMLElement) {
+    exportWrapperRefs.set(key, el)
+  } else {
+    exportWrapperRefs.delete(key)
+  }
+}
+
+const togglePinnedInfo = (key: string) => {
+  pinnedInfoKey.value = pinnedInfoKey.value === key ? null : key
+}
+
+const handleDocumentClick = (event: MouseEvent) => {
+  const target = event.target as Node | null
+  if (pinnedInfoKey.value) {
+    const activeInfoWrapper = infoWrapperRefs.get(pinnedInfoKey.value)
+    if (!target || !activeInfoWrapper?.contains(target)) {
+      pinnedInfoKey.value = null
+    }
+  }
+  if (openExportMenuKey.value) {
+    const activeExportWrapper = exportWrapperRefs.get(openExportMenuKey.value)
+    if (!target || !activeExportWrapper?.contains(target)) {
+      openExportMenuKey.value = null
+    }
+  }
+}
+
+const handleWindowKeyDown = (event: KeyboardEvent) => {
+  if (event.key === 'Escape' && lightboxChartIndex.value === null) {
+    if (pinnedInfoKey.value || openExportMenuKey.value) {
+      pinnedInfoKey.value = null
+      openExportMenuKey.value = null
+    }
+  }
+}
 
 const markExportCopied = (token: string) => {
   copiedExportKey.value = token
@@ -141,10 +261,11 @@ const closeExportMenu = () => {
   openExportMenuKey.value = null
 }
 
-const matrixPlaybook = computed<PlaybookInfo | null>(
-  () =>
-    props.playbooks.find((p) => p.module_code === 'MATRIX' || p.id === 'm0_regime_matrix') ?? null,
-)
+const launchDomainPlaybook = (playbookId: string) => {
+  const pb = mergedPlaybooksById.value.get(playbookId)
+  if (!pb || Boolean(props.executingPlaybookId)) return
+  emit('launch-playbook', { playbook: pb, country: pickerCountry.value })
+}
 
 const QUICK_COMPARE_COUNTRIES: SovereignCountryCode[] = ['DE', 'EA', 'CZ', 'PL', 'FR', 'US', 'UK']
 
@@ -776,6 +897,78 @@ const renderSingleChart = (chart: ChartPayload, idx: number) => {
   }
 }
 
+const resolveDrilldownPlaybookId = (rowName: string): string | null => {
+  const norm = rowName.toLowerCase()
+  if (norm.includes('inflation') || norm.includes('hicp') || norm.includes('cpi')) {
+    return 'm2_conflict_inflation'
+  }
+  if (norm.includes('gdp') || norm.includes('output gap')) {
+    return 'm1_tot_rgdi'
+  }
+  if (
+    norm.includes('reer') ||
+    norm.includes('ulc') ||
+    norm.includes('bop') ||
+    norm.includes('primary income') ||
+    norm.includes('current account')
+  ) {
+    return 'm8_competitiveness_bop'
+  }
+  if (norm.includes('fiscal') || norm.includes('balance') || norm.includes('debt')) {
+    return 'm4_godley_snowball'
+  }
+  if (
+    norm.includes('dependency') ||
+    norm.includes('old-age') ||
+    norm.includes('old age')
+  ) {
+    return 'm10_demographics_solow'
+  }
+  if (norm.includes('unemployment')) {
+    return 'm11_hidden_labor_slack'
+  }
+  if (norm.includes('policy rate') || norm.includes('yield')) {
+    return 'm6_yield_taylor'
+  }
+  return null
+}
+
+const attachChartClickHandlers = (instance: echarts.ECharts, chart: ChartPayload) => {
+  instance.off('click')
+  if (chart.chart_type !== 'heatmap' || chart.panel_group !== 'm0_regime_matrix') {
+    return
+  }
+  instance.on('click', (params: unknown) => {
+    if (isRefreshingColumn.value || props.isStreaming) return
+    const tuple =
+      params && typeof params === 'object' && 'value' in params
+        ? (params as { value?: unknown }).value
+        : null
+    if (!Array.isArray(tuple) || tuple.length < 2) return
+    const colIdx = typeof tuple[0] === 'number' ? tuple[0] : -1
+    const rowIdx = typeof tuple[1] === 'number' ? tuple[1] : -1
+    if (colIdx < 0 || rowIdx < 0) return
+
+    const rawCountry = (chart.categories[colIdx] ?? '').trim().toUpperCase()
+    if (!isSovereignCountryCode(rawCountry)) return
+
+    const primaryRows = chart.series.filter(isPrimarySeries)
+    const heatmapRows = primaryRows.length > 0 ? primaryRows : chart.series
+    const rowName = heatmapRows[rowIdx]?.name ?? ''
+    const targetPbId = resolveDrilldownPlaybookId(rowName)
+    if (!targetPbId) return
+
+    const targetPb = mergedPlaybooksById.value.get(targetPbId)
+    if (!targetPb) return
+
+    emit('drilldown-playbook', {
+      playbook: targetPb,
+      country: rawCountry,
+      horizon: props.columnHorizon,
+    })
+  })
+}
+
 const updateChartEngine = async (
   chart: ChartPayload,
   idx: number,
@@ -810,6 +1003,7 @@ const updateChartEngine = async (
       ensureResizeObserver()?.observe(el)
     }
     renderSingleChart(chart, idx)
+    attachChartClickHandlers(inst, chart)
     inst.resize()
   }
   syncConnectedChartGroups()
@@ -1110,6 +1304,17 @@ const closeChartLightbox = () => {
   lightboxChartIndex.value = null
 }
 
+const goToPrevLightboxChart = () => {
+  if (lightboxChartIndex.value === null || lightboxChartIndex.value <= 0) return
+  lightboxChartIndex.value -= 1
+}
+
+const goToNextLightboxChart = () => {
+  const total = props.report?.charts?.length ?? 0
+  if (lightboxChartIndex.value === null || lightboxChartIndex.value >= total - 1) return
+  lightboxChartIndex.value += 1
+}
+
 const drawCharts = () => {
   disposeCharts()
 
@@ -1129,6 +1334,7 @@ const drawCharts = () => {
     observer?.observe(el)
 
     renderSingleChart(chart, idx)
+    attachChartClickHandlers(instance, chart)
   })
 
   syncConnectedChartGroups()
@@ -1145,6 +1351,8 @@ watch(
       return
     }
 
+    pinnedInfoKey.value = null
+    openExportMenuKey.value = null
     lightboxChartIndex.value = null
     initActiveLayersForReport(report)
     await nextTick()
@@ -1155,7 +1363,10 @@ watch(
 
 onMounted(() => {
   if (typeof document !== 'undefined') {
-    document.addEventListener('click', closeExportMenu)
+    document.addEventListener('click', handleDocumentClick, true)
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleWindowKeyDown)
   }
   initActiveLayersForReport(props.report)
   void nextTick(() => {
@@ -1165,7 +1376,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (typeof document !== 'undefined') {
-    document.removeEventListener('click', closeExportMenu)
+    document.removeEventListener('click', handleDocumentClick, true)
+  }
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleWindowKeyDown)
   }
   if (highlightTimer) {
     clearTimeout(highlightTimer)
@@ -1244,19 +1458,110 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <!-- State 1: Utilitarian Playbook Index / Comparison Picker -->
+    <!-- State 1: Unified Utilitarian Playbook Navigator / Comparison Picker -->
     <div
       v-if="!report && !summary"
       class="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 py-6 sm:px-8"
     >
-      <div class="w-full max-w-[720px] mx-auto flex flex-col gap-5">
-        <div class="pb-3 border-b border-border-gray flex flex-wrap items-baseline justify-between gap-2">
-          <h1 class="m-0 font-sans font-semibold text-[18px] tracking-tight text-black">
-            {{ columnCount > 1 ? 'Compare' : 'Playbooks' }}
-          </h1>
-          <span class="font-mono text-[11px] text-stone-gray tabular-nums">
-            {{ pickerCountry }} {{ columnHorizon.toUpperCase() }}
-          </span>
+      <div class="w-full max-w-[740px] mx-auto flex flex-col gap-5">
+        <!-- State 1 Header & Inline Context Controls (Country | Horizon | EN/RU) -->
+        <div class="pb-3.5 border-b border-border-gray flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h1 class="m-0 font-sans font-semibold text-[18px] tracking-tight text-black">
+              {{
+                lang === 'ru'
+                  ? columnCount > 1
+                    ? 'Сравнение'
+                    : 'Модули'
+                  : columnCount > 1
+                    ? 'Compare'
+                    : 'Playbooks'
+              }}
+            </h1>
+
+            <div
+              role="group"
+              aria-label="Briefing language"
+              class="inline-flex items-center rounded-[3px] border border-border-gray bg-white p-0.5"
+            >
+              <button
+                v-for="lng in (['en', 'ru'] as PlaybookLanguage[])"
+                :key="lng"
+                type="button"
+                :aria-pressed="lang === lng"
+                @click="emit('update:lang', lng)"
+                :class="[
+                  'px-2 py-0.5 rounded-[2px] font-mono text-[10px] uppercase font-semibold transition cursor-pointer border-none leading-none',
+                  lang === lng
+                    ? 'bg-black text-white'
+                    : 'bg-transparent text-stone-gray hover:text-black',
+                ]"
+              >
+                {{ lng }}
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <!-- Country Select (all 25 sovereigns grouped) -->
+            <div class="flex items-center gap-2 min-w-0">
+              <label
+                :for="`${columnId}-state1-country`"
+                class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray shrink-0"
+              >
+                {{ lang === 'ru' ? 'Страна' : 'Country' }}
+              </label>
+              <select
+                :id="`${columnId}-state1-country`"
+                :value="pickerCountry"
+                :aria-label="lang === 'ru' ? 'Выбрать страну' : 'Target sovereign economy'"
+                @change="onPickerCountrySelectChange"
+                class="rounded-[3px] border border-border-gray bg-white px-2 py-1 font-mono text-[11px] font-medium text-black hover:border-smoke focus:outline-none focus:border-black transition cursor-pointer"
+              >
+                <optgroup
+                  v-for="group in SOVEREIGN_COUNTRY_GROUPS"
+                  :key="`s1-grp-${group.id}`"
+                  :label="lang === 'ru' ? group.labelRu : group.labelEn"
+                >
+                  <option
+                    v-for="c in group.countries"
+                    :key="`s1-c-${c.code}`"
+                    :value="c.code"
+                  >
+                    {{ c.code }} {{ lang === 'ru' ? c.nameRu : c.nameEn }}
+                  </option>
+                </optgroup>
+              </select>
+            </div>
+
+            <!-- Segmented Horizon Control (5Y / 10Y / 15Y / Max) -->
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-[10px] uppercase tracking-[0.06em] text-stone-gray shrink-0">
+                {{ lang === 'ru' ? 'Горизонт' : 'Horizon' }}
+              </span>
+              <div
+                role="group"
+                aria-label="Playbook historical horizon"
+                class="inline-flex items-center rounded-[3px] border border-border-gray bg-white p-0.5"
+              >
+                <button
+                  v-for="h in PLAYBOOK_HORIZONS"
+                  :key="`s1-h-${h.code}`"
+                  type="button"
+                  :aria-pressed="columnHorizon === h.code"
+                  @click="emit('update:columnHorizon', h.code)"
+                  :class="[
+                    'px-2 py-0.5 rounded-[2px] font-mono text-[11px] font-medium transition cursor-pointer border-none text-center leading-tight',
+                    columnHorizon === h.code
+                      ? 'bg-black text-white'
+                      : 'bg-transparent text-stone-gray hover:text-black',
+                  ]"
+                >
+                  {{ h.label }}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- 1-Click Country Comparison (when comparing against a sibling column's playbook) -->
@@ -1269,8 +1574,9 @@ onBeforeUnmount(() => {
               {{ lang === 'ru' ? compareSourcePlaybook.title_ru : compareSourcePlaybook.title }}
             </span>
             <select
-              v-model="pickerCountry"
+              :value="pickerCountry"
               aria-label="Choose country for comparison slide"
+              @change="onPickerCountrySelectChange"
               class="rounded-[3px] border border-border-gray bg-white px-2 py-1 font-mono text-[11px] font-medium text-black cursor-pointer"
             >
               <optgroup
@@ -1283,7 +1589,7 @@ onBeforeUnmount(() => {
                   :key="`cmp-${c.code}`"
                   :value="c.code"
                 >
-                  {{ c.code }}  {{ lang === 'ru' ? c.nameRu : c.nameEn }}
+                  {{ c.code }} {{ lang === 'ru' ? c.nameRu : c.nameEn }}
                 </option>
               </optgroup>
             </select>
@@ -1311,41 +1617,103 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- Utilitarian Playbook Index Table -->
-        <div class="flex flex-col divide-y divide-light-gray border-b border-border-gray">
-          <button
-            v-for="pb in playbooks"
-            :key="`col-pb-${pb.id}`"
-            type="button"
-            :disabled="Boolean(executingPlaybookId)"
-            @click="emit('launch-playbook', { playbook: pb, country: pickerCountry })"
-            class="group w-full py-2.5 px-1 flex items-baseline justify-between gap-4 text-left bg-transparent border-none hover:bg-warm-white transition cursor-pointer disabled:opacity-55"
+        <!-- Unified 5-Domain Sovereign Playbook Menu (M0–M12) -->
+        <nav aria-label="Playbooks by macro domain" class="flex flex-col gap-4 border-b border-border-gray pb-4">
+          <div
+            v-for="domain in PLAYBOOK_DOMAINS"
+            :key="`s1-dom-${domain.id}`"
+            class="flex flex-col gap-1"
           >
-            <div class="min-w-0 flex flex-col gap-0.5">
-              <span class="text-[13px] font-medium text-black group-hover:text-chart-cobalt transition-colors">
-                {{ lang === 'ru' ? pb.title_ru : pb.title }}
-              </span>
-              <span class="text-[12px] text-stone-gray line-clamp-1">
-                {{ lang === 'ru' ? pb.subtitle_ru : pb.subtitle }}
-              </span>
+            <div class="px-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-stone-gray">
+              {{ lang === 'ru' ? domain.labelRu : domain.labelEn }}
             </div>
-            <span class="font-mono text-[11px] text-stone-gray shrink-0 group-hover:text-black">
-              {{ executingPlaybookId === pb.id ? 'Running…' : `${pickerCountry} →` }}
-            </span>
-          </button>
-        </div>
 
-        <!-- Saved Reports Quick Pick -->
+            <div class="flex flex-col divide-y divide-light-gray border-t border-light-gray">
+              <button
+                v-for="item in domain.items"
+                :key="`col-pb-${item.playbookId}`"
+                type="button"
+                :disabled="Boolean(executingPlaybookId) || !mergedPlaybooksById.get(item.playbookId)"
+                @click="launchDomainPlaybook(item.playbookId)"
+                class="group w-full py-2 px-1 flex items-baseline justify-between gap-4 text-left bg-transparent border-none hover:bg-warm-white transition cursor-pointer disabled:opacity-55"
+              >
+                <div class="min-w-0 flex items-baseline gap-2.5">
+                  <span
+                    class="shrink-0 font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-[2px] bg-sand border border-border-gray text-graphite"
+                  >
+                    {{ item.code }}
+                  </span>
+                  <div class="min-w-0 flex flex-col gap-0.5">
+                    <span class="text-[13px] font-medium text-black group-hover:text-chart-cobalt transition-colors">
+                      {{
+                        lang === 'ru'
+                          ? (mergedPlaybooksById.get(item.playbookId)?.title_ru ?? item.shortRu)
+                          : (mergedPlaybooksById.get(item.playbookId)?.title ?? item.shortEn)
+                      }}
+                    </span>
+                    <span
+                      v-if="mergedPlaybooksById.get(item.playbookId)"
+                      class="text-[12px] text-stone-gray line-clamp-1"
+                    >
+                      {{
+                        lang === 'ru'
+                          ? mergedPlaybooksById.get(item.playbookId)?.subtitle_ru
+                          : mergedPlaybooksById.get(item.playbookId)?.subtitle
+                      }}
+                    </span>
+                  </div>
+                </div>
+
+                <span class="font-mono text-[11px] text-stone-gray shrink-0 group-hover:text-black">
+                  {{
+                    executingPlaybookId === item.playbookId
+                      ? lang === 'ru'
+                        ? 'Запуск…'
+                        : 'Running…'
+                      : `${pickerCountry} →`
+                  }}
+                </span>
+              </button>
+            </div>
+          </div>
+        </nav>
+
+        <!-- Full Saved Reports List (no 6-item cap, collapsible & scrollable) -->
         <div
           v-if="savedReports.length > 0"
           class="flex flex-col gap-1.5"
         >
-          <span class="font-mono text-[11px] uppercase tracking-[0.06em] text-stone-gray">
-            Recent reports
-          </span>
-          <div class="flex flex-col divide-y divide-light-gray max-h-[180px] overflow-y-auto no-scrollbar border-y border-light-gray">
+          <button
+            type="button"
+            :aria-expanded="savedReportsExpanded"
+            @click="savedReportsExpanded = !savedReportsExpanded"
+            class="w-full flex items-center justify-between gap-2 px-1 py-1 bg-transparent border-none font-mono text-[11px] uppercase tracking-[0.06em] text-stone-gray hover:text-black transition cursor-pointer"
+          >
+            <span>
+              {{ lang === 'ru' ? 'Сохранённые отчёты' : 'Saved reports' }} ({{ savedReports.length }})
+            </span>
+            <svg
+              aria-hidden="true"
+              width="12"
+              height="12"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              :class="['transition-transform duration-150', savedReportsExpanded ? 'rotate-180' : '']"
+            >
+              <path d="M4 6l4 4 4-4" />
+            </svg>
+          </button>
+
+          <div
+            v-if="savedReportsExpanded"
+            class="flex flex-col divide-y divide-light-gray max-h-[260px] overflow-y-auto no-scrollbar border-y border-light-gray"
+          >
             <button
-              v-for="item in savedReports.slice(0, 6)"
+              v-for="item in savedReports"
               :key="`col-rep-${item.id}`"
               type="button"
               @click="emit('select-report', item.id)"
@@ -1422,17 +1790,20 @@ onBeforeUnmount(() => {
           isRefreshingColumn ? 'blur-[2px] opacity-60 pointer-events-none select-none' : '',
         ]"
       >
-        <!-- Unified Tab Header: Draggable Tab Header (⋮⋮ + H1 + Refresh + Tech Info + ×) -->
+        <!-- Unified Tab Header: Draggable Title/Handle + Inline Module/Country/Horizon Selectors + Action Icons -->
         <header
-          :draggable="columnCount > 1"
-          @dragstart="columnCount > 1 && emit('column-drag-start', $event)"
-          @dragend="columnCount > 1 && emit('column-drag-end')"
-          :class="[
-            'shrink-0 flex items-start justify-between gap-2.5 px-4 py-3 border-b border-light-gray bg-warm-white/80',
-            columnCount > 1 ? 'cursor-grab active:cursor-grabbing' : '',
-          ]"
+          class="shrink-0 flex flex-col gap-2 px-4 py-3 border-b border-light-gray bg-warm-white/80"
         >
-            <div class="flex items-start gap-2 min-w-0">
+          <div class="flex items-start justify-between gap-2.5">
+            <div
+              :draggable="columnCount > 1"
+              @dragstart="columnCount > 1 && emit('column-drag-start', $event)"
+              @dragend="columnCount > 1 && emit('column-drag-end')"
+              :class="[
+                'flex items-start gap-2 min-w-0',
+                columnCount > 1 ? 'cursor-grab active:cursor-grabbing' : '',
+              ]"
+            >
               <span
                 v-if="columnCount > 1"
                 aria-hidden="true"
@@ -1499,12 +1870,27 @@ onBeforeUnmount(() => {
                 </svg>
               </button>
 
-              <!-- Tech Info Icon with Hover Popover (Cache status, latency, panels, mode) -->
-              <div class="relative group">
+              <!-- Tech Info Icon with Hover & Click-to-Pin Popover -->
+              <div
+                :ref="(el) => setInfoWrapperRef('tech-info', el)"
+                class="relative group"
+              >
                 <button
                   type="button"
                   aria-label="Technical metadata"
-                  class="relative w-6 h-6 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-help"
+                  :aria-expanded="pinnedInfoKey === 'tech-info'"
+                  :title="
+                    lang === 'ru'
+                      ? 'Техническая информация (клик — закрепить)'
+                      : 'Technical metadata (click to pin)'
+                  "
+                  @click.stop="togglePinnedInfo('tech-info')"
+                  :class="[
+                    'relative w-6 h-6 inline-flex items-center justify-center rounded border-none transition cursor-pointer',
+                    pinnedInfoKey === 'tech-info'
+                      ? 'bg-black text-white opacity-100'
+                      : 'bg-transparent text-stone-gray opacity-55 hover:opacity-100 hover:text-black',
+                  ]"
                 >
                   <svg
                     aria-hidden="true"
@@ -1531,17 +1917,23 @@ onBeforeUnmount(() => {
                   ></span>
                 </button>
 
-                <!-- Hover Technical Info Popover -->
+                <!-- Hover / Pinned Technical Info Popover -->
                 <div
                   role="tooltip"
-                  class="invisible opacity-0 pointer-events-none group-hover:visible group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:visible group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity duration-150 absolute right-0 top-full pt-1.5 z-30"
+                  @click.stop
+                  :class="[
+                    'transition-opacity duration-150 absolute right-0 top-full pt-1.5',
+                    pinnedInfoKey === 'tech-info'
+                      ? 'visible opacity-100 pointer-events-auto z-40'
+                      : 'invisible opacity-0 pointer-events-none z-30 group-hover:visible group-hover:opacity-100 group-hover:pointer-events-auto group-hover:z-40 group-focus-within:visible group-focus-within:opacity-100 group-focus-within:pointer-events-auto group-focus-within:z-40',
+                  ]"
                 >
                   <div
                     class="w-[230px] rounded-[3px] border border-silver bg-white p-2.5 shadow-md font-mono text-[10.5px] text-charcoal select-text flex flex-col gap-1.5"
                   >
                   <div class="flex items-center justify-between gap-2 pb-1 border-b border-light-gray">
                     <span class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold">
-                      Technical Info
+                      {{ lang === 'ru' ? 'Техническая информация' : 'Technical Info' }}
                     </span>
                     <span class="text-stone-gray text-[9.5px]">
                       {{ report.charts.length }}
@@ -1598,6 +1990,87 @@ onBeforeUnmount(() => {
                 </svg>
               </button>
             </div>
+          </div>
+
+          <!-- Compact Inline Context Selectors: [Module M0–M12 ▾] [Country ▾] [Horizon 5Y/10Y/15Y/Max ▾] -->
+          <div
+            class="flex flex-wrap items-center gap-1.5"
+            @click.stop
+            @mousedown.stop="emit('activate')"
+          >
+            <select
+              :value="matchedPlaybook?.id ?? ''"
+              :disabled="isRefreshingColumn || isStreaming"
+              :aria-label="lang === 'ru' ? 'Выбрать модуль' : 'Select playbook module'"
+              @click.stop
+              @mousedown.stop="emit('activate')"
+              @change="onState3ModuleChange"
+              class="max-w-[200px] sm:max-w-[235px] truncate rounded-[3px] border border-border-gray bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-black hover:border-smoke focus:outline-none focus:border-black transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <option v-if="!matchedPlaybook" value="" disabled>
+                {{ lang === 'ru' ? 'Модуль…' : 'Module…' }}
+              </option>
+              <optgroup
+                v-for="domain in PLAYBOOK_DOMAINS"
+                :key="`s3-dom-${domain.id}`"
+                :label="lang === 'ru' ? domain.labelRu : domain.labelEn"
+              >
+                <option
+                  v-for="item in domain.items"
+                  :key="`s3-pb-${item.playbookId}`"
+                  :value="item.playbookId"
+                >
+                  {{ item.code }} · {{
+                    lang === 'ru'
+                      ? (mergedPlaybooksById.get(item.playbookId)?.title_ru ?? item.shortRu)
+                      : (mergedPlaybooksById.get(item.playbookId)?.title ?? item.shortEn)
+                  }}
+                </option>
+              </optgroup>
+            </select>
+
+            <select
+              :value="columnCountry"
+              :disabled="isRefreshingColumn || isStreaming"
+              :aria-label="lang === 'ru' ? 'Выбрать страну' : 'Select sovereign country'"
+              @click.stop
+              @mousedown.stop="emit('activate')"
+              @change="onState3CountryChange"
+              class="rounded-[3px] border border-border-gray bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-black hover:border-smoke focus:outline-none focus:border-black transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <optgroup
+                v-for="group in SOVEREIGN_COUNTRY_GROUPS"
+                :key="`s3-cgrp-${group.id}`"
+                :label="lang === 'ru' ? group.labelRu : group.labelEn"
+              >
+                <option
+                  v-for="c in group.countries"
+                  :key="`s3-c-${c.code}`"
+                  :value="c.code"
+                >
+                  {{ c.code }} {{ lang === 'ru' ? c.nameRu : c.nameEn }}
+                </option>
+              </optgroup>
+            </select>
+
+            <select
+              :value="columnHorizon"
+              :disabled="isRefreshingColumn || isStreaming"
+              :aria-label="lang === 'ru' ? 'Выбрать горизонт' : 'Select time horizon'"
+              @click.stop
+              @mousedown.stop="emit('activate')"
+              @change="onState3HorizonChange"
+              class="rounded-[3px] border border-border-gray bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-black hover:border-smoke focus:outline-none focus:border-black transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <option
+                v-for="h in PLAYBOOK_HORIZONS"
+                :key="`s3-h-${h.code}`"
+                :value="h.code"
+              >
+                {{ h.label }}
+              </option>
+            </select>
+          </div>
         </header>
 
       <!-- Vertical Chart Stack + ReportLineagePanel Below -->
@@ -1652,20 +2125,32 @@ onBeforeUnmount(() => {
 
                   <!-- Subtle Borderless Info + Export + Expand Icon Buttons -->
                   <div class="flex items-center gap-0.5 shrink-0 -mt-0.5">
-                    <!-- Chart Source, Reading Guide & Diagnostics Info Icon + Hover Popover -->
+                    <!-- Chart Source, Reading Guide & Diagnostics Info Icon + Hover/Click-to-Pin Popover -->
                     <div
                       v-if="
                         chart.source ||
                         getChartDiagnosticBadges(chart, origIdx).length > 0 ||
                         getChartHowToReadLines(chart, origIdx).length > 0
                       "
+                      :ref="(el) => setInfoWrapperRef(`chart-info:${chartDomKey(chart, origIdx)}`, el)"
                       class="relative group"
-                      @click.stop
                     >
                       <button
                         type="button"
                         aria-label="Chart info"
-                        class="w-6 h-6 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray opacity-55 hover:opacity-100 hover:text-black transition cursor-help"
+                        :aria-expanded="pinnedInfoKey === `chart-info:${chartDomKey(chart, origIdx)}`"
+                        :title="
+                          lang === 'ru'
+                            ? 'Как читать, источник и диагностика (клик — закрепить)'
+                            : 'How to read, source & diagnostics (click to pin)'
+                        "
+                        @click.stop="togglePinnedInfo(`chart-info:${chartDomKey(chart, origIdx)}`)"
+                        :class="[
+                          'w-6 h-6 inline-flex items-center justify-center rounded border-none transition cursor-pointer',
+                          pinnedInfoKey === `chart-info:${chartDomKey(chart, origIdx)}`
+                            ? 'bg-black text-white opacity-100'
+                            : 'bg-transparent text-stone-gray opacity-55 hover:opacity-100 hover:text-black',
+                        ]"
                       >
                         <svg
                           aria-hidden="true"
@@ -1686,7 +2171,13 @@ onBeforeUnmount(() => {
 
                       <div
                         role="tooltip"
-                        class="invisible opacity-0 pointer-events-none group-hover:visible group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:visible group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity duration-150 absolute right-0 top-full pt-1.5 z-30"
+                        @click.stop
+                        :class="[
+                          'transition-opacity duration-150 absolute right-0 top-full pt-1.5',
+                          pinnedInfoKey === `chart-info:${chartDomKey(chart, origIdx)}`
+                            ? 'visible opacity-100 pointer-events-auto z-40'
+                            : 'invisible opacity-0 pointer-events-none z-30 group-hover:visible group-hover:opacity-100 group-hover:pointer-events-auto group-hover:z-40 group-focus-within:visible group-focus-within:opacity-100 group-focus-within:pointer-events-auto group-focus-within:z-40',
+                        ]"
                       >
                         <div
                           class="w-[300px] sm:w-[328px] rounded-[3px] border border-silver bg-white p-2.5 shadow-md font-mono text-[10.5px] text-charcoal select-text flex flex-col gap-2"
@@ -1698,7 +2189,7 @@ onBeforeUnmount(() => {
                           <span
                             class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
                           >
-                            How to read
+                            {{ lang === 'ru' ? 'Как читать' : 'How to read' }}
                           </span>
                           <div class="flex flex-col gap-1 font-sans text-[11px] leading-[1.38] text-charcoal">
                             <div
@@ -1725,7 +2216,7 @@ onBeforeUnmount(() => {
                           <span
                             class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
                           >
-                            Source
+                            {{ lang === 'ru' ? 'Источник' : 'Source' }}
                           </span>
                           <span class="leading-snug text-black break-words">
                             {{ chart.source }}
@@ -1744,7 +2235,7 @@ onBeforeUnmount(() => {
                           <span
                             class="uppercase tracking-[0.06em] text-stone-gray text-[9.5px] font-semibold"
                           >
-                            Diagnostics
+                            {{ lang === 'ru' ? 'Диагностика' : 'Diagnostics' }}
                           </span>
                           <div class="flex flex-wrap items-center gap-1">
                             <span
@@ -1765,7 +2256,11 @@ onBeforeUnmount(() => {
                     </div>
 
                     <!-- Unified Export Dropdown (PNG / SVG / CSV) -->
-                    <div class="relative" @click.stop>
+                    <div
+                      :ref="(el) => setExportWrapperRef(chartDomKey(chart, origIdx), el)"
+                      class="relative"
+                      @click.stop
+                    >
                       <button
                         type="button"
                         aria-label="Export chart"
@@ -2114,6 +2609,7 @@ onBeforeUnmount(() => {
       :chart="lightboxChart"
       :prepared-chart="lightboxPreparedChart"
       :chart-index="lightboxChartIndex ?? 0"
+      :total-charts="report?.charts?.length ?? 1"
       :option="lightboxOption"
       :engine="
         lightboxChart && lightboxChartIndex !== null
@@ -2164,7 +2660,21 @@ onBeforeUnmount(() => {
           ? hasPanelGroupSibling(report.charts, lightboxChart, lightboxChartIndex)
           : false
       "
+      :how-to-read-lines="
+        lightboxChart && lightboxChartIndex !== null
+          ? getChartHowToReadLines(lightboxChart, lightboxChartIndex)
+          : []
+      "
+      :diagnostic-badges="
+        lightboxChart && lightboxChartIndex !== null
+          ? getChartDiagnosticBadges(lightboxChart, lightboxChartIndex)
+          : []
+      "
+      :lang="lang"
+      :copied-export-token="copiedExportKey"
       @close="closeChartLightbox"
+      @prev-chart="goToPrevLightboxChart"
+      @next-chart="goToNextLightboxChart"
       @update:engine="
         (next) =>
           lightboxChart &&
@@ -2212,6 +2722,18 @@ onBeforeUnmount(() => {
           lightboxChart &&
           lightboxChartIndex !== null &&
           exportChartSvg(lightboxChart, lightboxChartIndex)
+      "
+      @copy-svg="
+        () =>
+          lightboxChart &&
+          lightboxChartIndex !== null &&
+          copyChartSvg(lightboxChart, lightboxChartIndex)
+      "
+      @copy-csv="
+        () =>
+          lightboxChart &&
+          lightboxChartIndex !== null &&
+          copyChartCsv(lightboxChart, lightboxChartIndex)
       "
       @focus-panel-group="
         (pg) => {

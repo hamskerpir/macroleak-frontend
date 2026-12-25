@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import {
-  FALLBACK_PLAYBOOKS,
   SOVEREIGN_COUNTRY_GROUPS,
   type PlaybookInfo,
   type PlaybookLanguage,
   type SovereignCountryCode,
-  type PeerComparatorCode,
 } from '@/api/playbooks'
+import {
+  PLAYBOOK_DOMAINS,
+  PLAYBOOK_HORIZONS,
+  mergePlaybooksMap,
+} from '@/constants/playbookDomains'
 
-export type { SovereignCountryCode, PeerComparatorCode }
+export type { SovereignCountryCode }
 export type PlaybookHorizonCode = '5y' | '10y' | '15y' | 'max'
 
 export interface SidebarReportItem {
@@ -19,148 +22,10 @@ export interface SidebarReportItem {
   deletable?: boolean
 }
 
-interface PlaybookDomainItem {
-  playbookId: string
-  code: string
-  shortEn: string
-  shortRu: string
-}
-
-interface PlaybookDomainGroup {
-  id: string
-  labelEn: string
-  labelRu: string
-  items: PlaybookDomainItem[]
-}
-
-const PLAYBOOK_HORIZONS: Array<{ code: PlaybookHorizonCode; label: string }> = [
-  { code: '5y', label: '5Y' },
-  { code: '10y', label: '10Y' },
-  { code: '15y', label: '15Y' },
-  { code: 'max', label: 'Max' },
-]
-
-const PLAYBOOK_DOMAINS: PlaybookDomainGroup[] = [
-  {
-    id: 'overview',
-    labelEn: 'Overview',
-    labelRu: 'Обзор',
-    items: [
-      {
-        playbookId: 'm0_regime_matrix',
-        code: 'M0',
-        shortEn: 'Regime Matrix',
-        shortRu: 'Матрица режимов',
-      },
-    ],
-  },
-  {
-    id: 'prices-real',
-    labelEn: 'Prices & Real Economy',
-    labelRu: 'Цены и реальный сектор',
-    items: [
-      {
-        playbookId: 'm1_tot_rgdi',
-        code: 'M1',
-        shortEn: 'ToT & RGDI',
-        shortRu: 'ToT и RGDI',
-      },
-      {
-        playbookId: 'm2_conflict_inflation',
-        code: 'M2',
-        shortEn: 'Conflict Inflation',
-        shortRu: 'Конфликтная инфляция',
-      },
-      {
-        playbookId: 'm3_labor_share',
-        code: 'M3',
-        shortEn: 'Labor Share',
-        shortRu: 'Доля труда',
-      },
-    ],
-  },
-  {
-    id: 'balances-money',
-    labelEn: 'Balances & Money',
-    labelRu: 'Балансы и деньги',
-    items: [
-      {
-        playbookId: 'm4_godley_snowball',
-        code: 'M4',
-        shortEn: 'Godley & Debt',
-        shortRu: 'Годли и госдолг',
-      },
-      {
-        playbookId: 'm5_credit_housing',
-        code: 'M5',
-        shortEn: 'Credit & Housing',
-        shortRu: 'Кредит и жильё',
-      },
-      {
-        playbookId: 'm6_yield_taylor',
-        code: 'M6',
-        shortEn: 'Yield & Taylor',
-        shortRu: 'Кривая и Тейлор',
-      },
-    ],
-  },
-  {
-    id: 'cycle-long-run',
-    labelEn: 'Cycle & Long-Run',
-    labelRu: 'Цикл и долгий рост',
-    items: [
-      {
-        playbookId: 'm7_cycle_markov',
-        code: 'M7',
-        shortEn: 'Cycle & Markov',
-        shortRu: 'Цикл и Марков',
-      },
-      {
-        playbookId: 'm8_competitiveness_bop',
-        code: 'M8',
-        shortEn: 'REER & BoP',
-        shortRu: 'REER и BoP',
-      },
-      {
-        playbookId: 'm9_cofog_crowding',
-        code: 'M9',
-        shortEn: 'COFOG & Crowding',
-        shortRu: 'COFOG и вытеснение',
-      },
-      {
-        playbookId: 'm10_demographics_solow',
-        code: 'M10',
-        shortEn: 'Solow & Demo',
-        shortRu: 'Солоу и демография',
-      },
-    ],
-  },
-  {
-    id: 'labor-tax-structure',
-    labelEn: 'Labor & Tax Structure',
-    labelRu: 'Рынок труда и налоги',
-    items: [
-      {
-        playbookId: 'm11_hidden_labor_slack',
-        code: 'M11',
-        shortEn: 'Beveridge & Slack',
-        shortRu: 'Беверидж и резерв труда',
-      },
-      {
-        playbookId: 'm12_tax_scale_tfp',
-        code: 'M12',
-        shortEn: 'Tax Wedge & Firm Scale',
-        shortRu: 'Налоги, ИП и масштаб фирм',
-      },
-    ],
-  },
-]
-
 const props = defineProps<{
   open: boolean
   playbooks: PlaybookInfo[]
   selectedCountry: SovereignCountryCode
-  selectedPeer: PeerComparatorCode
   selectedHorizon: PlaybookHorizonCode
   lang: PlaybookLanguage
   executingPlaybookId: string | null
@@ -172,7 +37,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:open', value: boolean): void
   (e: 'update:selectedCountry', value: SovereignCountryCode): void
-  (e: 'update:selectedPeer', value: PeerComparatorCode): void
   (e: 'update:selectedHorizon', value: PlaybookHorizonCode): void
   (e: 'update:lang', value: PlaybookLanguage): void
   (e: 'launch-playbook', playbook: PlaybookInfo): void
@@ -182,16 +46,7 @@ const emit = defineEmits<{
 
 const savedReportsOpen = ref(false)
 
-const playbooksById = computed(() => {
-  const map = new Map<string, PlaybookInfo>()
-  for (const pb of FALLBACK_PLAYBOOKS) {
-    map.set(pb.id, pb)
-  }
-  for (const pb of props.playbooks) {
-    map.set(pb.id, pb)
-  }
-  return map
-})
+const playbooksById = computed(() => mergePlaybooksMap(props.playbooks))
 
 const resolvePlaybook = (id: string): PlaybookInfo | undefined => playbooksById.value.get(id)
 
@@ -216,11 +71,6 @@ const handleSelectReport = (id: string) => {
 const onCountryChange = (event: Event) => {
   const value = (event.target as HTMLSelectElement).value as SovereignCountryCode
   emit('update:selectedCountry', value)
-}
-
-const onPeerChange = (event: Event) => {
-  const value = (event.target as HTMLSelectElement).value as PeerComparatorCode
-  emit('update:selectedPeer', value)
 }
 
 const playbookTooltip = (id: string): string => {
@@ -277,7 +127,7 @@ const playbookTooltip = (id: string): string => {
 
     <!-- Scrollable Navigator Body -->
     <div class="flex-1 min-h-0 overflow-y-auto flex flex-col">
-      <!-- 1. Global Context Switcher: Country | Peer | Horizon | Lang -->
+      <!-- 1. Global Context Switcher: Country | Horizon | Lang -->
       <section
         aria-label="Global macro context"
         class="px-3 py-2.5 border-b border-border-gray/80 bg-warm-white/70 flex flex-col gap-2 shrink-0"
@@ -333,38 +183,6 @@ const playbookTooltip = (id: string): string => {
           </select>
         </div>
 
-        <!-- Peer Row -->
-        <div class="flex flex-col gap-1">
-          <label
-            for="workbench-peer-select"
-            class="font-mono text-[9.5px] uppercase tracking-[0.08em] text-stone-gray"
-          >
-            {{ lang === 'ru' ? 'Ориентир' : 'Peer' }}
-          </label>
-          <select
-            id="workbench-peer-select"
-            aria-label="Peer comparator economy"
-            :value="selectedPeer"
-            @change="onPeerChange"
-            class="w-full rounded-[3px] border border-border-gray bg-white px-2 py-1 font-mono text-[11px] font-medium text-black hover:border-smoke focus:outline-none focus:border-black transition cursor-pointer"
-          >
-            <optgroup
-              v-for="group in SOVEREIGN_COUNTRY_GROUPS"
-              :key="`peer-${group.id}`"
-              :label="lang === 'ru' ? group.labelRu : group.labelEn"
-            >
-              <option
-                v-for="c in group.countries"
-                :key="`peer-${c.code}`"
-                :value="c.code"
-                :disabled="selectedCountry === c.code"
-              >
-                {{ c.code }}  {{ lang === 'ru' ? c.nameRu : c.nameEn }}
-              </option>
-            </optgroup>
-          </select>
-        </div>
-
         <!-- Horizon Row -->
         <div class="flex flex-col gap-1 min-w-0">
           <span class="font-mono text-[9.5px] uppercase tracking-[0.08em] text-stone-gray">
@@ -394,7 +212,7 @@ const playbookTooltip = (id: string): string => {
         </div>
       </section>
 
-      <!-- 2. 11 Sovereign Playbooks Grouped into 4 Macro Domains -->
+      <!-- 2. 13 Sovereign Playbooks Grouped into 5 Macro Domains -->
       <nav aria-label="Sovereign playbooks by domain" class="px-2 py-2.5 flex flex-col gap-3">
         <div v-for="domain in PLAYBOOK_DOMAINS" :key="domain.id" class="flex flex-col gap-0.5">
           <div

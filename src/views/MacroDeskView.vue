@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import ReportColumn from '@/components/ReportColumn.vue'
 import WorkbenchSidebar, {
   type SovereignCountryCode,
-  type PeerComparatorCode,
   type PlaybookHorizonCode,
   type SidebarReportItem,
 } from '@/components/WorkbenchSidebar.vue'
@@ -45,7 +44,6 @@ interface WorkspaceColumn {
   id: string
   reportId: string | null
   country: SovereignCountryCode
-  peer: PeerComparatorCode
   horizon: PlaybookHorizonCode
   horizonCustomized: boolean
   lastPlaybookId: string | null
@@ -59,14 +57,13 @@ const makeColumn = (
   init?: Partial<
     Pick<
       WorkspaceColumn,
-      'country' | 'peer' | 'horizon' | 'horizonCustomized' | 'reportId' | 'lastPlaybookId'
+      'country' | 'horizon' | 'horizonCustomized' | 'reportId' | 'lastPlaybookId'
     >
   >,
 ): WorkspaceColumn => ({
   id: `slide-${columnSeq++}`,
   reportId: init?.reportId ?? null,
   country: init?.country ?? 'CZ',
-  peer: init?.peer ?? 'EA',
   horizon: init?.horizon ?? '10y',
   horizonCustomized: init?.horizonCustomized ?? false,
   lastPlaybookId: init?.lastPlaybookId ?? null,
@@ -75,7 +72,7 @@ const makeColumn = (
   executingPlaybookId: null,
 })
 
-const columns = ref<WorkspaceColumn[]>([makeColumn({ country: 'CZ', peer: 'EA', horizon: '10y' })])
+const columns = ref<WorkspaceColumn[]>([makeColumn({ country: 'CZ', horizon: '10y' })])
 const activeColumnId = ref<string>(columns.value[0]!.id)
 
 const activeColumn = computed<WorkspaceColumn>(
@@ -118,7 +115,6 @@ const activateColumn = (colId: string, scrollIntoView = false) => {
   if (!col) return
   activeColumnId.value = col.id
   selectedCountry.value = col.country
-  selectedPeer.value = col.peer
   selectedPlaybookHorizon.value = col.horizon
   if (scrollIntoView) {
     void nextTick(() => scrollToColumn(col.id))
@@ -135,20 +131,13 @@ const addComparisonColumn = (opts?: {
   afterColumnId?: string
   country?: SovereignCountryCode
   horizon?: PlaybookHorizonCode
-}) => {
+}): WorkspaceColumn => {
   const refCol = opts?.afterColumnId
     ? columns.value.find((c) => c.id === opts.afterColumnId) ?? activeColumn.value
     : activeColumn.value
   const nextCountry = opts?.country ?? pickCompareCountry(refCol.country)
-  const nextPeer: PeerComparatorCode =
-    refCol.peer && refCol.peer !== nextCountry
-      ? refCol.peer
-      : nextCountry === 'EA'
-        ? 'DE'
-        : 'EA'
   const nextCol = makeColumn({
     country: nextCountry,
-    peer: nextPeer,
     horizon: opts?.horizon ?? refCol.horizon,
     horizonCustomized: Boolean(opts?.horizon) || refCol.horizonCustomized,
   })
@@ -171,6 +160,7 @@ const addComparisonColumn = (opts?: {
     scrollToColumn(nextCol.id)
     resizeAllColumnCharts()
   })
+  return columns.value.find((c) => c.id === nextCol.id) ?? nextCol
 }
 
 const closeColumn = (colId: string) => {
@@ -238,13 +228,27 @@ const onColumnDragEnd = () => {
 }
 
 // =========================================================================
-// Sovereign Playbook Context (`M0` + `M1`..`M10`)
+// Sovereign Playbook Context (`M0` + `M1`..`M12`)
 // =========================================================================
-const DEFAULT_MATRIX_PEERS: SovereignCountryCode[] = ['CZ', 'PL', 'DE', 'EA', 'US']
+const M0_CEE_CODES = new Set<string>(['CZ', 'PL', 'HU', 'SK'])
+const M0_NORDIC_CODES = new Set<string>(['SE', 'DK', 'NO'])
+const M0_EA_CODES = new Set<string>([
+  'EA',
+  'DE',
+  'FR',
+  'IT',
+  'ES',
+  'NL',
+  'AT',
+  'BE',
+  'FI',
+  'IE',
+  'PT',
+  'GR',
+])
 
 const playbooks = ref<PlaybookInfo[]>(FALLBACK_PLAYBOOKS)
 const selectedCountry = ref<SovereignCountryCode>('CZ')
-const selectedPeer = ref<PeerComparatorCode>('EA')
 const selectedPlaybookHorizon = ref<PlaybookHorizonCode>('10y')
 const playbookLang = ref<PlaybookLanguage>('en')
 
@@ -264,17 +268,7 @@ const recordReportCacheHeader = (reportId: string, header: string | null) => {
 
 const selectPlaybookCountry = (code: SovereignCountryCode) => {
   selectedCountry.value = code
-  if (selectedPeer.value === code) {
-    selectedPeer.value = code === 'EA' ? 'DE' : 'EA'
-  }
   activeColumn.value.country = selectedCountry.value
-  activeColumn.value.peer = selectedPeer.value
-}
-
-const selectPlaybookPeer = (peer: PeerComparatorCode) => {
-  if (peer === selectedCountry.value) return
-  selectedPeer.value = peer
-  activeColumn.value.peer = peer
 }
 
 const selectPlaybookHorizon = (horizon: PlaybookHorizonCode) => {
@@ -286,24 +280,27 @@ const selectPlaybookHorizon = (horizon: PlaybookHorizonCode) => {
 const effectivePeersForPlaybook = (
   pb: PlaybookInfo,
   country: SovereignCountryCode,
-  peer: PeerComparatorCode,
 ): string[] => {
   if (pb.module_code === 'MATRIX' || pb.id === 'm0_regime_matrix') {
-    const basePool = pb.default_peers?.length ? pb.default_peers : DEFAULT_MATRIX_PEERS
-    const ordered: string[] = []
-    if (peer && peer !== country) {
-      ordered.push(peer)
+    let basket: SovereignCountryCode[]
+    if (M0_CEE_CODES.has(country)) {
+      basket = ['PL', 'DE', 'EA', 'US', 'CZ']
+    } else if (M0_NORDIC_CODES.has(country)) {
+      basket = ['SE', 'DK', 'DE', 'EA', 'US']
+    } else if (M0_EA_CODES.has(country)) {
+      basket = ['DE', 'FR', 'EA', 'US', 'IT']
+    } else {
+      basket = ['US', 'EA', 'DE', 'UK', 'JP']
     }
-    for (const code of [...basePool, ...DEFAULT_MATRIX_PEERS]) {
-      if (code !== country && !ordered.includes(code)) {
-        ordered.push(code)
-      }
-      if (ordered.length >= 4) break
-    }
-    return ordered
+    return basket.filter((c) => c !== country).slice(0, 4)
   }
-  const candidate = peer !== country ? peer : country === 'EA' ? 'DE' : 'EA'
-  return [candidate]
+  if (pb.module_code === 'M8' || pb.id === 'm8_competitiveness_bop') {
+    return country === 'EA' ? ['DE'] : ['EA']
+  }
+  if (pb.module_code === 'M12' || pb.id === 'm12_tax_scale_tfp') {
+    return country === 'DE' ? ['EA'] : ['DE']
+  }
+  return [country === 'EA' ? 'DE' : 'EA']
 }
 
 const loadPlaybooks = async () => {
@@ -460,7 +457,6 @@ const launchPlaybookForColumn = async (
   playbook: PlaybookInfo,
   opts?: {
     country?: SovereignCountryCode
-    peer?: PeerComparatorCode
     horizon?: PlaybookHorizonCode
     overrideCacheMode?: CacheMode
   },
@@ -468,12 +464,6 @@ const launchPlaybookForColumn = async (
   if (col.executingPlaybookId || loading.value) return
   if (opts?.country) {
     col.country = opts.country
-    if (col.peer === opts.country) {
-      col.peer = opts.country === 'EA' ? 'DE' : 'EA'
-    }
-  }
-  if (opts?.peer && opts.peer !== col.country) {
-    col.peer = opts.peer
   }
   if (opts?.horizon) {
     col.horizon = opts.horizon
@@ -483,7 +473,6 @@ const launchPlaybookForColumn = async (
   }
   if (col.id === activeColumnId.value) {
     selectedCountry.value = col.country
-    selectedPeer.value = col.peer
     selectedPlaybookHorizon.value = col.horizon
   }
 
@@ -501,7 +490,7 @@ const launchPlaybookForColumn = async (
       playbook.id,
       {
         country: col.country,
-        peers: effectivePeersForPlaybook(playbook, col.country, col.peer),
+        peers: effectivePeersForPlaybook(playbook, col.country),
         horizon: col.horizon,
         lang: playbookLang.value,
         persist: true,
@@ -530,6 +519,41 @@ const launchPlaybookForColumn = async (
 
 const launchPlaybook = (playbook: PlaybookInfo) => {
   void launchPlaybookForColumn(activeColumn.value, playbook)
+}
+
+const handleDrilldownPlaybook = (
+  col: WorkspaceColumn,
+  playbook: PlaybookInfo,
+  country: SovereignCountryCode,
+  horizon?: PlaybookHorizonCode,
+) => {
+  const effectiveHorizon = horizon ?? col.horizon
+  if (columns.value.length < 4) {
+    const targetCol = addComparisonColumn({
+      afterColumnId: col.id,
+      country,
+      horizon: effectiveHorizon,
+    })
+    void launchPlaybookForColumn(targetCol, playbook, {
+      country,
+      horizon: effectiveHorizon,
+    })
+    return
+  }
+  const colIdx = columns.value.findIndex((c) => c.id === col.id)
+  const adjacent = [columns.value[colIdx + 1], columns.value[colIdx - 1]].filter(
+    (c): c is WorkspaceColumn => Boolean(c),
+  )
+  const targetCol =
+    adjacent.find((c) => getColumnMatchedPlaybook(c)?.id !== 'm0_regime_matrix') ??
+    columns.value[colIdx + 1] ??
+    columns.value[colIdx - 1] ??
+    col
+  activateColumn(targetCol.id, true)
+  void launchPlaybookForColumn(targetCol, playbook, {
+    country,
+    horizon: effectiveHorizon,
+  })
 }
 
 const refreshColumnPlaybook = (col: WorkspaceColumn) => {
@@ -730,10 +754,6 @@ const handleRoutePlaybookQuery = () => {
   if (qCountry && isSovereignCountryCode(qCountry)) {
     selectPlaybookCountry(qCountry)
   }
-  const qPeer = readQueryString(route.query.peer)?.toUpperCase()
-  if (qPeer && isSovereignCountryCode(qPeer)) {
-    selectPlaybookPeer(qPeer)
-  }
   const qHorizon = readQueryString(route.query.horizon)?.toLowerCase()
   if (qHorizon && isPlaybookHorizonCode(qHorizon)) {
     selectPlaybookHorizon(qHorizon)
@@ -755,14 +775,14 @@ const handleRoutePlaybookQuery = () => {
 }
 
 watch(
-  () => [route.query.playbook, route.query.country, route.query.peer, route.query.horizon],
+  () => [route.query.playbook, route.query.country, route.query.horizon],
   () => {
     handleRoutePlaybookQuery()
   },
 )
 
 // =========================================================================
-// URL Slide State Sync (`?s=m1_tot_rgdi:CZ:10y:EA,m1_tot_rgdi:DE:10y:EA`) & ⌘K
+// URL Slide State Sync (`?s=m1_tot_rgdi:CZ:10y,m1_tot_rgdi:DE:10y`)
 // =========================================================================
 let isRestoringFromUrl = false
 
@@ -770,7 +790,7 @@ const encodeSlidesQuery = (): string => {
   const parts: string[] = []
   for (const col of columns.value) {
     if (col.lastPlaybookId) {
-      parts.push(`${col.lastPlaybookId}:${col.country}:${col.horizon}:${col.peer}`)
+      parts.push(`${col.lastPlaybookId}:${col.country}:${col.horizon}`)
     } else if (col.reportId) {
       parts.push(`rep:${col.reportId}`)
     }
@@ -798,7 +818,7 @@ watch(
     columns.value
       .map(
         (c) =>
-          `${c.id}|${c.lastPlaybookId ?? ''}|${c.reportId ?? ''}|${c.country}|${c.peer}|${c.horizon}`,
+          `${c.id}|${c.lastPlaybookId ?? ''}|${c.reportId ?? ''}|${c.country}|${c.horizon}`,
       )
       .join(';'),
   () => {
@@ -817,20 +837,31 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
   if (tokens.length === 0) return false
 
   isRestoringFromUrl = true
+  let hasRestored = false
   try {
     const builtCols: WorkspaceColumn[] = []
-    const tasks: Array<Promise<void>> = []
+    type PendingRestoreAction =
+      | { kind: 'report'; colId: string; repId: string }
+      | {
+          kind: 'playbook'
+          colId: string
+          pb: PlaybookInfo
+          country: SovereignCountryCode
+          horizon?: PlaybookHorizonCode
+        }
+    const pendingActions: PendingRestoreAction[] = []
 
     for (const tok of tokens) {
       if (tok.startsWith('rep:')) {
         const repId = tok.slice(4).trim()
         if (!repId) continue
-        const col = makeColumn({ country: selectedCountry.value, peer: selectedPeer.value, horizon: selectedPlaybookHorizon.value })
+        const col = makeColumn({ country: selectedCountry.value, horizon: selectedPlaybookHorizon.value })
         builtCols.push(col)
-        tasks.push(selectReportForColumn(col, repId))
+        pendingActions.push({ kind: 'report', colId: col.id, repId })
         continue
       }
-      const [pbIdRaw, countryRaw, horizonRaw, peerRaw] = tok.split(':')
+      const [pbIdRaw, countryRaw, horizonRaw, _peerRaw] = tok.split(':')
+      void _peerRaw
       const pbId = (pbIdRaw || '').trim().toLowerCase()
       const pb = playbooks.value.find(
         (p) => p.id.toLowerCase() === pbId || p.module_code.toLowerCase() === pbId,
@@ -847,45 +878,53 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
       const effHorizon: PlaybookHorizonCode = hasExplicitHorizon
         ? (horizonRaw!.trim().toLowerCase() as PlaybookHorizonCode)
         : resolvePlaybookDefaultHorizon(pb, '10y')
-      const pCode = peerRaw?.trim().toUpperCase()
-      const defaultPbPeer = pb.default_peers?.[0]?.toUpperCase()
-      const fallbackPeer: PeerComparatorCode =
-        defaultPbPeer && isSovereignCountryCode(defaultPbPeer) && defaultPbPeer !== effCountry
-          ? defaultPbPeer
-          : effCountry === 'EA'
-            ? 'DE'
-            : 'EA'
-      const effPeer: PeerComparatorCode =
-        pCode && isSovereignCountryCode(pCode) && pCode !== effCountry ? pCode : fallbackPeer
       const col = makeColumn({
         country: effCountry,
-        peer: effPeer,
         horizon: effHorizon,
         horizonCustomized: hasExplicitHorizon,
         lastPlaybookId: pb.id,
       })
       builtCols.push(col)
-      tasks.push(
-        launchPlaybookForColumn(col, pb, {
-          country: effCountry,
-          peer: effPeer,
-          horizon: hasExplicitHorizon ? effHorizon : undefined,
-        }),
-      )
+      pendingActions.push({
+        kind: 'playbook',
+        colId: col.id,
+        pb,
+        country: effCountry,
+        horizon: hasExplicitHorizon ? effHorizon : undefined,
+      })
     }
 
     if (builtCols.length > 0) {
       columns.value = builtCols
-      activeColumnId.value = builtCols[0]!.id
-      selectedCountry.value = builtCols[0]!.country
-      selectedPeer.value = builtCols[0]!.peer
-      selectedPlaybookHorizon.value = builtCols[0]!.horizon
+      activeColumnId.value = columns.value[0]!.id
+      selectedCountry.value = columns.value[0]!.country
+      selectedPlaybookHorizon.value = columns.value[0]!.horizon
+      hasRestored = true
+
+      const tasks: Array<Promise<void>> = []
+      for (const act of pendingActions) {
+        const reactiveCol = columns.value.find((c) => c.id === act.colId)
+        if (!reactiveCol) continue
+        if (act.kind === 'report') {
+          tasks.push(selectReportForColumn(reactiveCol, act.repId))
+        } else {
+          tasks.push(
+            launchPlaybookForColumn(reactiveCol, act.pb, {
+              country: act.country,
+              horizon: act.horizon,
+            }),
+          )
+        }
+      }
       await Promise.allSettled(tasks)
       return true
     }
     return false
   } finally {
     isRestoringFromUrl = false
+    if (hasRestored) {
+      syncSlidesToUrl()
+    }
   }
 }
 
@@ -928,7 +967,6 @@ onBeforeUnmount(() => {
       v-model:open="isSidebarOpen"
       :playbooks="playbooks"
       :selected-country="selectedCountry"
-      :selected-peer="selectedPeer"
       :selected-horizon="selectedPlaybookHorizon"
       :lang="playbookLang"
       :executing-playbook-id="activeColumn.executingPlaybookId"
@@ -936,7 +974,6 @@ onBeforeUnmount(() => {
       :reports="sidebarReports"
       :active-report-id="activeColumn.reportId"
       @update:selected-country="selectPlaybookCountry"
-      @update:selected-peer="selectPlaybookPeer"
       @update:selected-horizon="selectPlaybookHorizon"
       @update:lang="(l) => (playbookLang = l)"
       @launch-playbook="launchPlaybook"
@@ -1140,8 +1177,27 @@ onBeforeUnmount(() => {
               @duplicate-compare="addComparisonColumn({ afterColumnId: col.id })"
               @refresh-playbook="refreshColumnPlaybook(col)"
               @retry-load="col.reportId && selectReportForColumn(col, col.reportId)"
+              @update:column-country="
+                (c: SovereignCountryCode) => {
+                  col.country = c
+                  if (col.id === activeColumnId) selectedCountry = c
+                }
+              "
+              @update:column-horizon="
+                (h: PlaybookHorizonCode) => {
+                  col.horizon = h
+                  col.horizonCustomized = true
+                  if (col.id === activeColumnId) selectedPlaybookHorizon = h
+                }
+              "
+              @update:lang="(l: PlaybookLanguage) => (playbookLang = l)"
               @launch-playbook="
-                ({ playbook, country }) => launchPlaybookForColumn(col, playbook, { country })
+                ({ playbook, country, horizon }: { playbook: PlaybookInfo; country?: SovereignCountryCode; horizon?: PlaybookHorizonCode }) =>
+                  launchPlaybookForColumn(col, playbook, { country, horizon })
+              "
+              @drilldown-playbook="
+                ({ playbook, country, horizon }: { playbook: PlaybookInfo; country: SovereignCountryCode; horizon?: PlaybookHorizonCode }) =>
+                  handleDrilldownPlaybook(col, playbook, country, horizon)
               "
               @select-report="(repId) => selectReportForColumn(col, repId)"
               @column-drag-start="(ev) => onColumnDragStart(col.id, ev)"

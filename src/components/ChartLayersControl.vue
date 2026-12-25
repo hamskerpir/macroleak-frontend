@@ -58,19 +58,33 @@ const emit = defineEmits<{
 }>()
 
 const isOpen = ref(false)
+const controlRootEl = ref<HTMLElement | null>(null)
 
-const handleGlobalClick = () => {
-  if (props.layout === 'rail' && isOpen.value) {
+const handleGlobalClick = (e: MouseEvent) => {
+  if (!isOpen.value) return
+  const target = e.target as Node | null
+  if (!target || !controlRootEl.value?.contains(target)) {
+    isOpen.value = false
+  }
+}
+
+const handleGlobalKeyDown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && isOpen.value) {
+    e.preventDefault()
+    e.stopPropagation()
+    e.stopImmediatePropagation()
     isOpen.value = false
   }
 }
 
 onMounted(() => {
-  window.addEventListener('click', handleGlobalClick)
+  window.addEventListener('click', handleGlobalClick, true)
+  window.addEventListener('keydown', handleGlobalKeyDown, true)
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('click', handleGlobalClick)
+  window.removeEventListener('click', handleGlobalClick, true)
+  window.removeEventListener('keydown', handleGlobalKeyDown, true)
 })
 
 const isLayerEnabled = (layer: ChartLayerMeta): boolean => layer.enabled !== false
@@ -301,9 +315,18 @@ const applyFullDiagnostics = () => {
   <!-- Quiet Right-Side Vertical Rail Layout -->
   <div
     v-if="layout === 'rail'"
-    class="relative shrink-0 w-7 flex flex-col items-center gap-2 pt-0.5 select-none opacity-45 group-hover/fig:opacity-100 focus-within:opacity-100 transition-opacity duration-150"
+    ref="controlRootEl"
+    class="relative shrink-0 w-7 flex flex-col items-center gap-2 pt-0.5 select-none"
   >
-    <!-- Layers Icon Button -->
+    <div
+      :class="[
+        'w-7 flex flex-col items-center gap-2 transition-opacity duration-150',
+        isOpen
+          ? 'opacity-100'
+          : 'opacity-45 group-hover/fig:opacity-100 focus-within:opacity-100',
+      ]"
+    >
+      <!-- Layers Icon Button -->
     <button
       v-if="hasAnyLayerToggle"
       type="button"
@@ -441,11 +464,13 @@ const applyFullDiagnostics = () => {
       </button>
     </div>
 
+    </div>
+
     <!-- Floating Layers Popover (anchored to the left of the rail) -->
     <div
       v-if="isOpen && hasAnyLayerToggle"
       @click.stop
-      class="absolute right-full top-0 mr-2 z-30 w-[290px] sm:w-[320px] max-h-[360px] overflow-y-auto p-3 rounded-[3px] bg-white border border-silver shadow-lg flex flex-col gap-3"
+      class="absolute right-full top-0 mr-2 z-50 w-[290px] sm:w-[320px] max-h-[360px] overflow-y-auto p-3 rounded-[3px] bg-white border border-silver shadow-lg flex flex-col gap-3"
     >
       <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-light-gray">
         <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-stone-gray font-semibold">
@@ -662,14 +687,14 @@ const applyFullDiagnostics = () => {
   </div>
 
   <!-- Default Horizontal Bar Layout (used in Lightbox Modal) -->
-  <div v-else class="flex flex-col gap-2">
+  <div v-else ref="controlRootEl" class="relative flex flex-col gap-2">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex flex-wrap items-center gap-1.5">
         <AppButton
           v-if="hasAnyLayerToggle"
           variant="compact"
           :aria-expanded="isOpen"
-          @click="isOpen = !isOpen"
+          @click.stop="isOpen = !isOpen"
           class="!px-2.5 !py-1 !text-[11px] gap-1.5"
         >
           <span>Layers ({{ activeCount }})</span>
@@ -693,7 +718,7 @@ const applyFullDiagnostics = () => {
           Cues
         </button>
 
-        <div v-if="!isOpen && activeDiagnosticCount > 0" class="flex flex-wrap items-center gap-1">
+        <div v-if="activeDiagnosticCount > 0" class="flex flex-wrap items-center gap-1">
           <span
             v-for="layer in availableLayers.filter(
               (l) => isLayerEnabled(l) && activeSet.has(l.layer_id),
@@ -770,8 +795,34 @@ const applyFullDiagnostics = () => {
 
     <div
       v-if="isOpen && hasAnyLayerToggle"
-      class="p-3 rounded-lg bg-warm-white border border-border-gray flex flex-col gap-3"
+      @click.stop
+      class="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 z-50 w-[300px] sm:w-[330px] max-h-[65vh] overflow-y-auto p-3 rounded-[3px] bg-white border border-silver shadow-lg flex flex-col gap-3"
     >
+      <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-light-gray">
+        <span class="font-mono text-[10px] uppercase tracking-[0.08em] text-stone-gray font-semibold">
+          Layers ({{ activeCount }})
+        </span>
+        <button
+          type="button"
+          aria-label="Close layers menu"
+          @click="isOpen = false"
+          class="w-5 h-5 inline-flex items-center justify-center rounded bg-transparent border-none text-stone-gray opacity-60 hover:opacity-100 hover:text-black transition cursor-pointer"
+        >
+          <svg
+            aria-hidden="true"
+            width="11"
+            height="11"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+          >
+            <path d="M4 4l8 8" />
+            <path d="M12 4l-8 8" />
+          </svg>
+        </button>
+      </div>
       <!-- 1-click Presets -->
       <div v-if="availableLayers.length > 0" class="flex flex-col gap-1.5">
         <span class="text-[10px] uppercase tracking-[0.08em] text-stone-gray font-medium">
