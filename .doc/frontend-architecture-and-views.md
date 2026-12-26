@@ -1,0 +1,45 @@
+# Архитектура фронтенда, вьюхи и графический стек (`/Users/pomo/proj/macro`)
+
+## 1. Маршрутизация и оболочка (`src/router/index.ts`, `src/App.vue`)
+
+| Путь | Имя | Компонент | Назначение |
+| :--- | :--- | :--- | :--- |
+| `/` (`/desk` redirect) | `desk` | `MacroDeskView.vue` | Мультиколоночный рабочий стол `0-LLM` плейбуков `M0`–`M12` (`?s=...`, `?playbook=...`, `?report=...`, `Sync Crosshair`, `Sync Horizon & Rebase`). |
+| `/dossier` | `dossier` | `DossierView.vue` | Broadsheet-сборка закреплённых графиков и цитат ЦБ (`useDossier.ts`), экспорт в Print / Markdown / единый `.py`-скрипт `MacroClient`. |
+| `/feed` | `feed` | `FeedView.vue` | Лента 8 институциональных источников ЦБ (`ECB`, `Fed`, `BIS`, `CNB`, `OECD`, `BoE`, `SNB`, `NBP`) с бейджами стран, 1-click переходом в `M0`–`M12` и `Pin to Dossier`. |
+| `/reference` | `reference` | `ReferenceView.vue` | 4-вкладочный справочник (`Concepts` с `Copy Python`, `Playbooks`, `Coverage Matrix 25×12`, `Models & Tests` + 8 анти-паттернов). |
+| `/usage` | `usage` | `UsageView.vue` | Панель `Ops`: свежесть и лимиты 17 коннекторов, `FREQUENCY_TTLS`, S3-кэш + винтажи + надёжность навыков (`/api/ops/freshness`, `/api/cache/stats`) и вторичный бюджет токенов (`/api/usage`). |
+| `/:pathMatch(.*)*` | `not-found` | `NotFoundView.vue` | Карточка 404. |
+
+- **Верхняя панель (`App.vue`, `h-11` / `44px`):** двухзонная однорядная навигация — `<MacroleakBrand>` + аналитическая зона (`Workbench`, `Dossier [N]`) │ `1px` разделитель │ потоки и атлас (`Feed`, `Reference`); справа переключатель темы (`Light` / `Dark`) и `Ops` (`/usage`).
+
+---
+
+## 2. Существующие вкладки (`src/views/`)
+
+### 2.1 `MacroDeskView.vue` + `WorkbenchSidebar.vue` + `ReportColumn.vue` + `ReportLineagePanel.vue`
+- **Slide-deck:** горизонтальный ряд до 4 колонок `ReportColumn.vue`, разделённых `5px` штриховкой `.ml-column-hatch`, с drag-and-drop переупорядочиванием, кнопкой `+` справа, LRU-кэшем отчётов (`MAX_CACHED_REPORTS = 24`) и синхронизацией слайдов в `?s=`.
+- **3 состояния `ReportColumn.vue`:** (1) Навигатор плейбуков `M0`–`M12` + 1-кликовая карточка сравнения; (2) Загрузка/ретрай сохранённого отчёта; (3) Chart-first стек (`FIG. 01..NN`, inline `AppBadge` диагностики `I(0)`/`I(1)`/`I(2)`/`N breaks`, поповер `[i]`, экспорт `[↓]`, лайтбокс `[⤢]`) + `<ReportLineagePanel>` внизу.
+- **`M0` Drilldown (`handleDrilldownPlaybook`):** клик по ячейке теплокарты `M0` открывает целевой плейбук в соседней колонке.
+- **`ReportLineagePanel.vue`:** сворачиваемые секции `Notes`, `Datasets` (`<QueryArgsTable>`, кнопка `Download CSV`), `Methodology & Lineage`, `Analytical Skills`, `Series Diagnostics`.
+
+### 2.2 `FeedView.vue`, `ReferenceView.vue`, `UsageView.vue`
+- **`FeedView.vue`:** фильтры по источнику и категории (`Policy`, `Forecast`, `Speech`, `Research`), ленивый перевод топ-20 записей на `RU` (`POST /api/feed/translate`).
+- **`ReferenceView.vue`:** вкладки `Concepts` (`.ml-table` с фильтрами по категории/источнику и раскрытием `Upstream bindings`) и `Playbooks` (ссылки в `/?playbook=...`).
+- **`UsageView.vue`:** 6-колоночная сводка токенов + `UsageMeter` + `220px` ECharts stacked bar chart + квоты + модели + S3 `ObjectStore` телеметрия (`hit rate`, `304`, `stale rescues`, `circuit breaker`).
+
+---
+
+## 3. Графический стек и экспорт
+
+- **ECharts 6 (`src/charts/echarts/`):** `buildOption.ts` (`prepareChartForView`, `buildChartOption`), кастомные серии `customSeries.ts` (`macroBandRibbon`, `macroDifferenceRibbon`), календарный `timeAxis.ts` + кросс-частотная синхронизация курсора (`matchCalendarCategoryIndex`, `GLOBAL_TIME_SYNC_GROUP`), `smartTooltip.ts` (`FACT`/`FORECAST`, `▲`/`▼`, спред), `visualCues.ts` (опциональный слой `Cues`), `howToRead.ts`.
+- **Observable Plot SVG (`ObservablePlotChart.vue`):** режимы `plot_standard`, `plot_difference`, `plot_facets`, `plot_irf` (блокируется через `plotCompat.ts` для heatmap/scatter/незаслоённой правой оси).
+- **`ChartLayersControl.vue`:** вертикальная `28px` рельса (`layout="rail"`) или горизонтальная панель в `ChartLightboxModal.vue`; пресеты (`Clean`, `Dispersion`, `Stationarity Dual-View`, `Vol & Drawdown`, `Full Diagnostics`), `Rebase to 100`, `2-Line Spread Shading`, взаимное исключение правой оси (`y_axis_index === 1`), `EC`/`SVG`, `5Y/10Y/Max`.
+- **Экспорт:** `PNG 2×`, `SVG Vector` (с заголовком и источником), `CSV` (UTF-8 BOM `\uFEFF`, уважает zoom/rebase/видимые слои) — скачивание и копирование в буфер.
+
+---
+
+## 4. Реализованные в Wave 1 возможности и точки для Wave 2–3
+
+1. **Закрыто в Wave 1:** вывод `ChartPayload.python_snippet` (`ChartLightboxModal`, меню `[↓]`, `ReportLineagePanel`, `DossierView`), подключение `auditPlaybookReport()` (`Deterministic 0-LLM` / `Editorial`), `Sync Crosshair` + `Sync Horizon & Rebase` (со строгой проверкой единой базовой даты `commonBaseIdx >= 0` для `Rebase 100` и синхронизацией `panel_group`), удаление мёртвого кода `draft`/`submit`, 19-польный `SeriesDiagnosticSummary` с `(ct)` `p-values` для `Trend I(0)` и границами KPSS (`≤0.01`/`≥0.10`), вкладка `/dossier`, 4-вкладочный `ReferenceView` (`Coverage Matrix`, `Models & Tests`), обогащённый `FeedView` и `Ops`-панель.
+2. **Следующие этапы (Wave 2–3):** UI выбора произвольной `Peers`-корзины и `Model Parameters` в `ReportColumn.vue`, кастомные графики `fan_chart` (`50/80/95%`) и `waterfall`, 4-панельная графика остатков (`ACF/PACF`, `Q-Q`, `CUSUM`), а также новые специализированные вкладки `/countries`, `/models`, `/lab`.

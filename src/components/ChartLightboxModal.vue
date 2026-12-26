@@ -48,6 +48,7 @@ const props = withDefaults(
     activeLayerIds: string[]
     hasPanelGroupSibling: boolean
     pythonCopied?: boolean
+    pinnedToDossier?: boolean
     howToReadLines?: HowToReadLine[]
     diagnosticBadges?: ChartDiagnosticBadgeLite[]
     lang?: PlaybookLanguage
@@ -77,6 +78,7 @@ const emit = defineEmits<{
   (e: 'copy-svg'): void
   (e: 'copy-csv'): void
   (e: 'copy-python'): void
+  (e: 'toggle-pin-dossier'): void
   (e: 'focus-panel-group', panelGroup: string): void
 }>()
 
@@ -138,6 +140,12 @@ const isPngCopied = computed(
     localCopiedPng.value ||
     props.copiedExportToken === 'png' ||
     Boolean(props.copiedExportToken?.endsWith(':png')),
+)
+const isPythonCopied = computed(
+  () =>
+    Boolean(props.pythonCopied) ||
+    props.copiedExportToken === 'py' ||
+    Boolean(props.copiedExportToken?.endsWith(':py')),
 )
 
 const mapDiagnosticTone = (tone: ChartDiagnosticBadgeLite['tone']): AppBadgeTone => {
@@ -495,7 +503,31 @@ onBeforeUnmount(() => {
               >
                 {{ isPngCopied ? '✓ PNG' : 'Copy PNG' }}
               </button>
+              <button
+                v-if="chart.python_snippet?.trim()"
+                type="button"
+                @click="emit('copy-python')"
+                title="Copy reproducible MacroClient Python snippet"
+                :class="[
+                  'ml-joined-btn',
+                  isPythonCopied ? '!text-positive !bg-subtle' : '',
+                ]"
+              >
+                {{ isPythonCopied ? '✓ Python' : 'Copy Python' }}
+              </button>
             </div>
+
+            <!-- Pin to Research Dossier -->
+            <AppButton
+              variant="compact"
+              :active="Boolean(pinnedToDossier)"
+              :aria-pressed="Boolean(pinnedToDossier)"
+              title="Pin figure to Research Dossier (/dossier)"
+              class="!px-2.5 !py-1 font-mono !text-[11px]"
+              @click="emit('toggle-pin-dossier')"
+            >
+              {{ pinnedToDossier ? 'Pinned ✓' : 'Pin to Dossier' }}
+            </AppButton>
 
             <!-- Chart Info (How to read, Diagnostics, Source) -->
             <div

@@ -14,6 +14,12 @@ const router = createRouter({
       redirect: (to) => ({ path: '/', query: to.query }),
     },
     {
+      path: '/dossier',
+      name: 'dossier',
+      component: () => import('../views/DossierView.vue'),
+      meta: { title: 'Research Dossier' },
+    },
+    {
       path: '/feed',
       name: 'feed',
       component: () => import('../views/FeedView.vue'),
@@ -29,7 +35,7 @@ const router = createRouter({
       path: '/usage',
       name: 'usage',
       component: () => import('../views/UsageView.vue'),
-      meta: { title: 'System telemetry' },
+      meta: { title: 'Ops — Freshness, Cache & Reproducibility' },
     },
     {
       path: '/:pathMatch(.*)*',

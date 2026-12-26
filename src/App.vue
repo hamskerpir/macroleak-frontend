@@ -1,13 +1,19 @@
 <script setup lang="ts">
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import MacroleakBrand from '@/components/brand/MacroleakBrand.vue'
+import { useDossier } from '@/composables/useDossier'
 import { useTheme } from '@/composables/useTheme'
 
 const route = useRoute()
 const { isDark, toggleTheme } = useTheme()
+const { dossierCount } = useDossier()
 
-const navItems = [
+const analyticalNavItems = [
   { label: 'Workbench', to: '/', name: 'desk' },
+  { label: 'Dossier', to: '/dossier', name: 'dossier' },
+] as const
+
+const streamNavItems = [
   { label: 'Feed', to: '/feed', name: 'feed' },
   { label: 'Reference', to: '/reference', name: 'reference' },
 ] as const
@@ -16,11 +22,13 @@ const isActive = (name: string) => route.name === name
 </script>
 
 <template>
-  <div class="h-screen w-full flex flex-col overflow-hidden bg-canvas text-ink-primary font-sans">
+  <div
+    class="ml-app-shell h-screen w-full flex flex-col overflow-hidden bg-canvas text-ink-primary font-sans"
+  >
     <header
-      class="h-11 shrink-0 z-40 bg-elevated border-b border-hairline px-4 sm:px-5 flex items-center justify-between gap-4"
+      class="ml-no-print h-11 shrink-0 z-40 bg-elevated border-b border-hairline px-4 sm:px-5 flex items-center justify-between gap-3"
     >
-      <div class="flex items-center gap-6 min-w-0 h-full">
+      <div class="flex items-center gap-4 sm:gap-6 min-w-0 h-full">
         <RouterLink
           to="/"
           aria-label="Macroleak Workbench"
@@ -29,9 +37,38 @@ const isActive = (name: string) => route.name === name
           <MacroleakBrand :icon-size="21" wordmark-size="sm" />
         </RouterLink>
 
-        <nav aria-label="Primary navigation" class="flex items-center gap-1 h-full">
+        <nav
+          aria-label="Primary navigation"
+          class="flex items-center gap-1 h-full overflow-x-auto no-scrollbar"
+        >
+          <!-- Zone 1: Analytical Surfaces -->
           <RouterLink
-            v-for="item in navItems"
+            v-for="item in analyticalNavItems"
+            :key="item.to"
+            :to="item.to"
+            :class="[
+              'ml-nav-tab h-full px-2.5 text-[13px]',
+              isActive(item.name) ? 'ml-nav-tab--active' : '',
+            ]"
+          >
+            <span>{{ item.label }}</span>
+            <span
+              v-if="item.name === 'dossier' && dossierCount > 0"
+              class="font-mono text-[11px] font-semibold text-accent-text tabular-nums"
+            >
+              [{{ dossierCount }}]
+            </span>
+          </RouterLink>
+
+          <!-- Vertical 1px Hairline Zone Divider -->
+          <span
+            aria-hidden="true"
+            class="h-4 w-px bg-hairline mx-1.5 shrink-0"
+          />
+
+          <!-- Zone 2: Streams & Catalog -->
+          <RouterLink
+            v-for="item in streamNavItems"
             :key="item.to"
             :to="item.to"
             :class="[
@@ -44,7 +81,7 @@ const isActive = (name: string) => route.name === name
         </nav>
       </div>
 
-      <div class="flex items-center gap-1.5 shrink-0">
+      <div class="flex items-center gap-1.5 shrink-0 h-full">
         <!-- Light / Dark Theme Toggle -->
         <button
           type="button"
@@ -91,20 +128,20 @@ const isActive = (name: string) => route.name === name
           <span class="hidden sm:inline">{{ isDark ? 'Dark' : 'Light' }}</span>
         </button>
 
-        <!-- System & Cache Telemetry Icon (/usage) -->
+        <!-- Ops (/usage) with active top-overline state -->
         <RouterLink
           to="/usage"
-          aria-label="System telemetry and cache stats"
-          title="System telemetry, cache hit rate & API usage"
+          aria-label="Ops: Data freshness, cache & reproducibility"
+          title="Ops: Data freshness, cache & reproducibility"
           :class="[
-            'ml-icon-btn w-7 h-7',
-            isActive('usage') ? 'bg-subtle !border-accent !text-ink-primary' : '',
+            'ml-nav-tab h-full px-2.5 font-mono text-[11.5px]',
+            isActive('usage') ? 'ml-nav-tab--active' : '',
           ]"
         >
           <svg
             aria-hidden="true"
-            width="14"
-            height="14"
+            width="13"
+            height="13"
             viewBox="0 0 16 16"
             fill="none"
             stroke="currentColor"
@@ -114,11 +151,12 @@ const isActive = (name: string) => route.name === name
           >
             <path d="M2 8.5h2.5l1.75-4.5 2.5 8 1.75-3.5H14" />
           </svg>
+          <span>Ops</span>
         </RouterLink>
       </div>
     </header>
 
-    <div class="flex-1 min-h-0 overflow-y-auto no-scrollbar">
+    <div class="ml-app-viewport flex-1 min-h-0 overflow-y-auto no-scrollbar">
       <RouterView />
     </div>
   </div>

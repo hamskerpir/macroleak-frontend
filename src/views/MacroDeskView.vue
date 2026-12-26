@@ -11,10 +11,8 @@ import {
   listReports,
   getReport,
   deleteReport,
-  streamReport,
   type ReportSummary,
   type ReportDetail,
-  type StreamStage,
 } from '@/api/reports'
 import {
   FALLBACK_PLAYBOOKS,
@@ -31,19 +29,19 @@ import {
   setCacheBypassed,
   type CacheMode,
 } from '@/api/cache'
-import { useUsage } from '@/composables/useUsage'
+import type { ChartHorizonPreset } from '@/charts/echarts/buildOption'
 
 const route = useRoute()
 const router = useRouter()
-const { refresh: refreshUsage } = useUsage()
 
 // =========================================================================
-// Multi-Column Slide-View State
+// Multi-Column Slide-View & Sync Lock State
 // =========================================================================
 interface WorkspaceColumn {
   id: string
   reportId: string | null
   country: SovereignCountryCode
+  peers: SovereignCountryCode[] | null
   horizon: PlaybookHorizonCode
   horizonCustomized: boolean
   lastPlaybookId: string | null
@@ -57,13 +55,14 @@ const makeColumn = (
   init?: Partial<
     Pick<
       WorkspaceColumn,
-      'country' | 'horizon' | 'horizonCustomized' | 'reportId' | 'lastPlaybookId'
+      'country' | 'peers' | 'horizon' | 'horizonCustomized' | 'reportId' | 'lastPlaybookId'
     >
   >,
 ): WorkspaceColumn => ({
   id: `slide-${columnSeq++}`,
   reportId: init?.reportId ?? null,
   country: init?.country ?? 'CZ',
+  peers: init?.peers ?? null,
   horizon: init?.horizon ?? '10y',
   horizonCustomized: init?.horizonCustomized ?? false,
   lastPlaybookId: init?.lastPlaybookId ?? null,
@@ -74,6 +73,9 @@ const makeColumn = (
 
 const columns = ref<WorkspaceColumn[]>([makeColumn({ country: 'CZ', horizon: '10y' })])
 const activeColumnId = ref<string>(columns.value[0]!.id)
+
+const syncCrosshair = ref<boolean>(true)
+const syncHorizonRebase = ref<boolean>(false)
 
 const activeColumn = computed<WorkspaceColumn>(
   () => columns.value.find((c) => c.id === activeColumnId.value) ?? columns.value[0]!,
@@ -105,6 +107,26 @@ const resizeAllColumnCharts = () => {
   }
 }
 
+const handleBroadcastChartView = (
+  sourceColId: string,
+  payload: {
+    chartId: string
+    chartIndex: number
+    playbookId?: string | null
+    reportId?: string | null
+    panelGroup?: string | null
+    horizon?: ChartHorizonPreset
+    rebased?: boolean
+  },
+) => {
+  if (!syncHorizonRebase.value || columns.value.length < 2) return
+  for (const col of columns.value) {
+    if (col.id === sourceColId) continue
+    const comp = columnCompMap.get(col.id)
+    comp?.applySyncedChartView(payload)
+  }
+}
+
 const scrollToColumn = (colId: string) => {
   const el = columnElMap.get(colId)
   el?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
@@ -130,6 +152,7 @@ const pickCompareCountry = (sourceCountry: SovereignCountryCode): SovereignCount
 const addComparisonColumn = (opts?: {
   afterColumnId?: string
   country?: SovereignCountryCode
+  peers?: SovereignCountryCode[] | null
   horizon?: PlaybookHorizonCode
 }): WorkspaceColumn => {
   const refCol = opts?.afterColumnId
@@ -138,6 +161,7 @@ const addComparisonColumn = (opts?: {
   const nextCountry = opts?.country ?? pickCompareCountry(refCol.country)
   const nextCol = makeColumn({
     country: nextCountry,
+    peers: opts?.peers ?? null,
     horizon: opts?.horizon ?? refCol.horizon,
     horizonCustomized: Boolean(opts?.horizon) || refCol.horizonCustomized,
   })
@@ -253,7 +277,6 @@ const selectedPlaybookHorizon = ref<PlaybookHorizonCode>('10y')
 const playbookLang = ref<PlaybookLanguage>('en')
 
 const playbookError = ref<string | null>(null)
-const slideTabsOpen = ref(false)
 const reportCacheHeaders = ref<Record<string, string>>({})
 
 const recordReportCacheHeader = (reportId: string, header: string | null) => {
@@ -268,20 +291,46 @@ const recordReportCacheHeader = (reportId: string, header: string | null) => {
 
 const selectPlaybookCountry = (code: SovereignCountryCode) => {
   selectedCountry.value = code
-  activeColumn.value.country = selectedCountry.value
+  if (activeColumn.value.country !== code) {
+    activeColumn.value.country = code
+    activeColumn.value.peers = null
+  }
+}
+
+const applyColumnHorizonUpdate = (sourceCol: WorkspaceColumn, horizon: PlaybookHorizonCode) => {
+  sourceCol.horizon = horizon
+  sourceCol.horizonCustomized = true
+  if (sourceCol.id === activeColumnId.value) {
+    selectedPlaybookHorizon.value = horizon
+  }
+  if (syncHorizonRebase.value && columns.value.length >= 2) {
+    for (const peerCol of columns.value) {
+      if (peerCol.id === sourceCol.id) continue
+      peerCol.horizon = horizon
+      peerCol.horizonCustomized = true
+      const matched = getColumnMatchedPlaybook(peerCol)
+      if (matched && !peerCol.executingPlaybookId) {
+        void launchPlaybookForColumn(peerCol, matched, { horizon })
+      }
+    }
+  }
 }
 
 const selectPlaybookHorizon = (horizon: PlaybookHorizonCode) => {
   selectedPlaybookHorizon.value = horizon
-  activeColumn.value.horizon = horizon
-  activeColumn.value.horizonCustomized = true
+  applyColumnHorizonUpdate(activeColumn.value, horizon)
 }
 
 const effectivePeersForPlaybook = (
   pb: PlaybookInfo,
   country: SovereignCountryCode,
+  preservedPeers?: readonly SovereignCountryCode[] | null,
 ): string[] => {
+  const cleanPreserved = (preservedPeers ?? []).filter((p) => p !== country)
   if (pb.module_code === 'MATRIX' || pb.id === 'm0_regime_matrix') {
+    if (cleanPreserved.length > 0) {
+      return cleanPreserved.slice(0, 4)
+    }
     let basket: SovereignCountryCode[]
     if (M0_CEE_CODES.has(country)) {
       basket = ['PL', 'DE', 'EA', 'US', 'CZ']
@@ -293,6 +342,9 @@ const effectivePeersForPlaybook = (
       basket = ['US', 'EA', 'DE', 'UK', 'JP']
     }
     return basket.filter((c) => c !== country).slice(0, 4)
+  }
+  if (cleanPreserved.length > 0) {
+    return cleanPreserved
   }
   if (pb.module_code === 'M8' || pb.id === 'm8_competitiveness_bop') {
     return country === 'EA' ? ['DE'] : ['EA']
@@ -315,13 +367,15 @@ const loadPlaybooks = async () => {
 }
 
 // =========================================================================
-// Reports, Command Bar & Streaming State
+// Saved Reports & LRU Cache State
 // =========================================================================
 const MAX_CACHED_REPORTS = 24
 const savedSummaries = ref<ReportSummary[]>([])
 const reportCache = ref<Record<string, ReportDetail>>({})
 const reportCacheOrder: string[] = []
 const selectAbortControllersByCol = new Map<string, AbortController>()
+const playbookControllersByCol = new Map<string, AbortController>()
+const selectSeqByCol = new Map<string, number>()
 
 const putReportInCache = (report: ReportDetail) => {
   const id = report.id
@@ -332,7 +386,9 @@ const putReportInCache = (report: ReportDetail) => {
   reportCacheOrder.push(id)
 
   const next: Record<string, ReportDetail> = { ...reportCache.value, [id]: report }
-  const activeIds = new Set(columns.value.map((c) => c.reportId).filter((r): r is string => Boolean(r)))
+  const activeIds = new Set(
+    columns.value.map((c) => c.reportId).filter((r): r is string => Boolean(r)),
+  )
   while (reportCacheOrder.length > MAX_CACHED_REPORTS) {
     const victimIdx = reportCacheOrder.findIndex((cid) => cid !== id && !activeIds.has(cid))
     if (victimIdx < 0) break
@@ -342,23 +398,6 @@ const putReportInCache = (report: ReportDetail) => {
     }
   }
   reportCache.value = next
-}
-
-const draft = ref('')
-const loading = ref(false)
-const streamStage = ref<StreamStage | null>(null)
-const streamMessage = ref('')
-const streamError = ref<string | null>(null)
-
-let streamAbortController: AbortController | null = null
-const playbookControllersByCol = new Map<string, AbortController>()
-const selectSeqByCol = new Map<string, number>()
-
-const stageLabels: Record<StreamStage, string> = {
-  lookup: 'Source lookup',
-  retrieve: 'Data retrieval',
-  analyze: 'Analyzing',
-  compose: 'Editorial composition',
 }
 
 const isSidebarOpen = ref(typeof window !== 'undefined' ? window.innerWidth >= 768 : true)
@@ -423,16 +462,15 @@ const stripModulePrefix = (raw: string): string =>
 const getColumnShortLabel = (col: WorkspaceColumn): string => {
   const pb = getColumnMatchedPlaybook(col)
   if (pb) {
-    const title = playbookLang.value === 'ru' ? pb.title_ru : pb.title
-    const shortTitle = title.length > 16 ? `${title.slice(0, 16)}…` : title
-    return `${col.country} ${shortTitle}`
+    const code = pb.module_code === 'MATRIX' ? 'M0' : pb.module_code
+    return `${col.country} · ${code}`
   }
   const r = getColumnReport(col)
   if (r) {
     const clean = stripModulePrefix(r.title)
     return clean.length > 18 ? `${clean.slice(0, 18)}…` : clean
   }
-  return 'Empty'
+  return `${col.country} · Empty`
 }
 
 const activeMatchedPlaybook = computed<PlaybookInfo | null>(() =>
@@ -457,13 +495,20 @@ const launchPlaybookForColumn = async (
   playbook: PlaybookInfo,
   opts?: {
     country?: SovereignCountryCode
+    peers?: SovereignCountryCode[] | null
     horizon?: PlaybookHorizonCode
     overrideCacheMode?: CacheMode
   },
 ) => {
-  if (col.executingPlaybookId || loading.value) return
+  if (col.executingPlaybookId) return
   if (opts?.country) {
+    if (opts.country !== col.country && opts.peers === undefined) {
+      col.peers = null
+    }
     col.country = opts.country
+  }
+  if (opts?.peers !== undefined) {
+    col.peers = opts.peers && opts.peers.length > 0 ? [...opts.peers] : null
   }
   if (opts?.horizon) {
     col.horizon = opts.horizon
@@ -490,7 +535,7 @@ const launchPlaybookForColumn = async (
       playbook.id,
       {
         country: col.country,
-        peers: effectivePeersForPlaybook(playbook, col.country),
+        peers: effectivePeersForPlaybook(playbook, col.country, col.peers),
         horizon: col.horizon,
         lang: playbookLang.value,
         persist: true,
@@ -521,21 +566,59 @@ const launchPlaybook = (playbook: PlaybookInfo) => {
   void launchPlaybookForColumn(activeColumn.value, playbook)
 }
 
+const resolvePreservedM0Peers = (
+  sourceCol: WorkspaceColumn,
+  targetCountry: SovereignCountryCode,
+  emittedPeers?: SovereignCountryCode[],
+): SovereignCountryCode[] => {
+  const seen = new Set<SovereignCountryCode>()
+  const out: SovereignCountryCode[] = []
+  const push = (code: string | undefined) => {
+    if (!code) return
+    const up = code.trim().toUpperCase()
+    if (isSovereignCountryCode(up) && up !== targetCountry && !seen.has(up)) {
+      seen.add(up)
+      out.push(up)
+    }
+  }
+
+  // Keep source M0 anchor country first if drilling into one of its peer columns
+  if (sourceCol.country !== targetCountry) {
+    push(sourceCol.country)
+  }
+  for (const p of emittedPeers ?? []) {
+    push(p)
+  }
+  const sourcePb = getColumnMatchedPlaybook(sourceCol)
+  const fallbackPeers =
+    sourceCol.peers ??
+    (sourcePb ? effectivePeersForPlaybook(sourcePb, sourceCol.country) : [])
+  for (const p of fallbackPeers) {
+    push(p)
+  }
+  return out
+}
+
 const handleDrilldownPlaybook = (
   col: WorkspaceColumn,
   playbook: PlaybookInfo,
   country: SovereignCountryCode,
   horizon?: PlaybookHorizonCode,
+  emittedPeers?: SovereignCountryCode[],
 ) => {
   const effectiveHorizon = horizon ?? col.horizon
+  const preservedPeers = resolvePreservedM0Peers(col, country, emittedPeers)
+
   if (columns.value.length < 4) {
     const targetCol = addComparisonColumn({
       afterColumnId: col.id,
       country,
+      peers: preservedPeers,
       horizon: effectiveHorizon,
     })
     void launchPlaybookForColumn(targetCol, playbook, {
       country,
+      peers: preservedPeers,
       horizon: effectiveHorizon,
     })
     return
@@ -552,6 +635,7 @@ const handleDrilldownPlaybook = (
   activateColumn(targetCol.id, true)
   void launchPlaybookForColumn(targetCol, playbook, {
     country,
+    peers: preservedPeers,
     horizon: effectiveHorizon,
   })
 }
@@ -562,13 +646,11 @@ const refreshColumnPlaybook = (col: WorkspaceColumn) => {
   void launchPlaybookForColumn(col, pb, { overrideCacheMode: 'refresh' })
 }
 
-watch(draft, () => {
-  if (streamError.value) {
-    streamError.value = null
-  }
-})
-
-const selectReportForColumn = async (col: WorkspaceColumn, id: string) => {
+const selectReportForColumn = async (
+  col: WorkspaceColumn,
+  id: string,
+  allowUnlistedFetch = false,
+) => {
   const seq = (selectSeqByCol.get(col.id) ?? 0) + 1
   selectSeqByCol.set(col.id, seq)
 
@@ -581,7 +663,7 @@ const selectReportForColumn = async (col: WorkspaceColumn, id: string) => {
   isSidebarOpen.value = false
 
   if (reportCache.value[id]) return
-  if (!persistedIds.value.has(id)) return
+  if (!allowUnlistedFetch && !persistedIds.value.has(id)) return
 
   const controller = new AbortController()
   selectAbortControllersByCol.set(col.id, controller)
@@ -590,7 +672,7 @@ const selectReportForColumn = async (col: WorkspaceColumn, id: string) => {
     const detail = await getReport(id, controller.signal)
     if (controller.signal.aborted) return
     recordReportCacheHeader(id, getPayloadCacheHeader(detail))
-    putReportInCache(detail)
+    upsertReportInWorkspace(detail)
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return
     if (selectSeqByCol.get(col.id) === seq) {
@@ -607,67 +689,7 @@ const selectReportForColumn = async (col: WorkspaceColumn, id: string) => {
 }
 
 const selectReport = (id: string) => {
-  void selectReportForColumn(activeColumn.value, id)
-}
-
-const cancelStream = () => {
-  streamAbortController?.abort()
-  streamAbortController = null
-  loading.value = false
-  streamStage.value = null
-  streamMessage.value = ''
-}
-
-const submit = async () => {
-  const q = draft.value.trim()
-  if (!q || loading.value) return
-
-  const targetCol = activeColumn.value
-  streamError.value = null
-  playbookError.value = null
-  loading.value = true
-  streamStage.value = 'lookup'
-  streamMessage.value = 'Searching macroeconomic datasets…'
-
-  streamAbortController?.abort()
-  const controller = new AbortController()
-  streamAbortController = controller
-
-  try {
-    const report = await streamReport(
-      q,
-      ({ stage, message }) => {
-        streamStage.value = stage
-        streamMessage.value = message
-      },
-      controller.signal,
-    )
-
-    recordReportCacheHeader(report.id, getPayloadCacheHeader(report))
-    targetCol.lastPlaybookId = null
-    upsertReportInWorkspace(report)
-
-    draft.value = ''
-    streamStage.value = null
-    streamMessage.value = ''
-    targetCol.reportId = report.id
-    void refreshUsage()
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      return
-    }
-    streamError.value =
-      err instanceof Error && err.message
-        ? err.message
-        : 'Unable to prepare report. Check that the backend service is running and try again.'
-  } finally {
-    if (streamAbortController === controller) {
-      streamAbortController = null
-    }
-    loading.value = false
-    streamStage.value = null
-    streamMessage.value = ''
-  }
+  void selectReportForColumn(activeColumn.value, id, true)
 }
 
 const handleDeleteReport = async (id: string) => {
@@ -723,13 +745,7 @@ const loadSavedReports = async (autoSelectNewest = false) => {
     const list = await listReports()
     savedSummaries.value = list
     const newest = list[0]
-    if (
-      autoSelectNewest &&
-      newest &&
-      !activeColumn.value.reportId &&
-      !loading.value &&
-      !draft.value.trim()
-    ) {
+    if (autoSelectNewest && newest && !activeColumn.value.reportId) {
       await selectReportForColumn(activeColumn.value, newest.id)
     }
   } catch {
@@ -738,7 +754,7 @@ const loadSavedReports = async (autoSelectNewest = false) => {
 }
 
 // =========================================================================
-// Deep-Link Route Query Handler (`?playbook=<id>&country=...&horizon=...`)
+// Deep-Link Route Query Handler (`?playbook=...&country=...` or `?report=...`)
 // =========================================================================
 const readQueryString = (val: unknown): string | null => {
   if (typeof val === 'string' && val.trim()) return val.trim()
@@ -746,7 +762,13 @@ const readQueryString = (val: unknown): string | null => {
   return null
 }
 
-const handleRoutePlaybookQuery = () => {
+const handleRoutePlaybookOrReportQuery = () => {
+  const qReport = readQueryString(route.query.report)
+  if (qReport) {
+    void selectReportForColumn(activeColumn.value, qReport, true)
+    return
+  }
+
   const qPlaybook = readQueryString(route.query.playbook)
   if (!qPlaybook) return
 
@@ -775,14 +797,14 @@ const handleRoutePlaybookQuery = () => {
 }
 
 watch(
-  () => [route.query.playbook, route.query.country, route.query.horizon],
+  () => [route.query.playbook, route.query.country, route.query.horizon, route.query.report],
   () => {
-    handleRoutePlaybookQuery()
+    handleRoutePlaybookOrReportQuery()
   },
 )
 
 // =========================================================================
-// URL Slide State Sync (`?s=m1_tot_rgdi:CZ:10y,m1_tot_rgdi:DE:10y`)
+// URL Slide State Sync (`?s=m1_tot_rgdi:CZ:10y[:PL+DE],m1_tot_rgdi:DE:10y`)
 // =========================================================================
 let isRestoringFromUrl = false
 
@@ -790,7 +812,9 @@ const encodeSlidesQuery = (): string => {
   const parts: string[] = []
   for (const col of columns.value) {
     if (col.lastPlaybookId) {
-      parts.push(`${col.lastPlaybookId}:${col.country}:${col.horizon}`)
+      const peerSuffix =
+        col.peers && col.peers.length > 0 ? `:${col.peers.join('+')}` : ''
+      parts.push(`${col.lastPlaybookId}:${col.country}:${col.horizon}${peerSuffix}`)
     } else if (col.reportId) {
       parts.push(`rep:${col.reportId}`)
     }
@@ -805,6 +829,7 @@ const syncSlidesToUrl = () => {
   if (encoded === current) return
   const nextQuery = { ...route.query }
   delete nextQuery.playbook
+  delete nextQuery.report
   if (encoded) {
     nextQuery.s = encoded
   } else {
@@ -818,7 +843,7 @@ watch(
     columns.value
       .map(
         (c) =>
-          `${c.id}|${c.lastPlaybookId ?? ''}|${c.reportId ?? ''}|${c.country}|${c.horizon}`,
+          `${c.id}|${c.lastPlaybookId ?? ''}|${c.reportId ?? ''}|${c.country}|${c.horizon}|${(c.peers ?? []).join('+')}`,
       )
       .join(';'),
   () => {
@@ -847,6 +872,7 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
           colId: string
           pb: PlaybookInfo
           country: SovereignCountryCode
+          peers: SovereignCountryCode[] | null
           horizon?: PlaybookHorizonCode
         }
     const pendingActions: PendingRestoreAction[] = []
@@ -855,13 +881,15 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
       if (tok.startsWith('rep:')) {
         const repId = tok.slice(4).trim()
         if (!repId) continue
-        const col = makeColumn({ country: selectedCountry.value, horizon: selectedPlaybookHorizon.value })
+        const col = makeColumn({
+          country: selectedCountry.value,
+          horizon: selectedPlaybookHorizon.value,
+        })
         builtCols.push(col)
         pendingActions.push({ kind: 'report', colId: col.id, repId })
         continue
       }
-      const [pbIdRaw, countryRaw, horizonRaw, _peerRaw] = tok.split(':')
-      void _peerRaw
+      const [pbIdRaw, countryRaw, horizonRaw, peersRaw] = tok.split(':')
       const pbId = (pbIdRaw || '').trim().toLowerCase()
       const pb = playbooks.value.find(
         (p) => p.id.toLowerCase() === pbId || p.module_code.toLowerCase() === pbId,
@@ -878,8 +906,17 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
       const effHorizon: PlaybookHorizonCode = hasExplicitHorizon
         ? (horizonRaw!.trim().toLowerCase() as PlaybookHorizonCode)
         : resolvePlaybookDefaultHorizon(pb, '10y')
+      const parsedPeers = peersRaw
+        ? peersRaw
+            .split(/[+-]/)
+            .map((p) => p.trim().toUpperCase())
+            .filter((p): p is SovereignCountryCode => isSovereignCountryCode(p) && p !== effCountry)
+        : []
+      const effPeers = parsedPeers.length > 0 ? parsedPeers : null
+
       const col = makeColumn({
         country: effCountry,
+        peers: effPeers,
         horizon: effHorizon,
         horizonCustomized: hasExplicitHorizon,
         lastPlaybookId: pb.id,
@@ -890,6 +927,7 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
         colId: col.id,
         pb,
         country: effCountry,
+        peers: effPeers,
         horizon: hasExplicitHorizon ? effHorizon : undefined,
       })
     }
@@ -906,11 +944,12 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
         const reactiveCol = columns.value.find((c) => c.id === act.colId)
         if (!reactiveCol) continue
         if (act.kind === 'report') {
-          tasks.push(selectReportForColumn(reactiveCol, act.repId))
+          tasks.push(selectReportForColumn(reactiveCol, act.repId, true))
         } else {
           tasks.push(
             launchPlaybookForColumn(reactiveCol, act.pb, {
               country: act.country,
+              peers: act.peers,
               horizon: act.horizon,
             }),
           )
@@ -940,12 +979,11 @@ onMounted(async () => {
 
   const restored = await restoreSlidesFromUrl()
   if (!restored) {
-    handleRoutePlaybookQuery()
+    handleRoutePlaybookOrReportQuery()
   }
 })
 
 onBeforeUnmount(() => {
-  streamAbortController?.abort()
   for (const ctrl of playbookControllersByCol.values()) {
     ctrl.abort()
   }
@@ -1007,36 +1045,21 @@ onBeforeUnmount(() => {
         </svg>
       </button>
 
-      <!-- Collapsed Hover-Reveal Slide Tabs Divider -->
+      <!-- Multi-Column Workbench Deck Toolbar: Open Column Tabs + Column Sync Lock Toggles -->
       <div
-        v-if="columns.length > 1"
-        class="relative shrink-0 z-30"
-        @mouseenter="slideTabsOpen = true"
-        @mouseleave="slideTabsOpen = false"
+        v-if="columns.length >= 2"
+        role="toolbar"
+        aria-label="Multi-column comparison toolbar"
+        class="shrink-0 z-30 bg-elevated border-b border-hairline px-3 py-1 flex flex-wrap items-center justify-between gap-2"
       >
-        <div
-          aria-label="Show open slide tabs"
-          class="h-[6px] w-full bg-subtle hover:bg-muted border-b border-hairline flex items-center justify-center transition-colors cursor-default"
-        >
-          <span aria-hidden="true" class="w-10 h-[2px] bg-strong"></span>
-        </div>
-
-        <div
-          v-show="slideTabsOpen"
-          class="absolute top-0 inset-x-0 bg-elevated border-b border-strong px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto shadow-sm"
-        >
+        <div class="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
           <button
             v-for="col in columns"
             :key="`tab-${col.id}`"
             type="button"
-            @click="
-              () => {
-                activateColumn(col.id, true)
-                slideTabsOpen = false
-              }
-            "
+            @click="activateColumn(col.id, true)"
             :class="[
-              'px-2.5 py-1 border font-mono text-[10px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0',
+              'px-2 py-0.5 border font-mono text-[10px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0',
               col.id === activeColumnId
                 ? 'bg-accent border-accent text-accent-ink'
                 : 'bg-subtle border-hairline text-ink-secondary hover:border-strong hover:text-ink-primary',
@@ -1045,68 +1068,70 @@ onBeforeUnmount(() => {
             {{ getColumnShortLabel(col) }}
           </button>
         </div>
-      </div>
 
-      <!-- Inline Streaming Progress Bar -->
-      <div
-        v-if="loading"
-        aria-live="polite"
-        role="status"
-        class="ml-stream-bar shrink-0 px-4 py-1.5 flex items-center justify-between gap-3 text-[12px]"
-      >
-        <div class="flex items-center gap-2 min-w-0">
-          <span
-            aria-hidden="true"
-            class="inline-block w-2 h-2 bg-accent animate-pulse shrink-0"
-          ></span>
-          <span
-            v-if="streamStage"
-            class="font-mono text-[10.5px] uppercase tracking-[0.06em] text-accent-text font-semibold shrink-0"
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            :aria-pressed="syncCrosshair"
+            title="Connect ECharts crosshair across all open comparison columns (GLOBAL_TIME_SYNC_GROUP)"
+            @click="syncCrosshair = !syncCrosshair"
+            :class="[
+              'px-2 py-0.5 border font-mono text-[10px] inline-flex items-center gap-1.5 transition cursor-pointer select-none',
+              syncCrosshair
+                ? 'bg-subtle border-accent text-ink-primary font-semibold'
+                : 'bg-elevated border-hairline text-ink-muted hover:border-strong hover:text-ink-primary',
+            ]"
           >
-            {{ stageLabels[streamStage] }}
-          </span>
-          <span class="text-ink-secondary truncate">
-            {{ streamMessage || 'Preparing macroeconomic report…' }}
-          </span>
+            <span
+              :class="[
+                'uppercase tracking-[0.04em] text-[9.5px]',
+                syncCrosshair ? 'text-accent-text' : 'text-ink-muted',
+              ]"
+            >
+              {{ syncCrosshair ? 'ON' : 'OFF' }}
+            </span>
+            <span>Sync Crosshair</span>
+          </button>
+
+          <button
+            type="button"
+            :aria-pressed="syncHorizonRebase"
+            title="Broadcast 5Y/10Y/Max horizon and Rebase to 100 toggles across open comparison columns"
+            @click="syncHorizonRebase = !syncHorizonRebase"
+            :class="[
+              'px-2 py-0.5 border font-mono text-[10px] inline-flex items-center gap-1.5 transition cursor-pointer select-none',
+              syncHorizonRebase
+                ? 'bg-subtle border-accent text-ink-primary font-semibold'
+                : 'bg-elevated border-hairline text-ink-muted hover:border-strong hover:text-ink-primary',
+            ]"
+          >
+            <span
+              :class="[
+                'uppercase tracking-[0.04em] text-[9.5px]',
+                syncHorizonRebase ? 'text-accent-text' : 'text-ink-muted',
+              ]"
+            >
+              {{ syncHorizonRebase ? 'ON' : 'OFF' }}
+            </span>
+            <span>Sync Horizon &amp; Rebase</span>
+          </button>
         </div>
-        <button
-          type="button"
-          @click="cancelStream"
-          class="ml-btn ml-btn--compact shrink-0 px-2 py-0.5 font-mono text-[10.5px]"
-        >
-          Cancel
-        </button>
       </div>
 
       <!-- Inline Error Banner -->
       <div
-        v-if="playbookError || streamError"
+        v-if="playbookError"
         role="alert"
         class="ml-alert shrink-0 px-4 py-2 flex items-center justify-between gap-3 text-[12.5px]"
       >
-        <span class="min-w-0 truncate">{{ playbookError || streamError }}</span>
-        <div class="flex items-center gap-2 shrink-0">
-          <button
-            v-if="streamError && draft.trim()"
-            type="button"
-            @click="submit"
-            class="ml-btn ml-btn--compact px-2.5 py-0.5 font-mono text-[11px]"
-          >
-            Retry
-          </button>
-          <button
-            type="button"
-            @click="
-              () => {
-                playbookError = null
-                streamError = null
-              }
-            "
-            class="font-mono text-[11px] text-ink-muted hover:text-ink-primary bg-transparent border-none cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
+        <span class="min-w-0 truncate">{{ playbookError }}</span>
+        <button
+          type="button"
+          @click="playbookError = null"
+          class="font-mono text-[11px] text-ink-muted hover:text-ink-primary bg-transparent border-none cursor-pointer shrink-0"
+        >
+          Dismiss
+        </button>
       </div>
 
       <!-- Horizontal Slide-View Deck: Vertical Report Columns + 28px `+` Add Slide Rail -->
@@ -1156,35 +1181,51 @@ onBeforeUnmount(() => {
               :saved-reports="sidebarReports"
               :compare-source-playbook="getCompareSourceForColumn(col).playbook"
               :compare-source-country="getCompareSourceForColumn(col).country"
-              :is-streaming="loading"
+              :is-streaming="false"
+              :sync-crosshair="columns.length >= 2 && syncCrosshair"
               @activate="activateColumn(col.id, false)"
               @close="closeColumn(col.id)"
               @duplicate-compare="addComparisonColumn({ afterColumnId: col.id })"
               @refresh-playbook="refreshColumnPlaybook(col)"
-              @retry-load="col.reportId && selectReportForColumn(col, col.reportId)"
+              @retry-load="col.reportId && selectReportForColumn(col, col.reportId, true)"
+              @broadcast-chart-view="(payload) => handleBroadcastChartView(col.id, payload)"
+              @report-updated="upsertReportInWorkspace"
               @update:column-country="
                 (c: SovereignCountryCode) => {
-                  col.country = c
+                  if (col.country !== c) {
+                    col.country = c
+                    col.peers = null
+                  }
                   if (col.id === activeColumnId) selectedCountry = c
                 }
               "
-              @update:column-horizon="
-                (h: PlaybookHorizonCode) => {
-                  col.horizon = h
-                  col.horizonCustomized = true
-                  if (col.id === activeColumnId) selectedPlaybookHorizon = h
-                }
-              "
+              @update:column-horizon="(h: PlaybookHorizonCode) => applyColumnHorizonUpdate(col, h)"
               @update:lang="(l: PlaybookLanguage) => (playbookLang = l)"
               @launch-playbook="
-                ({ playbook, country, horizon }: { playbook: PlaybookInfo; country?: SovereignCountryCode; horizon?: PlaybookHorizonCode }) =>
-                  launchPlaybookForColumn(col, playbook, { country, horizon })
+                ({
+                  playbook,
+                  country,
+                  horizon,
+                }: {
+                  playbook: PlaybookInfo
+                  country?: SovereignCountryCode
+                  horizon?: PlaybookHorizonCode
+                }) => launchPlaybookForColumn(col, playbook, { country, horizon })
               "
               @drilldown-playbook="
-                ({ playbook, country, horizon }: { playbook: PlaybookInfo; country: SovereignCountryCode; horizon?: PlaybookHorizonCode }) =>
-                  handleDrilldownPlaybook(col, playbook, country, horizon)
+                ({
+                  playbook,
+                  country,
+                  horizon,
+                  peers,
+                }: {
+                  playbook: PlaybookInfo
+                  country: SovereignCountryCode
+                  horizon?: PlaybookHorizonCode
+                  peers?: SovereignCountryCode[]
+                }) => handleDrilldownPlaybook(col, playbook, country, horizon, peers)
               "
-              @select-report="(repId) => selectReportForColumn(col, repId)"
+              @select-report="(repId) => selectReportForColumn(col, repId, true)"
               @column-drag-start="(ev) => onColumnDragStart(col.id, ev)"
               @column-drag-end="onColumnDragEnd"
             />

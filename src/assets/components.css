@@ -556,3 +556,37 @@
     transparent 4.5px
   );
 }
+
+.ml-print-only {
+  display: none;
+}
+
+@media print {
+  html,
+  body,
+  #app,
+  .ml-app-shell,
+  .ml-app-viewport {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #101b27 !important;
+  }
+
+  .ml-no-print {
+    display: none !important;
+  }
+
+  .ml-print-only {
+    display: block !important;
+  }
+
+  .ml-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none !important;
+    border-color: #a4b2c0 !important;
+    background: #ffffff !important;
+  }
+}

@@ -1,42 +1,133 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import AppBadge, { type AppBadgeTone } from '@/components/AppBadge.vue'
 import AppButton from '@/components/AppButton.vue'
 import QueryArgsTable from '@/components/QueryArgsTable.vue'
 import AppCard from '@/components/ui/AppCard.vue'
+import AppOptionGroup, { type AppOptionItem } from '@/components/ui/AppOptionGroup.vue'
+import {
+  auditPlaybookReport,
+  type PlaybookAuditMode,
+  type PlaybookLanguage,
+} from '@/api/playbooks'
 import type {
   DatasetInfo,
   ReportDetail,
   SeriesDiagnosticSummary,
   SkillExecutionSummary,
 } from '@/api/reports'
+import {
+  buildConsolidatedReportPythonScript,
+  classifyStationarityShort,
+  formatDiagAdf,
+  formatDiagKpss,
+  formatPValue,
+  summarizeDiagnosticsBadges,
+} from '@/utils/diagnosticsFormat'
 
-const props = defineProps<{
-  report: ReportDetail
-  downloadingDataset?: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    report: ReportDetail
+    downloadingDataset?: string | null
+    lang?: PlaybookLanguage
+  }>(),
+  {
+    lang: 'en',
+  },
+)
 
 const emit = defineEmits<{
   (e: 'download-csv', filename: string): void
+  (e: 'report-updated', report: ReportDetail): void
 }>()
 
 const notesExpanded = ref(false)
+const pythonExpanded = ref(false)
 const datasetsExpanded = ref(false)
 const skillsExpanded = ref(false)
 const diagnosticsExpanded = ref(false)
+
+const auditMode = ref<PlaybookAuditMode>('deterministic')
+const auditRunning = ref(false)
+const auditError = ref<string | null>(null)
+const localAuditedAnalysis = ref<string[] | null>(null)
+let auditAbortController: AbortController | null = null
+
+const pythonCopied = ref(false)
+let pythonCopiedTimer: ReturnType<typeof setTimeout> | null = null
+
+const auditModeOptions: ReadonlyArray<AppOptionItem> = [
+  {
+    value: 'deterministic',
+    label: 'Deterministic 0-LLM',
+    title: 'Rule-based econometric specification & diagnostic peer review (0 LLM tokens)',
+  },
+  {
+    value: 'editorial',
+    label: 'Editorial Synthesis',
+    title: 'Auxiliary editorial synthesis grounded strictly in computed diagnostics',
+  },
+]
 
 watch(
   () => props.report.id,
   () => {
     notesExpanded.value = false
+    pythonExpanded.value = false
     datasetsExpanded.value = false
     skillsExpanded.value = false
     diagnosticsExpanded.value = false
+    auditError.value = null
+    localAuditedAnalysis.value = null
+    auditAbortController?.abort()
+    auditAbortController = null
+    auditRunning.value = false
   },
 )
 
-const hasNotes = computed<boolean>(() => Boolean(props.report.analysis?.length))
-const notesCount = computed<number>(() => props.report.analysis?.length ?? 0)
+watch(
+  () => props.report.analysis,
+  () => {
+    localAuditedAnalysis.value = null
+  },
+)
+
+const displayedAnalysis = computed<string[]>(
+  () => localAuditedAnalysis.value ?? props.report.analysis ?? [],
+)
+const notesCount = computed<number>(() => displayedAnalysis.value.length)
+
+const runPeerReviewAudit = async () => {
+  if (auditRunning.value) return
+  auditAbortController?.abort()
+  const ctrl = new AbortController()
+  auditAbortController = ctrl
+  auditRunning.value = true
+  auditError.value = null
+  notesExpanded.value = true
+  try {
+    const updated = await auditPlaybookReport(
+      props.report.id,
+      props.lang,
+      auditMode.value,
+      ctrl.signal,
+    )
+    if (ctrl.signal.aborted) return
+    localAuditedAnalysis.value = updated.analysis ?? []
+    emit('report-updated', updated)
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return
+    auditError.value =
+      err instanceof Error && err.message
+        ? err.message
+        : 'Peer-review econometric audit failed.'
+  } finally {
+    if (auditAbortController === ctrl) {
+      auditAbortController = null
+      auditRunning.value = false
+    }
+  }
+}
 
 const normalizedDatasets = computed<DatasetInfo[]>(() => {
   const r = props.report
@@ -57,6 +148,34 @@ const normalizedDatasets = computed<DatasetInfo[]>(() => {
   ]
 })
 
+const consolidatedPythonScript = computed<string>(() =>
+  buildConsolidatedReportPythonScript(
+    props.report.title,
+    props.report.id,
+    props.report.charts ?? [],
+    normalizedDatasets.value,
+  ),
+)
+
+const pythonSnippetChartCount = computed<number>(
+  () => (props.report.charts ?? []).filter((c) => Boolean(c.python_snippet?.trim())).length,
+)
+
+const copyConsolidatedPython = async () => {
+  const code = consolidatedPythonScript.value
+  if (!code || typeof navigator === 'undefined' || !navigator.clipboard) return
+  try {
+    await navigator.clipboard.writeText(code)
+    pythonCopied.value = true
+    if (pythonCopiedTimer) clearTimeout(pythonCopiedTimer)
+    pythonCopiedTimer = setTimeout(() => {
+      pythonCopied.value = false
+    }, 1500)
+  } catch {
+    // Clipboard write denied
+  }
+}
+
 const datasetOriginCounts = computed(() => {
   const list = normalizedDatasets.value
   const derived = list.filter((d) => d.origin === 'derived_skill').length
@@ -70,6 +189,9 @@ const datasetOriginCounts = computed(() => {
 const usedSkills = computed<SkillExecutionSummary[]>(() => props.report.used_skills ?? [])
 const diagnosticsSummary = computed<SeriesDiagnosticSummary[]>(
   () => props.report.diagnostics_summary ?? [],
+)
+const diagnosticHeaderBadges = computed(() =>
+  summarizeDiagnosticsBadges(diagnosticsSummary.value),
 )
 
 const totalSkillDurationMs = computed<number | null>(() => {
@@ -268,51 +390,130 @@ const skillStatusTone = (status: SkillExecutionSummary['status']): AppBadgeTone 
   if (status === 'failed') return 'negative'
   return 'neutral'
 }
+
+const verdictDisplay = (verdict: string): { text: string; tone: AppBadgeTone | null } => {
+  const cls = classifyStationarityShort(verdict)
+  if (cls) return { text: cls.short, tone: cls.tone }
+  return { text: verdict || '—', tone: null }
+}
+
+onBeforeUnmount(() => {
+  auditAbortController?.abort()
+  if (pythonCopiedTimer) clearTimeout(pythonCopiedTimer)
+})
 </script>
 
 <template>
   <AppCard ticks="top" class="px-4 py-1 flex flex-col select-text" style="user-select: text">
-    <!-- Collapsible Notes Section -->
-    <section
-      v-if="hasNotes"
-      aria-label="Report notes"
-      class="border-b border-hairline"
-    >
-      <button
-        type="button"
-        :aria-expanded="notesExpanded"
-        @click="notesExpanded = !notesExpanded"
-        class="w-full py-2.5 flex items-center justify-between gap-2 bg-transparent border-none text-left cursor-pointer group"
-      >
-        <span class="inline-flex items-center gap-2">
+    <!-- Collapsible Notes & Peer-Review Econometric Audit Section -->
+    <section aria-label="Report notes and econometric audit" class="border-b border-hairline">
+      <div class="py-2 flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          :aria-expanded="notesExpanded"
+          @click="notesExpanded = !notesExpanded"
+          class="py-0.5 inline-flex items-center gap-2 bg-transparent border-none text-left cursor-pointer group"
+        >
           <span aria-hidden="true" class="font-mono text-[11px] text-accent-text">
             {{ notesExpanded ? '▾' : '▸' }}
           </span>
           <span
             class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-ink-secondary group-hover:text-ink-primary transition"
           >
-            Notes ({{ notesCount }})
+            Notes &amp; Econometric Audit ({{ notesCount }})
           </span>
-        </span>
-      </button>
+        </button>
+
+        <!-- Peer-Review Econometric Audit Action Bar -->
+        <div class="flex flex-wrap items-center gap-2" @click.stop>
+          <AppOptionGroup
+            :model-value="auditMode"
+            :options="auditModeOptions"
+            size="xs"
+            aria-label="Econometric audit mode"
+            :disabled="auditRunning"
+            @update:model-value="(val) => (auditMode = val as PlaybookAuditMode)"
+          />
+          <AppButton
+            variant="compact"
+            :disabled="auditRunning"
+            class="!px-2.5 !py-0.5 font-mono !text-[10.5px]"
+            @click="runPeerReviewAudit"
+          >
+            {{ auditRunning ? 'Auditing…' : 'Run Audit' }}
+          </AppButton>
+        </div>
+      </div>
 
       <div
         v-if="notesExpanded"
-        class="pb-3.5 pl-4 flex flex-col gap-3 select-text"
+        class="pb-3.5 pl-4 flex flex-col gap-2.5 select-text"
         style="user-select: text"
       >
+        <div v-if="auditError" role="alert" class="ml-alert px-3 py-2 text-[12px]">
+          {{ auditError }}
+        </div>
+
         <div
-          v-if="report.analysis && report.analysis.length"
+          v-if="displayedAnalysis.length > 0"
           class="flex flex-col gap-2 text-[13px] leading-[1.6] text-ink-secondary"
         >
           <p
-            v-for="(p, i) in report.analysis"
+            v-for="(p, i) in displayedAnalysis"
             :key="`${report.id}-note-analysis-${i}`"
             class="m-0 text-pretty"
           >
             {{ p }}
           </p>
         </div>
+        <p v-else class="m-0 font-mono text-[11.5px] text-ink-muted">
+          No audit notes generated yet. Select Deterministic 0-LLM or Editorial Synthesis and click
+          Run Audit.
+        </p>
+      </div>
+    </section>
+
+    <!-- Collapsible Reproduce in Python (MacroClient) Section -->
+    <section
+      v-if="consolidatedPythonScript"
+      aria-label="Reproduce in Python"
+      class="border-b border-hairline"
+    >
+      <div class="py-2 flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          :aria-expanded="pythonExpanded"
+          @click="pythonExpanded = !pythonExpanded"
+          class="py-0.5 inline-flex items-center gap-2 bg-transparent border-none text-left cursor-pointer group"
+        >
+          <span aria-hidden="true" class="font-mono text-[11px] text-accent-text">
+            {{ pythonExpanded ? '▾' : '▸' }}
+          </span>
+          <span
+            class="font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-ink-secondary group-hover:text-ink-primary transition"
+          >
+            Reproduce in Python (MacroClient)
+          </span>
+          <span class="font-mono text-[10.5px] text-ink-muted">
+            {{ pythonSnippetChartCount }}
+            {{ pythonSnippetChartCount === 1 ? 'figure' : 'figures' }}
+          </span>
+        </button>
+
+        <AppButton
+          variant="compact"
+          :active="pythonCopied"
+          class="!px-2.5 !py-0.5 font-mono !text-[10.5px]"
+          @click.stop="copyConsolidatedPython"
+        >
+          {{ pythonCopied ? 'Copied ✓' : 'Copy Script' }}
+        </AppButton>
+      </div>
+
+      <div v-if="pythonExpanded" class="pb-3.5 pl-4">
+        <pre
+          class="m-0 p-3 bg-subtle border border-hairline overflow-x-auto font-mono text-[11px] leading-relaxed text-ink-primary"
+        ><code>{{ consolidatedPythonScript }}</code></pre>
       </div>
     </section>
 
@@ -434,7 +635,9 @@ const skillStatusTone = (status: SkillExecutionSummary['status']): AppBadgeTone 
       style="user-select: text"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="m-0 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-ink-secondary">
+        <h3
+          class="m-0 font-mono text-[11px] uppercase tracking-[0.06em] font-semibold text-ink-secondary"
+        >
           Methodology &amp; Lineage
         </h3>
         <span class="font-mono text-[11px] text-ink-muted tabular-nums">
@@ -605,14 +808,12 @@ const skillStatusTone = (status: SkillExecutionSummary['status']): AppBadgeTone 
             v-if="card.skill.produced_datasets && card.skill.produced_datasets.length > 0"
             class="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-hairline"
           >
-            <span class="font-mono text-[10px] uppercase tracking-[0.06em] text-ink-muted font-semibold">
+            <span
+              class="font-mono text-[10px] uppercase tracking-[0.06em] text-ink-muted font-semibold"
+            >
               Produced:
             </span>
-            <AppBadge
-              v-for="prod in card.skill.produced_datasets"
-              :key="prod"
-              tone="neutral"
-            >
+            <AppBadge v-for="prod in card.skill.produced_datasets" :key="prod" tone="neutral">
               {{ prod }}
             </AppBadge>
           </div>
@@ -620,7 +821,7 @@ const skillStatusTone = (status: SkillExecutionSummary['status']): AppBadgeTone 
       </div>
     </section>
 
-    <!-- Collapsible Series Diagnostics -->
+    <!-- Collapsible Series Diagnostics with Inline Telemetry Strip & Full Econometric Table -->
     <section
       v-if="diagnosticsSummary.length > 0"
       aria-label="Series diagnostics"
@@ -631,7 +832,7 @@ const skillStatusTone = (status: SkillExecutionSummary['status']): AppBadgeTone 
         type="button"
         :aria-expanded="diagnosticsExpanded"
         @click="diagnosticsExpanded = !diagnosticsExpanded"
-        class="w-full py-2.5 flex items-center justify-between gap-2 bg-transparent border-none text-left cursor-pointer group"
+        class="w-full py-2.5 flex flex-wrap items-center justify-between gap-2 bg-transparent border-none text-left cursor-pointer group"
       >
         <span class="inline-flex items-center gap-2">
           <span aria-hidden="true" class="font-mono text-[11px] text-accent-text">
@@ -643,6 +844,21 @@ const skillStatusTone = (status: SkillExecutionSummary['status']): AppBadgeTone 
             Series Diagnostics ({{ diagnosticsSummary.length }})
           </span>
         </span>
+
+        <!-- Inline AppBadge Summary Counts (visible even while collapsed) -->
+        <span
+          v-if="diagnosticHeaderBadges.length > 0"
+          class="inline-flex flex-wrap items-center gap-1"
+        >
+          <AppBadge
+            v-for="b in diagnosticHeaderBadges"
+            :key="b.key"
+            :tone="b.tone"
+            :title="b.title"
+          >
+            {{ b.label }}
+          </AppBadge>
+        </span>
       </button>
 
       <div
@@ -650,13 +866,51 @@ const skillStatusTone = (status: SkillExecutionSummary['status']): AppBadgeTone 
         class="pb-3.5 pl-4 overflow-x-auto select-text"
         style="user-select: text"
       >
-        <table class="ml-table">
+        <table class="ml-table tabular-nums">
           <thead>
             <tr>
               <th>Series</th>
-              <th>Stationarity</th>
+              <th class="text-right">N</th>
               <th>Nature</th>
-              <th>Breaks / Seasonality</th>
+              <th>Verdict</th>
+              <th
+                class="text-right"
+                title="Augmented Dickey-Fuller p-value (H₀: unit root; shows ct constant+trend specification for Trend I(0) series)"
+              >
+                ADF p
+              </th>
+              <th
+                class="text-right"
+                title="KPSS stationarity p-value (H₀: stationary, bounded [0.01, 0.10]; shows ct trend-stationary specification for Trend I(0) series)"
+              >
+                KPSS p
+              </th>
+              <th
+                class="text-right"
+                title="Zivot-Andrews endogenous structural-break unit-root p-value (regression='c')"
+              >
+                ZA p
+              </th>
+              <th
+                class="text-right"
+                title="Brown-Forsythe / median Levene variance-stability p-value across k=2 halves of Δy_t"
+              >
+                Levene p
+              </th>
+              <th class="text-right" title="Ljung-Box residual autocorrelation p-value">
+                Ljung-Box p
+              </th>
+              <th class="text-right" title="Engle ARCH-LM conditional heteroscedasticity p-value">
+                ARCH p
+              </th>
+              <th
+                class="text-right"
+                title="OLS CUSUM parameter-constancy p-value on regime-stationary series"
+              >
+                CUSUM p
+              </th>
+              <th>Seasonality</th>
+              <th>Breaks</th>
             </tr>
           </thead>
           <tbody>
@@ -664,38 +918,90 @@ const skillStatusTone = (status: SkillExecutionSummary['status']): AppBadgeTone 
               v-for="(diag, dIdx) in diagnosticsSummary"
               :key="`${diag.filename}-${diag.series_name}-${dIdx}`"
             >
-              <td class="align-top">
-                <div class="font-medium text-ink-primary leading-snug">{{ diag.series_name }}</div>
+              <td class="align-top min-w-[165px]">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-medium text-ink-primary leading-snug">{{
+                    diag.series_name || diag.filename
+                  }}</span>
+                  <AppBadge
+                    v-if="diag.flat_window"
+                    tone="warning"
+                    title="Zero-dispersion flat window detected (ZIRP / peg scale guard active)"
+                  >
+                    FLAT
+                  </AppBadge>
+                </div>
                 <div class="font-mono text-[10.5px] text-ink-muted">{{ diag.filename }}</div>
               </td>
-              <td class="font-mono text-[11px] text-ink-secondary align-top whitespace-nowrap">
-                {{ diag.stationarity_verdict }}
+              <td class="text-right font-mono text-[11px] text-ink-secondary align-top whitespace-nowrap">
+                {{ typeof diag.sample_size === 'number' ? diag.sample_size : '—' }}
               </td>
               <td class="font-mono text-[11px] text-ink-muted align-top whitespace-nowrap">
-                {{ diag.nature }}
+                {{ diag.nature || '—' }}
+              </td>
+              <td class="font-mono text-[11px] align-top whitespace-nowrap">
+                <AppBadge
+                  v-if="verdictDisplay(diag.stationarity_verdict).tone"
+                  :tone="verdictDisplay(diag.stationarity_verdict).tone!"
+                >
+                  {{ verdictDisplay(diag.stationarity_verdict).text }}
+                </AppBadge>
+                <span v-else class="text-ink-secondary">{{
+                  diag.stationarity_verdict || '—'
+                }}</span>
+              </td>
+              <td
+                class="text-right font-mono text-[11px] text-ink-primary align-top whitespace-nowrap"
+                :title="formatDiagAdf(diag).tooltip"
+              >
+                <span>{{ formatDiagAdf(diag).valueText }}</span>
+                <span
+                  v-if="formatDiagAdf(diag).isCt"
+                  class="ml-1 text-[10px] text-accent-text font-normal"
+                >
+                  (ct)
+                </span>
+              </td>
+              <td
+                class="text-right font-mono text-[11px] text-ink-primary align-top whitespace-nowrap"
+                :title="formatDiagKpss(diag).tooltip"
+              >
+                <span>{{ formatDiagKpss(diag).valueText }}</span>
+                <span
+                  v-if="formatDiagKpss(diag).isCt"
+                  class="ml-1 text-[10px] text-accent-text font-normal"
+                >
+                  (ct)
+                </span>
+              </td>
+              <td class="text-right font-mono text-[11px] text-ink-secondary align-top whitespace-nowrap">
+                {{ formatPValue(diag.zivot_andrews_pvalue) }}
+              </td>
+              <td class="text-right font-mono text-[11px] text-ink-secondary align-top whitespace-nowrap">
+                {{ formatPValue(diag.levene_pvalue) }}
+              </td>
+              <td class="text-right font-mono text-[11px] text-ink-secondary align-top whitespace-nowrap">
+                {{ formatPValue(diag.ljung_box_pvalue) }}
+              </td>
+              <td class="text-right font-mono text-[11px] text-ink-secondary align-top whitespace-nowrap">
+                {{ formatPValue(diag.arch_lm_pvalue) }}
+              </td>
+              <td class="text-right font-mono text-[11px] text-ink-secondary align-top whitespace-nowrap">
+                {{ formatPValue(diag.cusum_pvalue) }}
+              </td>
+              <td class="font-mono text-[11px] text-ink-muted align-top whitespace-nowrap">
+                {{
+                  typeof diag.seasonality_strength === 'number' &&
+                  Number.isFinite(diag.seasonality_strength)
+                    ? `${(diag.seasonality_strength * 100).toFixed(0)}%`
+                    : '—'
+                }}
               </td>
               <td class="font-mono text-[11px] text-ink-secondary align-top">
-                <div v-if="diag.break_periods && diag.break_periods.length > 0">
-                  Breaks: {{ diag.break_periods.join(', ') }}
-                </div>
-                <div
-                  v-if="
-                    typeof diag.seasonality_strength === 'number' &&
-                    Number.isFinite(diag.seasonality_strength)
-                  "
-                  class="text-ink-muted"
-                >
-                  Seasonality: {{ (diag.seasonality_strength * 100).toFixed(0) }}%
-                </div>
-                <span
-                  v-if="
-                    (!diag.break_periods || diag.break_periods.length === 0) &&
-                    typeof diag.seasonality_strength !== 'number'
-                  "
-                  class="text-ink-muted"
-                >
-                  —
+                <span v-if="diag.break_periods && diag.break_periods.length > 0">
+                  {{ diag.break_periods.join(', ') }}
                 </span>
+                <span v-else class="text-ink-muted">—</span>
               </td>
             </tr>
           </tbody>

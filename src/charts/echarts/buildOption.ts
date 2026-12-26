@@ -114,77 +114,10 @@ export function canSpreadFillChart(chart: ChartPayload): boolean {
   return primaryAxisLines.length === 2
 }
 
-export function canRebaseChart(
-  chart: ChartPayload,
-  diagnosticsSummary: SeriesDiagnosticSummary[] = [],
-): boolean {
-  if (isScatterChartPayload(chart) || isHeatmapChartPayload(chart)) return false
-  if (chart.transform !== 'level' && chart.transform !== 'index_100') return false
-
-  const hasSecondaryAxis =
-    Boolean((chart.secondary_unit ?? '').trim()) ||
-    chart.series.some((s) => !s.layer_id && (s.y_axis_index ?? 0) === 1)
-  if (hasSecondaryAxis) return false
-
-  const u = (chart.unit || '').trim()
-  if (/^(%|pp|bps?|σ|‰)$/i.test(u)) return false
-  if (
-    /%|percent|\bpp\b|p\.p\.|bps?\b|σ|share|ratio|probabilit|spread|wedge|yield|rate/i.test(u) &&
-    !/\bindex\b/i.test(u)
-  ) {
-    return false
-  }
-
-  const hasBoundedDiag = diagnosticsSummary.some(
-    (d) =>
-      (d.filename === chart.dataset_filename ||
-        Boolean(chart.dataset_filenames && chart.dataset_filenames.includes(d.filename))) &&
-      /bounded_or_rate|rate_pct|signed_flow/i.test(d.nature),
-  )
-  if (hasBoundedDiag && !/\bindex\b/i.test(u)) {
-    return false
-  }
-
-  const primaries = chart.series.filter(isPrimarySeries)
-  if (primaries.length === 0) return false
-
-  for (const s of primaries) {
-    const effType = s.type || chart.chart_type
-    if (effType === 'bar' || effType === 'scatter' || Boolean(s.stack_group)) return false
-    let finiteCount = 0
-    for (const v of s.data) {
-      if (typeof v === 'number' && Number.isFinite(v)) {
-        if (v <= 1e-9) return false
-        finiteCount += 1
-      }
-    }
-    if (finiteCount < 2) return false
-  }
-  return true
-}
-
-export function canHorizonZoomChart(chart: ChartPayload): boolean {
-  if (isHeatmapChartPayload(chart)) {
-    return chart.categories.length > 10 && isCalendarCategoryAxis(chart.categories)
-  }
-  return chart.categories.length >= 4 && isCalendarCategoryAxis(chart.categories)
-}
-
-export function isZoomable(chart: ChartPayload): boolean {
-  return !isScatterChartPayload(chart) && !isHeatmapChartPayload(chart) && chart.categories.length > 6
-}
-
-export interface PreparedChartView {
-  chart: ChartPayload
-  rebaseBasePeriod: string | null
-}
-
-export function prepareChartForView(
+function resolveHorizonSliceBounds(
   rawChart: ChartPayload,
   horizon: ChartHorizonPreset,
-  rebased: boolean,
-  diagnosticsSummary: SeriesDiagnosticSummary[] = [],
-): PreparedChartView {
+): { startIdx: number; endIdx: number } {
   const totalLen = rawChart.categories.length
   let startIdx = 0
   let endIdx = totalLen
@@ -242,6 +175,110 @@ export function prepareChartForView(
     }
   }
 
+  return { startIdx, endIdx }
+}
+
+function findCommonPositiveBaseIndex(
+  primaries: ChartSeries[],
+  startIdx: number,
+  endIdx: number,
+): number {
+  if (primaries.length === 0 || endIdx <= startIdx) return -1
+  for (let i = startIdx; i < endIdx; i += 1) {
+    const allValid = primaries.every((s) => {
+      const v = s.data[i]
+      return typeof v === 'number' && Number.isFinite(v) && v > 1e-9
+    })
+    if (allValid) return i
+  }
+  return -1
+}
+
+export function canRebaseChart(
+  chart: ChartPayload,
+  diagnosticsSummary: SeriesDiagnosticSummary[] = [],
+  horizon: ChartHorizonPreset = 'MAX',
+): boolean {
+  if (isScatterChartPayload(chart) || isHeatmapChartPayload(chart)) return false
+  if (chart.transform !== 'level' && chart.transform !== 'index_100') return false
+
+  const hasSecondaryAxis =
+    Boolean((chart.secondary_unit ?? '').trim()) ||
+    chart.series.some((s) => !s.layer_id && (s.y_axis_index ?? 0) === 1)
+  if (hasSecondaryAxis) return false
+
+  const u = (chart.unit || '').trim()
+  if (/^(%|pp|bps?|σ|‰)$/i.test(u)) return false
+  if (
+    /%|percent|\bpp\b|p\.p\.|bps?\b|σ|share|ratio|probabilit|spread|wedge|yield|rate/i.test(u) &&
+    !/\bindex\b/i.test(u)
+  ) {
+    return false
+  }
+
+  const hasBoundedDiag = diagnosticsSummary.some(
+    (d) =>
+      (d.filename === chart.dataset_filename ||
+        Boolean(chart.dataset_filenames && chart.dataset_filenames.includes(d.filename))) &&
+      /bounded_or_rate|rate_pct|signed_flow/i.test(d.nature),
+  )
+  if (hasBoundedDiag && !/\bindex\b/i.test(u)) {
+    return false
+  }
+
+  const primaries = chart.series.filter(isPrimarySeries)
+  if (primaries.length === 0) return false
+
+  for (const s of primaries) {
+    const effType = s.type || chart.chart_type
+    if (effType === 'bar' || effType === 'scatter' || Boolean(s.stack_group)) return false
+    let finiteCount = 0
+    for (const v of s.data) {
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        if (v <= 1e-9) return false
+        finiteCount += 1
+      }
+    }
+    if (finiteCount < 2) return false
+  }
+
+  const { startIdx, endIdx } =
+    chart.categories.length > 0
+      ? resolveHorizonSliceBounds(chart, horizon)
+      : { startIdx: 0, endIdx: Math.max(0, ...primaries.map((s) => s.data.length)) }
+  if (endIdx - startIdx < 2) return false
+
+  const commonBaseIdx = findCommonPositiveBaseIndex(primaries, startIdx, endIdx)
+  if (commonBaseIdx === -1) return false
+
+  return true
+}
+
+export function canHorizonZoomChart(chart: ChartPayload): boolean {
+  if (isHeatmapChartPayload(chart)) {
+    return chart.categories.length > 10 && isCalendarCategoryAxis(chart.categories)
+  }
+  return chart.categories.length >= 4 && isCalendarCategoryAxis(chart.categories)
+}
+
+export function isZoomable(chart: ChartPayload): boolean {
+  return !isScatterChartPayload(chart) && !isHeatmapChartPayload(chart) && chart.categories.length > 6
+}
+
+export interface PreparedChartView {
+  chart: ChartPayload
+  rebaseBasePeriod: string | null
+}
+
+export function prepareChartForView(
+  rawChart: ChartPayload,
+  horizon: ChartHorizonPreset,
+  rebased: boolean,
+  diagnosticsSummary: SeriesDiagnosticSummary[] = [],
+): PreparedChartView {
+  const totalLen = rawChart.categories.length
+  const { startIdx, endIdx } = resolveHorizonSliceBounds(rawChart, horizon)
+
   const needsSlice = startIdx > 0 || endIdx < totalLen
   const slicedCategories = needsSlice
     ? rawChart.categories.slice(startIdx, endIdx)
@@ -298,83 +335,68 @@ export function prepareChartForView(
   let rebaseBasePeriod: string | null = null
   let projectedUnit = rawChart.unit
 
-  if (rebased && canRebaseChart(rawChart, diagnosticsSummary) && slicedCategories.length >= 2) {
+  if (
+    rebased &&
+    canRebaseChart(rawChart, diagnosticsSummary, horizon) &&
+    slicedCategories.length >= 2
+  ) {
     const primaries = projectedSeries.filter(isPrimarySeries)
-    let commonBaseIdx = -1
-    for (let i = 0; i < slicedCategories.length; i += 1) {
-      const allValid = primaries.every((s) => {
-        const v = s.data[i]
-        return typeof v === 'number' && Number.isFinite(v) && v > 1e-9
-      })
-      if (allValid) {
-        commonBaseIdx = i
-        break
-      }
-    }
+    const commonBaseIdx = findCommonPositiveBaseIndex(primaries, 0, slicedCategories.length)
 
-    const baseIdxUsed = commonBaseIdx >= 0 ? commonBaseIdx : 0
-    rebaseBasePeriod = slicedCategories[baseIdxUsed] ?? slicedCategories[0] ?? null
-    projectedUnit = 'Index = 100'
+    if (commonBaseIdx >= 0) {
+      rebaseBasePeriod = slicedCategories[commonBaseIdx] ?? null
+      projectedUnit = 'Index = 100'
 
-    const resolveSeriesBaseDenom = (s: ChartSeries): number | null => {
-      if (commonBaseIdx >= 0) {
+      const resolvePrimaryBaseDenom = (s: ChartSeries): number | null => {
         const candidate = s.data[commonBaseIdx]
-        if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate > 1e-9) {
-          return candidate
-        }
+        return typeof candidate === 'number' && Number.isFinite(candidate) && candidate > 1e-9
+          ? candidate
+          : null
       }
-      for (let i = 0; i < s.data.length; i += 1) {
-        const v = s.data[i]
-        if (typeof v === 'number' && Number.isFinite(v) && v > 1e-9) {
-          if (!rebaseBasePeriod) {
-            rebaseBasePeriod = slicedCategories[i] ?? null
+
+      const singlePrimaryDenom =
+        primaries.length === 1 && primaries[0] ? resolvePrimaryBaseDenom(primaries[0]) : null
+
+      projectedSeries = projectedSeries
+        .filter((s) => isPrimarySeries(s) || s.y_axis_index === 1 || singlePrimaryDenom !== null)
+        .map((s) => {
+          if (isPrimarySeries(s)) {
+            const denom = resolvePrimaryBaseDenom(s)
+            if (denom === null) return s
+            return {
+              ...s,
+              data: s.data.map((v) =>
+                typeof v === 'number' && Number.isFinite(v)
+                  ? +((v / denom) * 100).toFixed(2)
+                  : null,
+              ),
+            }
           }
-          return v
-        }
-      }
-      return null
+          if (s.y_axis_index !== 1 && singlePrimaryDenom !== null) {
+            return {
+              ...s,
+              data: s.data.map((v) =>
+                typeof v === 'number' && Number.isFinite(v)
+                  ? +((v / singlePrimaryDenom) * 100).toFixed(2)
+                  : null,
+              ),
+            }
+          }
+          return s
+        })
+
+      projectedAnnotations = [
+        ...projectedAnnotations.filter((a) => a.axis === 'x' || a.y_axis_index === 1),
+        {
+          kind: 'mark_line',
+          axis: 'y',
+          value: 100,
+          label: rebaseBasePeriod ? `${rebaseBasePeriod} = 100` : '100',
+          y_axis_index: 0,
+          line_style: 'dotted',
+        },
+      ]
     }
-
-    const singlePrimaryDenom =
-      primaries.length === 1 && primaries[0] ? resolveSeriesBaseDenom(primaries[0]) : null
-
-    projectedSeries = projectedSeries
-      .filter((s) => isPrimarySeries(s) || s.y_axis_index === 1 || singlePrimaryDenom !== null)
-      .map((s) => {
-        if (isPrimarySeries(s)) {
-          const denom = resolveSeriesBaseDenom(s)
-          if (denom === null) return s
-          return {
-            ...s,
-            data: s.data.map((v) =>
-              typeof v === 'number' && Number.isFinite(v) ? +((v / denom) * 100).toFixed(2) : null,
-            ),
-          }
-        }
-        if (s.y_axis_index !== 1 && singlePrimaryDenom !== null) {
-          return {
-            ...s,
-            data: s.data.map((v) =>
-              typeof v === 'number' && Number.isFinite(v)
-                ? +((v / singlePrimaryDenom) * 100).toFixed(2)
-                : null,
-            ),
-          }
-        }
-        return s
-      })
-
-    projectedAnnotations = [
-      ...projectedAnnotations.filter((a) => a.axis === 'x' || a.y_axis_index === 1),
-      {
-        kind: 'mark_line',
-        axis: 'y',
-        value: 100,
-        label: rebaseBasePeriod ? `${rebaseBasePeriod} = 100` : '100',
-        y_axis_index: 0,
-        line_style: 'dotted',
-      },
-    ]
   }
 
   return {
@@ -2394,6 +2416,7 @@ export const GLOBAL_TIME_SYNC_GROUP = 'macroleak_global_time_sync'
 
 interface CalendarSyncEntry {
   key: string
+  scopeId: string
   instance: echarts.ECharts
   categories: string[]
   timeMapping: ReturnType<typeof buildContinuousTimeAxisMapping>
@@ -2415,12 +2438,14 @@ function detectPrimaryBuiltSeriesIndex(instance: echarts.ECharts): number {
   return foundIdx >= 0 ? foundIdx : 0
 }
 
-function broadcastCalendarPointerLeave(sourceKey: string): void {
+function broadcastCalendarPointerLeave(sourceKey: string, scopeId: string): void {
   if (isDispatchingCalendarSync) return
   isDispatchingCalendarSync = true
   try {
     for (const peer of calendarSyncRegistry.values()) {
-      if (peer.key === sourceKey || peer.lastSyncedIndex === -1) continue
+      if (peer.key === sourceKey || peer.scopeId !== scopeId || peer.lastSyncedIndex === -1) {
+        continue
+      }
       peer.lastSyncedIndex = -1
       peer.instance.dispatchAction({ type: 'updateAxisPointer', currTrigger: 'leave' })
       peer.instance.dispatchAction({ type: 'hideTip' })
@@ -2431,13 +2456,15 @@ function broadcastCalendarPointerLeave(sourceKey: string): void {
 }
 
 /**
- * Registers an ECharts calendar time-series instance in the global cross-frequency
- * crosshair sync bus (`Q <-> A`, `M <-> Q`, `M <-> A`, and across comparison columns).
+ * Registers an ECharts calendar time-series instance in the cross-frequency
+ * crosshair sync bus (`Q <-> A`, `M <-> Q`, `M <-> A`, and across comparison columns
+ * when `scopeId === GLOBAL_TIME_SYNC_GROUP`).
  */
 export function registerCalendarCrosshairSync(
   key: string,
   instance: echarts.ECharts,
   categories: string[],
+  scopeId: string = GLOBAL_TIME_SYNC_GROUP,
 ): void {
   if (categories.length < 2 || !isCalendarCategoryAxis(categories)) {
     unregisterCalendarCrosshairSync(key)
@@ -2449,6 +2476,7 @@ export function registerCalendarCrosshairSync(
   const existing = calendarSyncRegistry.get(key)
 
   if (existing && existing.instance === instance) {
+    existing.scopeId = scopeId
     existing.categories = categories
     existing.timeMapping = timeMapping
     existing.primarySeriesIndex = primarySeriesIndex
@@ -2462,6 +2490,7 @@ export function registerCalendarCrosshairSync(
 
   const entry: CalendarSyncEntry = {
     key,
+    scopeId,
     instance,
     categories,
     timeMapping,
@@ -2475,7 +2504,7 @@ export function registerCalendarCrosshairSync(
         axesInfo?: Array<{ value?: unknown }>
       }
       if (evt?.currTrigger === 'leave') {
-        broadcastCalendarPointerLeave(key)
+        broadcastCalendarPointerLeave(key, entry.scopeId)
         return
       }
 
@@ -2491,7 +2520,7 @@ export function registerCalendarCrosshairSync(
       }
 
       if (dataIdx < 0 || dataIdx >= entry.categories.length) {
-        broadcastCalendarPointerLeave(key)
+        broadcastCalendarPointerLeave(key, entry.scopeId)
         return
       }
 
@@ -2501,7 +2530,7 @@ export function registerCalendarCrosshairSync(
       isDispatchingCalendarSync = true
       try {
         for (const peer of calendarSyncRegistry.values()) {
-          if (peer.key === key) continue
+          if (peer.key === key || peer.scopeId !== entry.scopeId) continue
           const targetIdx = matchCalendarCategoryIndex(sourcePeriod, peer.categories, hintTs)
           if (targetIdx === peer.lastSyncedIndex) continue
           peer.lastSyncedIndex = targetIdx
@@ -2526,7 +2555,7 @@ export function registerCalendarCrosshairSync(
       }
     },
     onOut: () => {
-      broadcastCalendarPointerLeave(key)
+      broadcastCalendarPointerLeave(key, entry.scopeId)
     },
   }
 
@@ -2551,6 +2580,7 @@ export function unregisterCalendarCrosshairSync(key: string): void {
 export function resolveChartSyncGroupByIndex(
   reportId: string,
   items: SyncCandidateInput[],
+  crossColumnSync = false,
 ): Map<number, string> {
   const finalGroups = new Map<number, string>()
   const catCandidateByIdx = new Map<number, string>()
@@ -2572,13 +2602,14 @@ export function resolveChartSyncGroupByIndex(
     const pgPart = item.chart.panel_group
       ? `pg_${item.chart.panel_group}`
       : `${freqTag}_${startCat}_${endCat}`
-    const catGroup = `sync_cat_${reportId}_${pgPart}_${item.horizon}`
+    const prefix = crossColumnSync ? GLOBAL_TIME_SYNC_GROUP : `sync_cat_${reportId}`
+    const catGroup = `${prefix}_${pgPart}_${item.horizon}`
     catCandidateByIdx.set(idx, catGroup)
     catCounts.set(catGroup, (catCounts.get(catGroup) ?? 0) + 1)
   })
 
   for (const [idx, groupId] of catCandidateByIdx.entries()) {
-    if ((catCounts.get(groupId) ?? 0) >= 2) {
+    if (crossColumnSync || (catCounts.get(groupId) ?? 0) >= 2) {
       finalGroups.set(idx, groupId)
     }
   }

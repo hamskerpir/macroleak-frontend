@@ -11,6 +11,7 @@ import AppSelect, {
   type AppSelectOption,
 } from '@/components/ui/AppSelect.vue'
 import { useTheme } from '@/composables/useTheme'
+import { useDossier } from '@/composables/useDossier'
 import {
   isObservablePlotCompatible,
   resolveDefaultRenderEngine,
@@ -18,6 +19,7 @@ import {
 } from '@/charts/plotCompat'
 import ReportLineagePanel from '@/components/ReportLineagePanel.vue'
 import { buildHowToReadLines, type HowToReadLine } from '@/charts/howToRead'
+import { formatDiagAdf, formatDiagKpss } from '@/utils/diagnosticsFormat'
 
 const ChartLightboxModal = defineAsyncComponent(
   () => import('@/components/ChartLightboxModal.vue'),
@@ -90,6 +92,7 @@ const props = defineProps<{
   compareSourcePlaybook: PlaybookInfo | null
   compareSourceCountry: SovereignCountryCode | null
   isStreaming: boolean
+  syncCrosshair?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -112,8 +115,22 @@ const emit = defineEmits<{
       playbook: PlaybookInfo
       country: SovereignCountryCode
       horizon?: PlaybookHorizonCode
+      peers?: SovereignCountryCode[]
     },
   ): void
+  (
+    e: 'broadcast-chart-view',
+    payload: {
+      chartId: string
+      chartIndex: number
+      playbookId?: string | null
+      reportId?: string | null
+      panelGroup?: string | null
+      horizon?: ChartHorizonPreset
+      rebased?: boolean
+    },
+  ): void
+  (e: 'report-updated', report: ReportDetail): void
   (e: 'update:columnCountry', country: SovereignCountryCode): void
   (e: 'update:columnHorizon', horizon: PlaybookHorizonCode): void
   (e: 'update:lang', lang: PlaybookLanguage): void
@@ -123,6 +140,7 @@ const emit = defineEmits<{
 }>()
 
 const { theme, palette } = useTheme()
+const { isChartPinned, togglePinChart } = useDossier()
 
 const downloadingDataset = ref<string | null>(null)
 const pickerCountry = ref<SovereignCountryCode>(props.columnCountry)
@@ -415,6 +433,10 @@ const buildDiagnosticTooltipLine = (d: SeriesDiagnosticSummary): string => {
   const fmt = formatCompactStationarity(d.stationarity_verdict)
   const label = fmt?.long || d.stationarity_verdict.replace(/_/g, ' ').trim() || 'Diagnostic'
   const parts = [`${d.series_name || d.filename}: ${label}`]
+  const adfInfo = formatDiagAdf(d)
+  if (adfInfo.valueText !== '—') parts.push(`ADF p=${adfInfo.text}`)
+  const kpssInfo = formatDiagKpss(d)
+  if (kpssInfo.valueText !== '—') parts.push(`KPSS p=${kpssInfo.text}`)
   if (d.nature) parts.push(`nature=${d.nature}`)
   if (typeof d.seasonality_strength === 'number' && Number.isFinite(d.seasonality_strength)) {
     parts.push(`seasonality=${Math.round(d.seasonality_strength * 100)}%`)
@@ -595,7 +617,112 @@ const resizeAllCharts = () => {
   scheduleChartResizeKeys()
 }
 
-defineExpose({ resizeAllCharts })
+const applySyncedChartView = (payload: {
+  chartId?: string
+  chartIndex?: number
+  playbookId?: string | null
+  reportId?: string | null
+  panelGroup?: string | null
+  horizon?: ChartHorizonPreset
+  rebased?: boolean
+}) => {
+  const r = props.report
+  if (!r?.charts?.length) return
+
+  const targetPlaybookId = props.matchedPlaybook?.id ?? null
+  const hasSourcePlaybookField = payload.playbookId !== undefined
+  const sourcePlaybookId = payload.playbookId ?? null
+
+  let isSamePlaybookOrReport = false
+  if (hasSourcePlaybookField) {
+    if (sourcePlaybookId !== null && targetPlaybookId !== null) {
+      isSamePlaybookOrReport = sourcePlaybookId === targetPlaybookId
+    } else if (sourcePlaybookId === null && targetPlaybookId === null) {
+      isSamePlaybookOrReport = Boolean(
+        (payload.reportId && payload.reportId === r.id) ||
+          (payload.chartId && !/^(?:chart|fig)[-_]?\d+$/i.test(payload.chartId)),
+      )
+    } else {
+      isSamePlaybookOrReport = false
+    }
+  } else {
+    isSamePlaybookOrReport = true
+  }
+
+  const exactIdx =
+    isSamePlaybookOrReport && payload.chartId
+      ? r.charts.findIndex((c) => c.id === payload.chartId)
+      : -1
+
+  const allIndices = r.charts.map((_, i) => i)
+  let horizonIndices: number[] = allIndices
+  let rebaseIndices: number[] = allIndices
+
+  if (exactIdx >= 0) {
+    rebaseIndices = [exactIdx]
+    const exactChart = r.charts[exactIdx]
+    if (exactChart?.panel_group) {
+      horizonIndices = allIndices.filter(
+        (i) => i === exactIdx || r.charts[i]?.panel_group === exactChart.panel_group,
+      )
+    } else {
+      horizonIndices = [exactIdx]
+    }
+  }
+
+  const dirtyIndices = new Set<number>()
+  let changedHorizon = false
+
+  if (payload.horizon !== undefined) {
+    const nextHorizons = { ...horizonByChart.value }
+    for (const idx of horizonIndices) {
+      const chart = r.charts[idx]
+      if (!chart || !canHorizonZoomChart(chart)) continue
+      const key = chartDomKey(chart, idx)
+      if (nextHorizons[key] !== payload.horizon) {
+        nextHorizons[key] = payload.horizon
+        changedHorizon = true
+        dirtyIndices.add(idx)
+      }
+    }
+    if (changedHorizon) {
+      horizonByChart.value = nextHorizons
+    }
+  }
+
+  if (payload.rebased !== undefined) {
+    const nextRebased = { ...rebasedByChart.value }
+    let changedRebased = false
+    for (const idx of rebaseIndices) {
+      const chart = r.charts[idx]
+      if (!chart) continue
+      const key = chartDomKey(chart, idx)
+      const effHorizon = horizonByChart.value[key] ?? 'MAX'
+      if (!canRebaseChart(chart, idx, effHorizon)) continue
+      if (Boolean(nextRebased[key]) !== payload.rebased) {
+        nextRebased[key] = payload.rebased
+        changedRebased = true
+        dirtyIndices.add(idx)
+      }
+    }
+    if (changedRebased) {
+      rebasedByChart.value = nextRebased
+    }
+  }
+
+  for (const idx of dirtyIndices) {
+    const chart = r.charts[idx]
+    if (chart) {
+      renderSingleChart(chart, idx)
+    }
+  }
+
+  if (changedHorizon) {
+    syncConnectedChartGroups()
+  }
+}
+
+defineExpose({ resizeAllCharts, applySyncedChartView })
 
 const disposeCharts = () => {
   if (typeof window !== 'undefined' && resizeRafId !== null) {
@@ -654,17 +781,25 @@ const canRebaseByKey = computed<Record<string, boolean>>(() => {
   if (!r?.charts?.length) return out
   const diagnostics = r.diagnostics_summary ?? []
   r.charts.forEach((chart, idx) => {
-    out[chartDomKey(chart, idx)] = checkCanRebaseChart(chart, diagnostics)
+    const key = chartDomKey(chart, idx)
+    const horizon = horizonByChart.value[key] ?? 'MAX'
+    out[key] = checkCanRebaseChart(chart, diagnostics, horizon)
   })
   return out
 })
 
-const canRebaseChart = (chart: ChartPayload, idx?: number): boolean => {
-  if (typeof idx === 'number') {
+const canRebaseChart = (
+  chart: ChartPayload,
+  idx?: number,
+  horizonOverride?: ChartHorizonPreset,
+): boolean => {
+  if (typeof idx === 'number' && horizonOverride === undefined) {
     const cached = canRebaseByKey.value[chartDomKey(chart, idx)]
     if (typeof cached === 'boolean') return cached
   }
-  return checkCanRebaseChart(chart, props.report?.diagnostics_summary ?? [])
+  const effHorizon =
+    horizonOverride ?? (typeof idx === 'number' ? getChartHorizon(chart, idx) : 'MAX')
+  return checkCanRebaseChart(chart, props.report?.diagnostics_summary ?? [], effHorizon)
 }
 
 const getChartCanvasStyle = (chart: ChartPayload): Record<string, string> | undefined => {
@@ -901,7 +1036,10 @@ const syncConnectedChartGroups = () => {
     return
   }
 
-  // Namespace sync group IDs per column so two columns viewing the same report never collide
+  const syncScopeId = props.syncCrosshair
+    ? GLOBAL_TIME_SYNC_GROUP
+    : `${props.columnId}:${r.id}`
+
   const groupMap = resolveChartSyncGroupByIndex(
     `${props.columnId}:${r.id}`,
     r.charts.map((chart, idx) => ({
@@ -910,6 +1048,7 @@ const syncConnectedChartGroups = () => {
       isEChartsActive: getChartEngine(chart, idx) === 'echarts',
       slicedCategories: getPreparedChart(chart, idx).categories,
     })),
+    Boolean(props.syncCrosshair),
   )
 
   const groupsToConnect = new Set<string>()
@@ -918,7 +1057,12 @@ const syncConnectedChartGroups = () => {
     const instance = chartInstancesByKey.get(key)
     if (!instance) return
     if (getChartEngine(chart, idx) === 'echarts' && isTimeSeriesSyncEligible(chart)) {
-      registerCalendarCrosshairSync(key, instance, getPreparedChart(chart, idx).categories)
+      registerCalendarCrosshairSync(
+        key,
+        instance,
+        getPreparedChart(chart, idx).categories,
+        syncScopeId,
+      )
     } else {
       unregisterCalendarCrosshairSync(key)
     }
@@ -945,7 +1089,15 @@ const renderSingleChart = (chart: ChartPayload, idx: number) => {
   const option = buildChartOptionForIndex(chart, idx, false)
   instance.setOption(option, { notMerge: true })
   if (isTimeSeriesSyncEligible(chart)) {
-    registerCalendarCrosshairSync(key, instance, getPreparedChart(chart, idx).categories)
+    const syncScopeId = props.syncCrosshair
+      ? GLOBAL_TIME_SYNC_GROUP
+      : `${props.columnId}:${props.report?.id ?? 'rep'}`
+    registerCalendarCrosshairSync(
+      key,
+      instance,
+      getPreparedChart(chart, idx).categories,
+      syncScopeId,
+    )
   } else {
     unregisterCalendarCrosshairSync(key)
   }
@@ -1015,10 +1167,15 @@ const attachChartClickHandlers = (instance: echarts.ECharts, chart: ChartPayload
     const targetPb = mergedPlaybooksById.value.get(targetPbId)
     if (!targetPb) return
 
+    const peers = chart.categories
+      .map((c) => c.trim().toUpperCase())
+      .filter((c): c is SovereignCountryCode => isSovereignCountryCode(c) && c !== rawCountry)
+
     emit('drilldown-playbook', {
       playbook: targetPb,
       country: rawCountry,
       horizon: props.columnHorizon,
+      peers,
     })
   })
 }
@@ -1073,13 +1230,38 @@ const updateChartLayers = (chart: ChartPayload, idx: number, nextIds: string[]) 
 }
 
 const updateChartHorizon = (chart: ChartPayload, idx: number, next: ChartHorizonPreset) => {
-  const key = chartDomKey(chart, idx)
-  horizonByChart.value = {
-    ...horizonByChart.value,
-    [key]: next,
+  const r = props.report
+  const targetIndices: number[] = [idx]
+  if (chart.panel_group && r?.charts?.length) {
+    r.charts.forEach((sib, sibIdx) => {
+      if (sibIdx !== idx && sib.panel_group === chart.panel_group && canHorizonZoomChart(sib)) {
+        targetIndices.push(sibIdx)
+      }
+    })
   }
-  renderSingleChart(chart, idx)
+
+  const nextHorizons = { ...horizonByChart.value }
+  for (const targetIdx of targetIndices) {
+    const targetChart = r?.charts?.[targetIdx] ?? (targetIdx === idx ? chart : null)
+    if (!targetChart) continue
+    nextHorizons[chartDomKey(targetChart, targetIdx)] = next
+  }
+  horizonByChart.value = nextHorizons
+
+  for (const targetIdx of targetIndices) {
+    const targetChart = r?.charts?.[targetIdx] ?? (targetIdx === idx ? chart : null)
+    if (!targetChart) continue
+    renderSingleChart(targetChart, targetIdx)
+  }
   syncConnectedChartGroups()
+  emit('broadcast-chart-view', {
+    chartId: chart.id || `fig_${idx + 1}`,
+    chartIndex: idx,
+    playbookId: props.matchedPlaybook?.id ?? null,
+    reportId: r?.id ?? null,
+    panelGroup: chart.panel_group ?? null,
+    horizon: next,
+  })
 }
 
 const updateChartRebased = (chart: ChartPayload, idx: number, next: boolean) => {
@@ -1090,6 +1272,14 @@ const updateChartRebased = (chart: ChartPayload, idx: number, next: boolean) => 
     [key]: next,
   }
   renderSingleChart(chart, idx)
+  emit('broadcast-chart-view', {
+    chartId: chart.id || `fig_${idx + 1}`,
+    chartIndex: idx,
+    playbookId: props.matchedPlaybook?.id ?? null,
+    reportId: props.report?.id ?? null,
+    panelGroup: chart.panel_group ?? null,
+    rebased: next,
+  })
 }
 
 const updateChartSpreadFill = (chart: ChartPayload, idx: number, next: boolean) => {
@@ -1282,6 +1472,56 @@ const copyChartCsv = async (rawChart: ChartPayload, idx: number) => {
   }
 }
 
+const exportChartPython = (rawChart: ChartPayload, idx: number) => {
+  const code = rawChart.python_snippet?.trim()
+  if (!code) return
+  const slug = (rawChart.id || rawChart.title || `fig_${idx + 1}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  const body = code.includes('MacroClient')
+    ? `${code}\n`
+    : `from macroleak import MacroClient\n\nclient = MacroClient()\n\n${code}\n`
+  const blob = new Blob([body], { type: 'text/x-python;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${slug || `chart_${idx + 1}`}.py`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
+
+const copyChartPython = async (rawChart: ChartPayload, idx: number) => {
+  const code = rawChart.python_snippet?.trim()
+  if (!code || typeof navigator === 'undefined' || !navigator.clipboard) return
+  try {
+    await navigator.clipboard.writeText(code)
+    markExportCopied(`${chartDomKey(rawChart, idx)}:py`)
+  } catch {
+    // Clipboard write denied
+  }
+}
+
+const isFigurePinned = (rawChart: ChartPayload): boolean => {
+  const r = props.report
+  if (!r) return false
+  return isChartPinned(r.id, rawChart.id || rawChart.title)
+}
+
+const togglePinFigure = (rawChart: ChartPayload) => {
+  const r = props.report
+  if (!r) return
+  togglePinChart({
+    report: r,
+    chart: rawChart,
+    country: props.columnCountry,
+    playbookId: props.matchedPlaybook?.id ?? null,
+    matchedDiagnostics: matchDiagnosticsToChart(rawChart, r.diagnostics_summary ?? []),
+  })
+}
+
 const handleDownloadCsv = async (filename: string) => {
   const r = props.report
   if (!r || !filename) return
@@ -1401,6 +1641,13 @@ watch(theme, () => {
     renderSingleChart(chart, idx)
   })
 })
+
+watch(
+  () => props.syncCrosshair,
+  () => {
+    syncConnectedChartGroups()
+  },
+)
 
 watch(
   () => props.report,
@@ -2106,8 +2353,27 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
 
-                  <!-- Quiet Top-Right Icon Actions: [i] Info, [↓] Export/Copy, [⤢] Expand -->
+                  <!-- Quiet Top-Right Icon Actions: Pin, [i] Info, [↓] Export/Copy, [⤢] Expand -->
                   <div class="flex items-center gap-0.5 shrink-0">
+                    <!-- Pin to Research Dossier -->
+                    <button
+                      type="button"
+                      :aria-pressed="isFigurePinned(chart)"
+                      :title="
+                        isFigurePinned(chart)
+                          ? 'Pinned to Research Dossier (click to unpin)'
+                          : 'Pin figure to Research Dossier (/dossier)'
+                      "
+                      @click.stop="togglePinFigure(chart)"
+                      :class="[
+                        'h-6 px-1.5 font-mono text-[10px] border transition-colors cursor-pointer select-none inline-flex items-center gap-1',
+                        isFigurePinned(chart)
+                          ? 'bg-accent border-accent text-accent-ink font-semibold'
+                          : 'bg-transparent border-transparent hover:bg-subtle hover:border-hairline text-ink-muted hover:text-ink-primary',
+                      ]"
+                    >
+                      <span>{{ isFigurePinned(chart) ? 'Pinned ✓' : 'Pin' }}</span>
+                    </button>
                     <!-- Chart Source, Reading Guide & Diagnostics Info Popover -->
                     <div
                       v-if="
@@ -2461,6 +2727,70 @@ onBeforeUnmount(() => {
                             </svg>
                           </button>
                         </div>
+
+                        <!-- Python (.py) Row -->
+                        <div
+                          v-if="chart.python_snippet?.trim()"
+                          class="flex items-center justify-between px-2 py-1 hover:bg-subtle/70 transition border-t border-hairline"
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            @click="
+                              () => {
+                                exportChartPython(chart, origIdx)
+                                closeExportMenu()
+                              }
+                            "
+                            class="flex-1 text-left bg-transparent border-none text-ink-primary cursor-pointer flex items-center justify-between pr-2"
+                          >
+                            <span>Python (.py)</span>
+                            <span class="text-[9.5px] text-ink-muted">Code</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            aria-label="Copy Python snippet to clipboard"
+                            title="Copy MacroClient Python snippet to clipboard"
+                            @click.stop="copyChartPython(chart, origIdx)"
+                            :class="[
+                              'w-6 h-6 shrink-0 inline-flex items-center justify-center bg-subtle border-none transition cursor-pointer',
+                              copiedExportKey === `${chartDomKey(chart, origIdx)}:py`
+                                ? 'text-positive'
+                                : 'text-ink-muted hover:text-ink-primary',
+                            ]"
+                          >
+                            <svg
+                              v-if="copiedExportKey === `${chartDomKey(chart, origIdx)}:py`"
+                              aria-hidden="true"
+                              width="12"
+                              height="12"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            >
+                              <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                            </svg>
+                            <svg
+                              v-else
+                              aria-hidden="true"
+                              width="12"
+                              height="12"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.5"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            >
+                              <rect x="5.5" y="5.5" width="8" height="8" rx="0.8" />
+                              <path d="M10.5 5.5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v5.6a1.2 1.2 0 0 0 1.2 1.2h1.8" />
+                            </svg>
+                          </button>
+                        </div>
                       </div>
                     </div>
 
@@ -2565,8 +2895,10 @@ onBeforeUnmount(() => {
           <!-- Below Charts: Collapsible Datasets, Methodology & Lineage, Analytical Skills, Series Diagnostics -->
           <ReportLineagePanel
             :report="report"
+            :lang="lang"
             :downloading-dataset="downloadingDataset"
             @download-csv="handleDownloadCsv"
+            @report-updated="(updated) => emit('report-updated', updated)"
           />
         </div>
       </div>
@@ -2642,6 +2974,12 @@ onBeforeUnmount(() => {
       "
       :lang="lang"
       :copied-export-token="copiedExportKey"
+      :python-copied="
+        lightboxChart && lightboxChartIndex !== null
+          ? copiedExportKey === `${chartDomKey(lightboxChart, lightboxChartIndex)}:py`
+          : false
+      "
+      :pinned-to-dossier="lightboxChart ? isFigurePinned(lightboxChart) : false"
       @close="closeChartLightbox"
       @prev-chart="goToPrevLightboxChart"
       @next-chart="goToNextLightboxChart"
@@ -2705,6 +3043,13 @@ onBeforeUnmount(() => {
           lightboxChartIndex !== null &&
           copyChartCsv(lightboxChart, lightboxChartIndex)
       "
+      @copy-python="
+        () =>
+          lightboxChart &&
+          lightboxChartIndex !== null &&
+          copyChartPython(lightboxChart, lightboxChartIndex)
+      "
+      @toggle-pin-dossier="() => lightboxChart && togglePinFigure(lightboxChart)"
       @focus-panel-group="
         (pg) => {
           const srcIdx = lightboxChartIndex ?? undefined

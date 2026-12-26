@@ -1,6 +1,6 @@
 import { apiUrl, extractErrorMessage } from '@/api/client'
 
-export type FeedSourceCode = 'ECB' | 'Fed' | 'BIS' | 'CNB' | 'OECD'
+export type FeedSourceCode = 'ECB' | 'Fed' | 'BIS' | 'CNB' | 'OECD' | 'BoE' | 'SNB' | 'NBP'
 export type FeedCategory = 'Policy' | 'Forecast' | 'Speech' | 'Research'
 
 export interface FeedItem {
@@ -12,6 +12,8 @@ export interface FeedItem {
   url: string
   published_at: string
   tags: string[]
+  country_tags?: string[]
+  playbook_hints?: string[]
 }
 
 export interface FeedResponse {

@@ -85,6 +85,18 @@ export interface SeriesDiagnosticSummary {
   seasonality_strength?: number | null
   break_periods?: string[]
   flat_window?: boolean
+  sample_size?: number | null
+  adf_c_pvalue?: number | null
+  kpss_c_pvalue?: number | null
+  kpss_c_bounded?: 'lte_0.01' | 'gte_0.10' | null
+  adf_ct_pvalue?: number | null
+  kpss_ct_pvalue?: number | null
+  kpss_ct_bounded?: 'lte_0.01' | 'gte_0.10' | null
+  zivot_andrews_pvalue?: number | null
+  levene_pvalue?: number | null
+  ljung_box_pvalue?: number | null
+  arch_lm_pvalue?: number | null
+  cusum_pvalue?: number | null
 }
 
 export interface SkillExecutionSummary {

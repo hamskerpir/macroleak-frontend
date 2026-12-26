@@ -10,6 +10,8 @@ import {
 } from '@/api/cache'
 
 export type PlaybookLanguage = 'en' | 'ru'
+export type PlaybookLang = PlaybookLanguage
+export type PlaybookAuditMode = 'deterministic' | 'editorial'
 export type PlaybookHorizonCode = '5y' | '10y' | '15y' | 'max'
 
 const PLAYBOOK_HORIZON_SET = new Set<string>(['5y', '10y', '15y', 'max'])
@@ -53,7 +55,8 @@ export interface PlaybookExecuteRequest {
 }
 
 export interface PlaybookAuditRequest {
-  lang: PlaybookLanguage
+  lang: PlaybookLang
+  mode?: PlaybookAuditMode
 }
 
 export interface SovereignCountryMeta {
@@ -430,7 +433,8 @@ export async function executePlaybook(
 
 export async function auditPlaybookReport(
   reportId: string,
-  payload: PlaybookAuditRequest = { lang: 'en' },
+  lang: PlaybookLang = 'ru',
+  mode: 'deterministic' | 'editorial' = 'deterministic',
   signal?: AbortSignal,
 ): Promise<ReportDetail> {
   const res = await fetch(apiUrl(`/api/reports/${encodeURIComponent(reportId)}/audit`), {
@@ -439,12 +443,15 @@ export async function auditPlaybookReport(
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify({ lang: payload.lang }),
+    body: JSON.stringify({ lang, mode }),
     signal,
   })
   if (!res.ok) {
     throw new Error(
-      await extractErrorMessage(res, `Failed to run AI econometric audit (HTTP ${res.status})`),
+      await extractErrorMessage(
+        res,
+        `Failed to run peer-review econometric audit (HTTP ${res.status})`,
+      ),
     )
   }
   return (await res.json()) as ReportDetail
