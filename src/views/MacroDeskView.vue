@@ -254,8 +254,16 @@ const handleBroadcastChartView = (
 }
 
 const scrollToColumn = (colId: string) => {
+  const track = slideTrackEl.value
   const el = columnElMap.get(colId)
-  el?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
+  if (!el) return
+  const isLast =
+    columns.value.length > 1 && columns.value[columns.value.length - 1]?.id === colId
+  if (isLast && track) {
+    track.scrollTo({ left: track.scrollWidth, behavior: 'smooth' })
+    return
+  }
+  el.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
 }
 
 const activateColumn = (colId: string, scrollIntoView = false) => {
@@ -1570,8 +1578,10 @@ onBeforeUnmount(() => {
             @dragover="onColumnDragOver(col.id, $event)"
             @drop="onColumnDrop(col.id, $event)"
             :class="[
-              'h-full transition-[width,opacity]',
-              columns.length === 1 ? 'flex-1 min-w-[340px]' : 'w-1/2 min-w-[500px] shrink-0',
+              'h-full overflow-hidden transition-[width,opacity]',
+              columns.length === 1
+                ? 'flex-1 min-w-[340px]'
+                : 'w-[calc((100%-33px)/2)] min-w-[500px] shrink-0',
               draggingColumnId === col.id ? 'opacity-55' : '',
               dragOverColumnId === col.id && draggingColumnId !== col.id
                 ? 'ring-2 ring-inset ring-accent'

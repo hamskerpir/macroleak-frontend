@@ -299,8 +299,9 @@ const activeEffectivePeers = computed<SovereignCountryCode[]>(() => {
 const peersButtonSummary = computed<string>(() => {
   const list = activeEffectivePeers.value
   if (list.length === 0) return '—'
-  if (list.length <= 3) return list.join(', ')
-  return `${list.slice(0, 3).join(', ')} +${list.length - 3}`
+  const maxShown = props.columnCount > 1 ? 2 : 3
+  if (list.length <= maxShown) return list.join(', ')
+  return `${list.slice(0, maxShown).join(', ')} +${list.length - maxShown}`
 })
 
 const peerSelectionGroups = computed(() =>
@@ -2080,7 +2081,7 @@ onBeforeUnmount(() => {
   <article
     @mousedown="emit('activate')"
     :class="[
-      'h-full flex flex-col min-w-0 bg-canvas border-r border-hairline transition-shadow',
+      'h-full flex flex-col min-w-0 overflow-hidden bg-canvas border-r border-hairline transition-shadow',
       isActive && columnCount > 1 ? 'ring-inset ring-1 ring-accent/35' : '',
     ]"
   >
@@ -2142,7 +2143,7 @@ onBeforeUnmount(() => {
     <!-- State 1: Unified Playbook Navigator / Comparison Picker -->
     <div
       v-if="!report && !summary"
-      class="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 py-6 sm:px-8"
+      class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar px-5 py-6 sm:px-8"
     >
       <div class="w-full max-w-[760px] mx-auto flex flex-col gap-4">
         <!-- State 1 Header & Inline Context Controls (Country | Horizon | EN/RU) -->
@@ -2359,7 +2360,7 @@ onBeforeUnmount(() => {
     <!-- State 2: Loading or Error for an uncached persisted report -->
     <div
       v-else-if="!report"
-      class="flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 py-6"
+      class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar px-5 py-6"
     >
       <div class="max-w-[680px] flex flex-col gap-4">
         <div v-if="summary" class="flex flex-col gap-1">
@@ -2416,13 +2417,16 @@ onBeforeUnmount(() => {
 
       <div
         :class="[
-          'flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col transition-all duration-200',
+          'flex-1 min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar flex flex-col transition-all duration-200',
           isRefreshingColumn ? 'blur-[2px] opacity-60 pointer-events-none select-none' : '',
         ]"
       >
         <!-- Unified Column Header: Draggable Title/Handle + Inline Module/Country/Horizon Selectors + Action Icons -->
         <header
-          class="shrink-0 flex flex-col gap-2.5 px-4 py-3 border-b border-hairline bg-elevated"
+          :class="[
+            'shrink-0 w-full min-w-0 flex flex-col gap-2.5 border-b border-hairline bg-elevated',
+            columnCount > 1 ? 'px-3.5 py-2.5' : 'px-4 py-3',
+          ]"
         >
           <div class="flex items-start justify-between gap-2.5">
             <div
@@ -2620,7 +2624,10 @@ onBeforeUnmount(() => {
 
           <!-- Single-Line Inline Context Selectors (D-03 Recessed Matte Wells) -->
           <div
-            class="flex items-center gap-1.5 flex-nowrap min-w-0"
+            :class="[
+              'flex items-center flex-nowrap min-w-0',
+              columnCount > 1 ? 'gap-1' : 'gap-1.5',
+            ]"
             @click.stop
             @mousedown.stop="emit('activate')"
           >
@@ -2633,7 +2640,11 @@ onBeforeUnmount(() => {
               :aria-label="lang === 'ru' ? 'Выбрать модуль' : 'Select playbook module'"
               panel-min-width="315px"
               code-width-class="w-12"
-              class="flex-1 min-w-[105px] max-w-[235px]"
+              :class="
+                columnCount > 1
+                  ? 'flex-1 min-w-[82px] max-w-[235px]'
+                  : 'flex-1 min-w-[105px] max-w-[235px]'
+              "
               @update:model-value="handleState3ModuleSelect"
             />
 
@@ -2647,7 +2658,7 @@ onBeforeUnmount(() => {
               code-width-class="w-7"
               :class="
                 columnCount > 1
-                  ? 'w-[102px] sm:w-[120px] shrink-0'
+                  ? 'w-[86px] xl:w-[108px] shrink-0'
                   : 'w-[145px] sm:w-[165px] shrink-0'
               "
               @update:model-value="handleState3CountrySelect"
@@ -2661,7 +2672,7 @@ onBeforeUnmount(() => {
               :disabled="isRefreshingColumn || isStreaming"
               :aria-label="lang === 'ru' ? 'Выбрать горизонт' : 'Select time horizon'"
               panel-min-width="92px"
-              class="w-[68px] shrink-0"
+              :class="columnCount > 1 ? 'w-[60px] shrink-0' : 'w-[68px] shrink-0'"
               @update:model-value="handleState3HorizonSelect"
             />
 
@@ -2682,7 +2693,8 @@ onBeforeUnmount(() => {
                 "
                 @click.stop="togglePeersPopover"
                 :class="[
-                  'ml-control-well px-2 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 cursor-pointer select-none disabled:opacity-50',
+                  'ml-control-well text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer select-none whitespace-nowrap disabled:opacity-50',
+                  columnCount > 1 ? 'px-1.5 py-1' : 'px-2 py-1',
                   peersPopoverOpen ? 'ml-control-well--active' : '',
                 ]"
               >
@@ -2699,7 +2711,7 @@ onBeforeUnmount(() => {
                 role="dialog"
                 :aria-label="lang === 'ru' ? 'Выбор стран сравнения' : 'Select comparator peers'"
                 @click.stop
-                class="ml-popover absolute left-0 top-full mt-1 z-40 w-[290px] sm:w-[320px] flex flex-col"
+                class="ml-popover absolute right-0 top-full mt-1 z-40 w-[284px] sm:w-[312px] flex flex-col"
               >
                 <div
                   class="px-3 py-2 border-b border-hairline bg-subtle flex items-center justify-between gap-2"
@@ -2824,7 +2836,8 @@ onBeforeUnmount(() => {
                   }
                 "
                 :class="[
-                  'ml-control-well px-2 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 cursor-pointer select-none whitespace-nowrap disabled:opacity-50',
+                  'ml-control-well text-[11px] font-mono inline-flex items-center gap-1 cursor-pointer select-none whitespace-nowrap disabled:opacity-50',
+                  columnCount > 1 ? 'px-1.5 py-1' : 'px-2 py-1',
                   paramsStripOpen ? 'ml-control-well--active' : '',
                 ]"
               >
@@ -2974,7 +2987,7 @@ onBeforeUnmount(() => {
         </header>
 
         <!-- Vertical Chart Stack + ReportLineagePanel Below (S-01 Elevated Sheets on Canvas) -->
-        <div class="flex-1 px-3.5 py-3.5 pb-10 flex flex-col gap-3.5 bg-canvas">
+        <div class="flex-1 w-full min-w-0 px-3.5 py-3.5 pb-10 flex flex-col gap-3.5 bg-canvas">
           <div
             v-if="detailError"
             role="alert"

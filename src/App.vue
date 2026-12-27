@@ -329,7 +329,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div class="ml-app-viewport flex-1 min-h-0 overflow-y-auto no-scrollbar">
+    <div class="ml-app-viewport flex-1 min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar">
       <RouterView />
     </div>
 

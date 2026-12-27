@@ -354,7 +354,7 @@ onBeforeUnmount(() => {
     <!-- 0px Broadsheet Plot Stage -->
     <div
       ref="stageEl"
-      :class="['w-full bg-elevated', heightClass]"
+      :class="['w-full bg-elevated overflow-hidden', heightClass]"
       :style="resolvedStageStyle"
     />
 
