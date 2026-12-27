@@ -6,6 +6,7 @@ import AppButton from '@/components/AppButton.vue'
 import AppCard from '@/components/ui/AppCard.vue'
 import AppLayerToggleRow from '@/components/ui/AppLayerToggleRow.vue'
 import AppOptionGroup from '@/components/ui/AppOptionGroup.vue'
+import AppPinButton from '@/components/ui/AppPinButton.vue'
 import AppSelect, {
   type AppSelectGroup,
   type AppSelectOption,
@@ -38,6 +39,9 @@ import {
   formatDiagAdf,
   formatDiagKpss,
   formatPValue,
+  resolveDiagAdfHeatmapClass,
+  resolveDiagKpssHeatmapClass,
+  resolvePValueHeatmapClass,
 } from '@/utils/diagnosticsFormat'
 
 const props = withDefaults(
@@ -1037,15 +1041,14 @@ onBeforeUnmount(() => {
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2 shrink-0">
-                  <AppButton
-                    variant="compact"
-                    :active="isResultPinned"
-                    :aria-pressed="isResultPinned"
-                    class="!px-2.5 !py-1 font-mono !text-[11px]"
-                    @click="handleTogglePinDossier"
-                  >
-                    {{ isResultPinned ? 'Pinned ✓' : 'Pin to Dossier' }}
-                  </AppButton>
+                  <AppPinButton
+                    :pinned="isResultPinned"
+                    size="md"
+                    bordered
+                    pin-title="Pin figure to Research Dossier (/dossier)"
+                    unpin-title="Pinned to Research Dossier (click to unpin)"
+                    @toggle="handleTogglePinDossier"
+                  />
 
                   <AppButton
                     variant="compact"
@@ -1094,13 +1097,73 @@ onBeforeUnmount(() => {
                         </div>
                       </td>
                       <td>{{ evalResult.diagnostic.sample_size ?? '—' }}</td>
-                      <td :title="adfDisplay?.tooltip">{{ adfDisplay?.text ?? '—' }}</td>
-                      <td :title="kpssDisplay?.tooltip">{{ kpssDisplay?.text ?? '—' }}</td>
-                      <td>{{ formatPValue(evalResult.diagnostic.zivot_andrews_pvalue) }}</td>
-                      <td>{{ formatPValue(evalResult.diagnostic.cusum_pvalue) }}</td>
-                      <td>{{ formatPValue(evalResult.diagnostic.ljung_box_pvalue) }}</td>
-                      <td>{{ formatPValue(evalResult.diagnostic.arch_lm_pvalue) }}</td>
-                      <td>{{ formatPValue(evalResult.diagnostic.levene_pvalue) }}</td>
+                      <td
+                        :class="['text-right', resolveDiagAdfHeatmapClass(evalResult.diagnostic)]"
+                        :title="adfDisplay?.tooltip"
+                      >
+                        {{ adfDisplay?.text ?? '—' }}
+                      </td>
+                      <td
+                        :class="['text-right', resolveDiagKpssHeatmapClass(evalResult.diagnostic)]"
+                        :title="kpssDisplay?.tooltip"
+                      >
+                        {{ kpssDisplay?.text ?? '—' }}
+                      </td>
+                      <td
+                        :class="[
+                          'text-right',
+                          resolvePValueHeatmapClass(
+                            evalResult.diagnostic.zivot_andrews_pvalue,
+                            'structural_break',
+                          ),
+                        ]"
+                      >
+                        {{ formatPValue(evalResult.diagnostic.zivot_andrews_pvalue) }}
+                      </td>
+                      <td
+                        :class="[
+                          'text-right',
+                          resolvePValueHeatmapClass(
+                            evalResult.diagnostic.cusum_pvalue,
+                            'misspecification',
+                          ),
+                        ]"
+                      >
+                        {{ formatPValue(evalResult.diagnostic.cusum_pvalue) }}
+                      </td>
+                      <td
+                        :class="[
+                          'text-right',
+                          resolvePValueHeatmapClass(
+                            evalResult.diagnostic.ljung_box_pvalue,
+                            'misspecification',
+                          ),
+                        ]"
+                      >
+                        {{ formatPValue(evalResult.diagnostic.ljung_box_pvalue) }}
+                      </td>
+                      <td
+                        :class="[
+                          'text-right',
+                          resolvePValueHeatmapClass(
+                            evalResult.diagnostic.arch_lm_pvalue,
+                            'misspecification',
+                          ),
+                        ]"
+                      >
+                        {{ formatPValue(evalResult.diagnostic.arch_lm_pvalue) }}
+                      </td>
+                      <td
+                        :class="[
+                          'text-right',
+                          resolvePValueHeatmapClass(
+                            evalResult.diagnostic.levene_pvalue,
+                            'misspecification',
+                          ),
+                        ]"
+                      >
+                        {{ formatPValue(evalResult.diagnostic.levene_pvalue) }}
+                      </td>
                       <td>
                         {{
                           typeof evalResult.diagnostic.seasonality_strength === 'number'

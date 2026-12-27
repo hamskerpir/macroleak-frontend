@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import AppBadge, { type AppBadgeTone } from '@/components/AppBadge.vue'
 import AppButton from '@/components/AppButton.vue'
 import QueryArgsTable from '@/components/QueryArgsTable.vue'
@@ -7,6 +8,7 @@ import AppCard from '@/components/ui/AppCard.vue'
 import AppOptionGroup, { type AppOptionItem } from '@/components/ui/AppOptionGroup.vue'
 import {
   auditPlaybookReport,
+  isSovereignCountryCode,
   type PlaybookAuditMode,
   type PlaybookLanguage,
 } from '@/api/playbooks'
@@ -22,6 +24,9 @@ import {
   formatDiagAdf,
   formatDiagKpss,
   formatPValue,
+  resolveDiagAdfHeatmapClass,
+  resolveDiagKpssHeatmapClass,
+  resolvePValueHeatmapClass,
   summarizeDiagnosticsBadges,
 } from '@/utils/diagnosticsFormat'
 
@@ -395,6 +400,25 @@ const verdictDisplay = (verdict: string): { text: string; tone: AppBadgeTone | n
   const cls = classifyStationarityShort(verdict)
   if (cls) return { text: cls.short, tone: cls.tone }
   return { text: verdict || '—', tone: null }
+}
+
+const resolveLabDeepLink = (diag: SeriesDiagnosticSummary): RouteLocationRaw => {
+  const rawFilename = (diag.filename || '').trim()
+  const match = /^([a-z0-9_]+)_([a-z]{2})\.csv$/i.exec(rawFilename)
+  if (match && match[1] && match[2]) {
+    const candidateConcept = match[1].toLowerCase()
+    const candidateCountry = match[2].toUpperCase()
+    if (isSovereignCountryCode(candidateCountry)) {
+      return {
+        path: '/lab',
+        query: {
+          concept: candidateConcept,
+          country: candidateCountry,
+        },
+      }
+    }
+  }
+  return '/lab'
 }
 
 onBeforeUnmount(() => {
@@ -863,9 +887,41 @@ onBeforeUnmount(() => {
 
       <div
         v-if="diagnosticsExpanded"
-        class="pb-3.5 pl-4 overflow-x-auto select-text"
+        class="pb-3.5 pl-4 overflow-x-auto select-text flex flex-col gap-1.5"
         style="user-select: text"
       >
+        <div
+          class="font-mono text-[10px] text-ink-muted flex flex-wrap items-center gap-x-3 gap-y-0.5 select-none"
+        >
+          <span class="uppercase tracking-[0.06em] font-semibold text-ink-secondary">
+            p-Value Heatmap:
+          </span>
+          <span class="inline-flex items-center gap-1">
+            <span
+              aria-hidden="true"
+              class="inline-block w-2.5 h-2.5 border border-hairline"
+              style="background-color: var(--pval-error-strong-bg); box-shadow: inset 2px 0 0 var(--pval-error-strong-bar)"
+            />
+            <span>Violation / Unit-Root Hazard</span>
+          </span>
+          <span class="inline-flex items-center gap-1">
+            <span
+              aria-hidden="true"
+              class="inline-block w-2.5 h-2.5 border border-hairline"
+              style="background-color: var(--pval-warn-bg); box-shadow: inset 2px 0 0 var(--pval-warn-bar)"
+            />
+            <span>Borderline (0.05–0.10)</span>
+          </span>
+          <span class="inline-flex items-center gap-1">
+            <span
+              aria-hidden="true"
+              class="inline-block w-2.5 h-2.5 border border-hairline"
+              style="background-color: var(--pval-ok-bg)"
+            />
+            <span>Pass / Clean</span>
+          </span>
+        </div>
+
         <table class="ml-table tabular-nums">
           <thead>
             <tr>
@@ -911,6 +967,7 @@ onBeforeUnmount(() => {
               </th>
               <th>Seasonality</th>
               <th>Breaks</th>
+              <th class="text-right">Lab</th>
             </tr>
           </thead>
           <tbody>
@@ -951,7 +1008,10 @@ onBeforeUnmount(() => {
                 }}</span>
               </td>
               <td
-                class="text-right font-mono text-[11px] text-ink-primary align-top whitespace-nowrap"
+                :class="[
+                  'text-right text-[11px] align-top whitespace-nowrap',
+                  resolveDiagAdfHeatmapClass(diag),
+                ]"
                 :title="formatDiagAdf(diag).tooltip"
               >
                 <span>{{ formatDiagAdf(diag).valueText }}</span>
@@ -963,7 +1023,10 @@ onBeforeUnmount(() => {
                 </span>
               </td>
               <td
-                class="text-right font-mono text-[11px] text-ink-primary align-top whitespace-nowrap"
+                :class="[
+                  'text-right text-[11px] align-top whitespace-nowrap',
+                  resolveDiagKpssHeatmapClass(diag),
+                ]"
                 :title="formatDiagKpss(diag).tooltip"
               >
                 <span>{{ formatDiagKpss(diag).valueText }}</span>
@@ -974,19 +1037,44 @@ onBeforeUnmount(() => {
                   (ct)
                 </span>
               </td>
-              <td class="text-right font-mono text-[11px] text-ink-secondary align-top whitespace-nowrap">
+              <td
+                :class="[
+                  'text-right text-[11px] align-top whitespace-nowrap',
+                  resolvePValueHeatmapClass(diag.zivot_andrews_pvalue, 'structural_break'),
+                ]"
+              >
                 {{ formatPValue(diag.zivot_andrews_pvalue) }}
               </td>
-              <td class="text-right font-mono text-[11px] text-ink-secondary align-top whitespace-nowrap">
+              <td
+                :class="[
+                  'text-right text-[11px] align-top whitespace-nowrap',
+                  resolvePValueHeatmapClass(diag.levene_pvalue, 'misspecification'),
+                ]"
+              >
                 {{ formatPValue(diag.levene_pvalue) }}
               </td>
-              <td class="text-right font-mono text-[11px] text-ink-secondary align-top whitespace-nowrap">
+              <td
+                :class="[
+                  'text-right text-[11px] align-top whitespace-nowrap',
+                  resolvePValueHeatmapClass(diag.ljung_box_pvalue, 'misspecification'),
+                ]"
+              >
                 {{ formatPValue(diag.ljung_box_pvalue) }}
               </td>
-              <td class="text-right font-mono text-[11px] text-ink-secondary align-top whitespace-nowrap">
+              <td
+                :class="[
+                  'text-right text-[11px] align-top whitespace-nowrap',
+                  resolvePValueHeatmapClass(diag.arch_lm_pvalue, 'misspecification'),
+                ]"
+              >
                 {{ formatPValue(diag.arch_lm_pvalue) }}
               </td>
-              <td class="text-right font-mono text-[11px] text-ink-secondary align-top whitespace-nowrap">
+              <td
+                :class="[
+                  'text-right text-[11px] align-top whitespace-nowrap',
+                  resolvePValueHeatmapClass(diag.cusum_pvalue, 'misspecification'),
+                ]"
+              >
                 {{ formatPValue(diag.cusum_pvalue) }}
               </td>
               <td class="font-mono text-[11px] text-ink-muted align-top whitespace-nowrap">
@@ -1002,6 +1090,16 @@ onBeforeUnmount(() => {
                   {{ diag.break_periods.join(', ') }}
                 </span>
                 <span v-else class="text-ink-muted">—</span>
+              </td>
+              <td class="text-right align-top whitespace-nowrap">
+                <RouterLink
+                  :to="resolveLabDeepLink(diag)"
+                  title="Inspect formal hypotheses & stationarity diagnostics in Hypothesis Lab"
+                  class="inline-flex items-center gap-1 px-1.5 py-0.5 border border-hairline bg-subtle hover:border-accent hover:text-accent-text font-mono text-[10px] font-semibold text-ink-secondary no-underline transition-colors"
+                >
+                  <span>Lab</span>
+                  <span aria-hidden="true">↗</span>
+                </RouterLink>
               </td>
             </tr>
           </tbody>

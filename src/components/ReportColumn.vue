@@ -7,6 +7,7 @@ import ChartLayersControl from '@/components/ChartLayersControl.vue'
 import AppCard from '@/components/ui/AppCard.vue'
 import AppLayerToggleRow from '@/components/ui/AppLayerToggleRow.vue'
 import AppOptionGroup from '@/components/ui/AppOptionGroup.vue'
+import AppPinButton from '@/components/ui/AppPinButton.vue'
 import AppSelect, {
   type AppSelectGroup,
   type AppSelectOption,
@@ -2999,24 +3000,13 @@ onBeforeUnmount(() => {
                   <!-- Quiet Top-Right Icon Actions: Pin, [i] Info, [↓] Export/Copy, [⤢] Expand -->
                   <div class="flex items-center gap-0.5 shrink-0">
                     <!-- Pin to Research Dossier -->
-                    <button
-                      type="button"
-                      :aria-pressed="isFigurePinned(chart)"
-                      :title="
-                        isFigurePinned(chart)
-                          ? 'Pinned to Research Dossier (click to unpin)'
-                          : 'Pin figure to Research Dossier (/dossier)'
-                      "
-                      @click.stop="togglePinFigure(chart)"
-                      :class="[
-                        'h-6 px-1.5 font-mono text-[10px] border transition-colors cursor-pointer select-none inline-flex items-center gap-1',
-                        isFigurePinned(chart)
-                          ? 'bg-accent border-accent text-accent-ink font-semibold'
-                          : 'bg-transparent border-transparent hover:bg-subtle hover:border-hairline text-ink-muted hover:text-ink-primary',
-                      ]"
-                    >
-                      <span>{{ isFigurePinned(chart) ? 'Pinned ✓' : 'Pin' }}</span>
-                    </button>
+                    <AppPinButton
+                      :pinned="isFigurePinned(chart)"
+                      size="sm"
+                      pin-title="Pin figure to Research Dossier (/dossier)"
+                      unpin-title="Pinned to Research Dossier (click to unpin)"
+                      @toggle="togglePinFigure(chart)"
+                    />
                     <!-- Chart Source, Reading Guide & Diagnostics Info Popover -->
                     <div
                       v-if="

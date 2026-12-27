@@ -448,6 +448,53 @@
   border-right: 0;
 }
 
+/* 8b. Statistical P-Value Heatmap Matrix Cells (T-03 Diagnostic Overlay) */
+.ml-table td.ml-pval-cell {
+  font-family: var(--font-mono-stack);
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.12s ease;
+}
+
+.ml-table td.ml-pval-cell--error-strong {
+  background-color: var(--pval-error-strong-bg);
+  color: var(--pval-error-strong-ink);
+  font-weight: 600;
+  box-shadow: inset 2.5px 0 0 var(--pval-error-strong-bar);
+}
+
+.ml-table td.ml-pval-cell--error {
+  background-color: var(--pval-error-bg);
+  color: var(--pval-error-ink);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--pval-error-bar);
+}
+
+.ml-table td.ml-pval-cell--warn {
+  background-color: var(--pval-warn-bg);
+  color: var(--pval-warn-ink);
+  font-weight: 500;
+  box-shadow: inset 2px 0 0 var(--pval-warn-bar);
+}
+
+.ml-table td.ml-pval-cell--ok {
+  background-color: var(--pval-ok-bg);
+  color: var(--pval-ok-ink);
+}
+
+.ml-table td.ml-pval-cell--sig-strong {
+  background-color: var(--pval-sig-strong-bg);
+  color: var(--pval-sig-strong-ink);
+  font-weight: 600;
+  box-shadow: inset 2.5px 0 0 var(--pval-sig-strong-bar);
+}
+
+.ml-table td.ml-pval-cell--sig {
+  background-color: var(--pval-sig-bg);
+  color: var(--pval-sig-ink);
+  font-weight: 500;
+  box-shadow: inset 2px 0 0 var(--pval-sig-bar);
+}
+
 /* 9. Joined Action Strips, Quiet Icon Buttons, Popovers & System Banners */
 .ml-joined-strip {
   display: inline-flex;

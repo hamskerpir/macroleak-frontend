@@ -1072,13 +1072,17 @@ function buildCoreChartOption(
   }
 
   // =========================================================================
-  // ARCHETYPE A: Connected XY Phase-Space Scatter Quadrant
+  // ARCHETYPE A: XY Scatter Quadrant (Temporal Trajectory OR Cross-Sectional / Q-Q)
   // =========================================================================
   if (isScatterChart) {
     const xUnitTrimmed = (chart.secondary_unit || '').trim()
+    const isTemporalTrajectory = isCalendarCategoryAxis(chart.categories)
     const scatterSeriesList = visibleSeries.filter(
-      (s) => isPrimarySeries(s) && Boolean(s.x_data?.length),
+      (s) =>
+        (isPrimarySeries(s) || s.role === 'baseline' || s.type === 'line') &&
+        Boolean(s.x_data?.length),
     )
+    const showScatterLegend = scatterSeriesList.length > 1
 
     const builtScatterSeries: echarts.SeriesOption[] = []
     const scatterPtsBySeriesName = new Map<string, ScatterStepPoint[]>()
@@ -1089,13 +1093,18 @@ function buildCoreChartOption(
 
     scatterSeriesList.forEach((s, sIdx) => {
       const pIdx = primaryIndexBySeries.get(s) ?? sIdx
-      const color = CHART_PALETTE[pIdx % CHART_PALETTE.length] ?? '#1f5aa6'
+      const isReferenceLineSeries = s.type === 'line' || s.role === 'baseline'
+      const color =
+        s.role === 'baseline'
+          ? '#64748b'
+          : (CHART_PALETTE[pIdx % CHART_PALETTE.length] ?? '#1f5aa6')
       const xArr = s.x_data ?? []
 
       interface ScatterNode {
         x: number
         y: number
         period: string
+        displayLabel: string
         origIdx: number
       }
       const pts: ScatterNode[] = []
@@ -1108,10 +1117,13 @@ function buildCoreChartOption(
           typeof yv === 'number' &&
           Number.isFinite(yv)
         ) {
+          const catLabel = chart.categories[i] ?? `${i + 1}`
+          const cellLbl = s.cell_labels?.[i]?.trim()
           pts.push({
             x: xv,
             y: yv,
-            period: chart.categories[i] ?? `${i + 1}`,
+            period: catLabel,
+            displayLabel: cellLbl || catLabel,
             origIdx: i,
           })
           if (xv < minX) minX = xv
@@ -1122,11 +1134,88 @@ function buildCoreChartOption(
       }
 
       if (pts.length === 0) return
-      scatterPtsBySeriesName.set(
-        s.name,
-        pts.map((p) => ({ x: p.x, y: p.y, period: p.period })),
-      )
 
+      // 1. Reference / OLS Fit XY Line Overlay (e.g., 45° Normal Q-Q line, Barro OLS line)
+      if (isReferenceLineSeries) {
+        builtScatterSeries.push({
+          name: s.name,
+          type: 'line',
+          z: 3,
+          showSymbol: false,
+          smooth: false,
+          data: pts.map((p) => [p.x, p.y, p.displayLabel, 'line']),
+          lineStyle: {
+            color,
+            width: isLightbox ? 1.9 : 1.6,
+            type: s.line_style || (s.role === 'baseline' ? 'dashed' : 'solid'),
+            opacity: 0.9,
+          },
+          itemStyle: { color },
+        })
+        return
+      }
+
+      if (isTemporalTrajectory) {
+        scatterPtsBySeriesName.set(
+          s.name,
+          pts.map((p) => ({ x: p.x, y: p.y, period: p.period })),
+        )
+      }
+
+      // 2. Cross-Sectional Peer Scatter OR Quantile Cloud (no time-trajectory arrows)
+      if (!isTemporalTrajectory) {
+        const isFocusSingleton = pts.length === 1 && scatterSeriesList.length > 1
+        const showPointLabels = pts.length <= 20
+        const pointColor = sIdx === 0 && scatterSeriesList.length > 1 ? '#c84b31' : color
+
+        const crossSectionData = pts.map((p) => ({
+          value: [p.x, p.y, p.displayLabel, 'cross_section'],
+          symbolSize: isFocusSingleton
+            ? isLightbox
+              ? 14
+              : 12
+            : isLightbox
+              ? 9.5
+              : 8,
+          itemStyle: {
+            color: isFocusSingleton ? pointColor : hexToRgba(pointColor, 0.86),
+            borderColor: '#ffffff',
+            borderWidth: isFocusSingleton ? 2.0 : 1.2,
+          },
+          label: showPointLabels
+            ? {
+                show: true,
+                formatter: p.period,
+                position: 'top' as const,
+                distance: 5,
+                fontFamily: 'JetBrains Mono, ui-monospace, monospace',
+                fontSize: isFocusSingleton
+                  ? isLightbox
+                    ? 11
+                    : 10
+                  : isLightbox
+                    ? 10
+                    : 9.5,
+                fontWeight: isFocusSingleton ? 600 : 500,
+              }
+            : { show: false },
+        }))
+
+        builtScatterSeries.push({
+          name: s.name,
+          type: 'scatter',
+          z: isFocusSingleton ? 5 : 4,
+          data: crossSectionData,
+          itemStyle: { color: pointColor },
+          labelLayout: {
+            hideOverlap: true,
+            moveOverlap: 'shiftY',
+          },
+        })
+        return
+      }
+
+      // 3. Temporal Phase-Space Trajectory Scatter (connected chronological path + arrows)
       const lastIdx = pts.length - 1
       const recentWindow = Math.min(8, Math.max(4, Math.round(pts.length * 0.3)))
       const recentStartIdx = Math.max(0, lastIdx - recentWindow)
@@ -1223,7 +1312,7 @@ function buildCoreChartOption(
               formatter: p.period,
               position: 'top' as const,
               distance: 6,
-              fontFamily: 'IBM Plex Mono',
+              fontFamily: 'JetBrains Mono, ui-monospace, monospace',
               fontSize: isLightbox ? 11.5 : 10.5,
               fontWeight: 600,
               color: '#1c1c1c',
@@ -1231,7 +1320,7 @@ function buildCoreChartOption(
               borderColor: latestColor,
               borderWidth: 1.1,
               padding: [2, 5],
-              borderRadius: 3,
+              borderRadius: 0,
             },
           }
         }
@@ -1250,12 +1339,12 @@ function buildCoreChartOption(
               formatter: p.period,
               position: 'bottom' as const,
               distance: 5,
-              fontFamily: 'IBM Plex Mono',
+              fontFamily: 'JetBrains Mono, ui-monospace, monospace',
               fontSize: isLightbox ? 10.5 : 9.5,
               color: '#6b6b68',
               backgroundColor: 'rgba(255, 255, 255, 0.88)',
               padding: [1, 4],
-              borderRadius: 2,
+              borderRadius: 0,
             },
           }
         }
@@ -1368,11 +1457,11 @@ function buildCoreChartOption(
       grid: {
         left: 14,
         right: 24,
-        top: isMultiSeries ? (yAxisName ? 46 : 38) : yAxisName ? 30 : 22,
+        top: showScatterLegend ? (yAxisName ? 46 : 38) : yAxisName ? 30 : 22,
         bottom: xAxisName ? 32 : 18,
         containLabel: true,
       },
-      legend: isMultiSeries
+      legend: showScatterLegend
         ? {
             show: true,
             data: scatterSeriesList.map((s) => s.name),

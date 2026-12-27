@@ -14,6 +14,24 @@ const router = createRouter({
       redirect: (to) => ({ path: '/', query: to.query }),
     },
     {
+      path: '/countries',
+      name: 'countries',
+      component: () => import('../views/CountryDossierView.vue'),
+      meta: { title: 'Sovereign Dossier & Peer Matrix' },
+    },
+    {
+      path: '/models',
+      name: 'models',
+      component: () => import('../views/ModelLabView.vue'),
+      meta: { title: 'Econometric Model Lab' },
+    },
+    {
+      path: '/lab',
+      name: 'lab',
+      component: () => import('../views/HypothesisLabView.vue'),
+      meta: { title: 'Hypothesis & Vintages Lab' },
+    },
+    {
       path: '/dossier',
       name: 'dossier',
       component: () => import('../views/DossierView.vue'),

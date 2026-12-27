@@ -5,6 +5,7 @@ import AppBadge from '@/components/AppBadge.vue'
 import AppButton from '@/components/AppButton.vue'
 import AppCard from '@/components/ui/AppCard.vue'
 import AppOptionGroup, { type AppOptionItem } from '@/components/ui/AppOptionGroup.vue'
+import AppPinButton from '@/components/ui/AppPinButton.vue'
 import {
   fetchLiveFeed,
   translateFeedItems,
@@ -412,20 +413,14 @@ onBeforeUnmount(() => {
               </h2>
 
               <!-- Pin to Dossier -->
-              <AppButton
-                variant="compact"
-                :active="isFeedPinned(item.id)"
-                :aria-pressed="isFeedPinned(item.id)"
-                :title="
-                  isFeedPinned(item.id)
-                    ? 'Pinned to Research Dossier (click to unpin)'
-                    : 'Pin citation to Research Dossier (/dossier)'
-                "
-                class="!px-2 !py-0.5 font-mono !text-[10.5px] shrink-0"
-                @click="handleTogglePin(item)"
-              >
-                {{ isFeedPinned(item.id) ? 'Pinned ✓' : 'Pin to Dossier' }}
-              </AppButton>
+              <AppPinButton
+                :pinned="isFeedPinned(item.id)"
+                size="sm"
+                bordered
+                pin-title="Pin citation to Research Dossier (/dossier)"
+                unpin-title="Pinned to Research Dossier (click to unpin)"
+                @toggle="handleTogglePin(item)"
+              />
             </div>
 
             <p

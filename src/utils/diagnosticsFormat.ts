@@ -8,6 +8,147 @@ export function formatPValue(val: number | null | undefined): string {
   return val.toFixed(3)
 }
 
+export type PValueHeatmapPolarity =
+  | 'misspecification'
+  | 'unit_root'
+  | 'structural_break'
+  | 'significance'
+
+/**
+ * Maps a statistical test p-value to a T-03 `.ml-pval-cell` heatmap class so
+ * econometric specification errors, unit-root hazards, structural breaks, or
+ * hypothesis rejections stand out immediately in matrix tables.
+ */
+export function resolvePValueHeatmapClass(
+  val: number | null | undefined,
+  polarity: PValueHeatmapPolarity = 'misspecification',
+): string {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 'ml-pval-cell'
+  const p = Math.max(0, Math.min(1, val))
+
+  if (polarity === 'misspecification') {
+    // H0 = clean specification (stationary / white noise / homoscedastic / constant params)
+    // Low p rejects H0 -> econometric violation / error!
+    if (p < 0.01) return 'ml-pval-cell ml-pval-cell--error-strong'
+    if (p < 0.05) return 'ml-pval-cell ml-pval-cell--error'
+    if (p < 0.1) return 'ml-pval-cell ml-pval-cell--warn'
+    return 'ml-pval-cell ml-pval-cell--ok'
+  }
+
+  if (polarity === 'unit_root') {
+    // H0 = unit root / non-stationarity (ADF, IPS, CIPS, PP)
+    // High p fails to reject unit root -> non-stationary I(1)/I(2) risk!
+    if (p >= 0.25) return 'ml-pval-cell ml-pval-cell--error-strong'
+    if (p >= 0.1) return 'ml-pval-cell ml-pval-cell--error'
+    if (p >= 0.05) return 'ml-pval-cell ml-pval-cell--warn'
+    return 'ml-pval-cell ml-pval-cell--ok'
+  }
+
+  if (polarity === 'structural_break') {
+    // Zivot-Andrews / Bai-Perron / Chow: p < 0.05 detects endogenous regime shift;
+    // p >= 0.05 (when ZA was triggered) indicates persistent unit root even with break.
+    if (p < 0.01) return 'ml-pval-cell ml-pval-cell--error-strong'
+    if (p < 0.05) return 'ml-pval-cell ml-pval-cell--error'
+    return 'ml-pval-cell ml-pval-cell--warn'
+  }
+
+  // 'significance': H0 = zero effect / no causality / no cointegration
+  if (p < 0.01) return 'ml-pval-cell ml-pval-cell--sig-strong'
+  if (p < 0.05) return 'ml-pval-cell ml-pval-cell--sig'
+  if (p < 0.1) return 'ml-pval-cell ml-pval-cell--warn'
+  return 'ml-pval-cell'
+}
+
+export function resolveDiagAdfHeatmapClass(
+  diag: Partial<
+    Pick<SeriesDiagnosticSummary, 'stationarity_verdict' | 'adf_c_pvalue' | 'adf_ct_pvalue'>
+  >,
+): string {
+  const hasCt = typeof diag.adf_ct_pvalue === 'number' && Number.isFinite(diag.adf_ct_pvalue)
+  const useCt = isTrendStationaryVerdict(diag.stationarity_verdict) && hasCt
+  const p = useCt ? diag.adf_ct_pvalue : diag.adf_c_pvalue
+  return resolvePValueHeatmapClass(p, 'unit_root')
+}
+
+export function resolveDiagKpssHeatmapClass(
+  diag: Partial<
+    Pick<
+      SeriesDiagnosticSummary,
+      | 'stationarity_verdict'
+      | 'kpss_c_pvalue'
+      | 'kpss_c_bounded'
+      | 'kpss_ct_pvalue'
+      | 'kpss_ct_bounded'
+    >
+  >,
+): string {
+  const hasCt =
+    Boolean(diag.kpss_ct_bounded) ||
+    (typeof diag.kpss_ct_pvalue === 'number' && Number.isFinite(diag.kpss_ct_pvalue))
+  const useCt = isTrendStationaryVerdict(diag.stationarity_verdict) && hasCt
+  const bounded = useCt ? diag.kpss_ct_bounded : diag.kpss_c_bounded
+  const rawP = useCt ? diag.kpss_ct_pvalue : diag.kpss_c_pvalue
+
+  if (bounded === 'lte_0.01') {
+    return 'ml-pval-cell ml-pval-cell--error-strong'
+  }
+  if (bounded === 'gte_0.10') {
+    return 'ml-pval-cell ml-pval-cell--ok'
+  }
+  return resolvePValueHeatmapClass(rawP, 'misspecification')
+}
+
+export function resolveTestIdHeatmapPolarity(
+  testIdOrName: string | null | undefined,
+): PValueHeatmapPolarity {
+  const key = (testIdOrName || '').toLowerCase()
+  if (!key) return 'significance'
+  if (
+    key.includes('zivot') ||
+    key.includes('bai_perron') ||
+    key.includes('bai-perron') ||
+    key.includes('chow')
+  ) {
+    return 'structural_break'
+  }
+  if (
+    key.includes('adf') ||
+    key.includes('dickey') ||
+    key === 'ips' ||
+    key.includes('im-pesaran') ||
+    key.includes('im_pesaran') ||
+    key === 'cips' ||
+    key.includes('pesaran_cips') ||
+    key.includes('phillips')
+  ) {
+    return 'unit_root'
+  }
+  if (
+    key.includes('kpss') ||
+    key.includes('ljung') ||
+    key.includes('arch') ||
+    key.includes('cusum') ||
+    key.includes('levene') ||
+    key.includes('jarque') ||
+    key.includes('pesaran_cd') ||
+    key.includes('pesaran cd') ||
+    key.includes('cross-sectional dependence') ||
+    key.includes('hausman') ||
+    key.includes('mundlak') ||
+    key.includes('reset') ||
+    key.includes('white') ||
+    key.includes('breusch') ||
+    key.includes('pre_trend') ||
+    key.includes('pre-trend') ||
+    key.includes('news') ||
+    key.includes('aruoba') ||
+    key.includes('mankiw')
+  ) {
+    return 'misspecification'
+  }
+  return 'significance'
+}
+
 function formatBoundedKpssValue(
   pval: number | null | undefined,
   bounded: 'lte_0.01' | 'gte_0.10' | null | undefined,

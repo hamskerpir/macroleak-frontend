@@ -7,9 +7,9 @@
 
 ## Индекс документов
 
-- [`frontend-architecture-and-views.md`](./frontend-architecture-and-views.md) — роутер, `App.vue`, 4 вьюхи (`MacroDeskView.vue`, `FeedView.vue`, `ReferenceView.vue`, `UsageView.vue`), `ReportColumn`, `ReportLineagePanel`, графики, слои, экспорт и нераскрытые возможности API.
-- [`design-system-constitution.md`](./design-system-constitution.md) — цветовые токены `ECB Alabaster` / `Macrobond Graphite` + `Sakura Kasumi`, `0px`-геометрия, типографика, UI-примитивы и жёсткие UX-запреты (`⌘K`, LLM-селекторы, generic AI/SaaS).
-- [`product-ideation-roadmap.md`](./product-ideation-roadmap.md) — консолидированные предложения по развитию текущих 4 вкладок и добавлению новых вкладок (`Countries`, `Models`, `Lab`, `Dossier`).
+- [`frontend-architecture-and-views.md`](./frontend-architecture-and-views.md) — роутер, `App.vue`, все 8 экранов (`MacroDeskView`, `CountryDossierView`, `ModelLabView`, `HypothesisLabView`, `DossierView`, `FeedView`, `ReferenceView`, `UsageView`), `ReportColumn`, `ReportLineagePanel`, `LabChartCard`, `ResidualDiagnosticsQuad`, графики, слои и экспорт.
+- [`design-system-constitution.md`](./design-system-constitution.md) — цветовые токены `ECB Alabaster` / `Macrobond Graphite` + `Sakura Kasumi`, `0px`-геометрия, типографика, UI-примитивы (`AppSelect` с поиском, `AppPinButton`, `.ml-pval-cell` heatmap) и жёсткие UX-запреты (`⌘K`, LLM-селекторы, generic AI/SaaS).
+- [`product-ideation-roadmap.md`](./product-ideation-roadmap.md) — консолидированные предложения и статус полной реализации 8 вкладок (`Wave 1–3`).
 
 Связанная документация бэкенда: `/Users/pomo/proj/macroleak/.doc/README.md`.
 
@@ -20,7 +20,7 @@
 1. **Контракт с бэкендом (`src/api/reports.ts`):**
    - Интерфейсы `QueryArgSpec`, `DatasetInfo`, `SeriesDiagnosticSummary`, `SkillExecutionSummary`, `ChartSeries`, `ChartPayload`, `ReportSummary`, `ReportDetail` проверяются бэкенд-тестом `test_cross_repo_frontend_contract_alignment` (`/Users/pomo/proj/macroleak/tests/test_pipeline.py`).
    - Все эти интерфейсы обязаны оставаться **строго плоскими** (`export interface Foo { ... }` без вложенных объектных литералов `{ ... }`).
-2. **State Management:** Pinia/Vuex **не используются** — состояние хранится в `ref`/`reactive` и модульных синглтонах (`src/composables/useTheme.ts`, `src/composables/useUsage.ts`, `src/api/cache.ts`).
+2. **State Management:** Pinia/Vuex **не используются** — состояние хранится в `ref`/`reactive` и модульных синглтонах (`src/composables/useTheme.ts`, `src/composables/useDossier.ts`, `src/composables/useAlgebraModal.ts`, `src/composables/useUsage.ts`, `src/api/cache.ts`).
 3. **Команды проверки фронтенда:**
    - Dev-прокси `/api` $\to$ `http://127.0.0.1:8000` (`vite.config.ts`).
    - Типизация и сборка: `bun run type-check` / `bun run build` (или `vue-tsc --noEmit` / `npm run build`).

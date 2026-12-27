@@ -244,6 +244,62 @@ export const ECONOMETRIC_MODEL_PASSPORTS: readonly EconometricModelPassport[] = 
       'Enables valid causality testing even under mixed integration or uncertain cointegration, while Romano-Wolf step-down max-|t| controls family-wise Type I error without Bonferroni power loss on correlated macro panels.',
     playbooks: ['M0', 'M2', 'M5', 'M11'],
   },
+  {
+    id: 'panel_fe_twfe_did_cgm_dk',
+    code: 'PANL-01',
+    name: 'Panel FE/TWFE/RE/DiD + CGM Wild Cluster & Driscoll-Kraay',
+    family: 'Cross-Country Panel Econometrics & Spatial-Robust Inference',
+    h0: 'H₀: β = 0 across sovereign-time panel (i = 1…N, t = 1…T)  |  Hausman H₀: Cov(α_i, X_{it}) = 0',
+    h1: 'H₁: β ≠ 0 under entity/two-way fixed effects, Mundlak-correlated RE, or staggered treatment DiD',
+    nMin: 'N · T ≥ 30 (G ≥ 10 clusters for asymptotic CRVE; G < 10 routes to Wild Cluster Bootstrap)',
+    boundsAndSpec:
+      'Within-entity FE, Two-Way FE (entity + period demeaning), Random Effects, Pooled OLS, and Difference-in-Differences; Driscoll & Kraay (1998) Newey-West spatial-autocorrelation covariance for cross-sectionally dependent macro panels and Cameron-Gelbach-Miller (2008) Rademacher/Webb 6-point Wild Cluster Bootstrap when sovereign cluster count G < 12',
+    interpretationRule:
+      'Controls unobserved sovereign heterogeneity and common global shocks; automatically warns against downward-biased asymptotic cluster SEs on small regional baskets (e.g. CEE G = 4) and switches inference to Wild Cluster Bootstrap or Driscoll-Kraay.',
+    playbooks: ['Models Lab', 'Countries', 'M0', 'M8', 'M12'],
+  },
+  {
+    id: 'pesaran_cd_cips_panel_unit_root',
+    code: 'PANL-02',
+    name: 'Pesaran CD & 2nd-Gen CIPS',
+    family: 'Cross-Sectional Dependence & Second-Generation Panel Unit Roots',
+    h0: 'Pesaran CD H₀: E[u_{it}u_{jt}] = 0 (cross-sectional independence)  |  CIPS H₀: homogeneous panel unit root β_i = 0 ∀i',
+    h1: 'Pesaran CD H₁: pervasive common-factor correlation ρ_{ij} ≠ 0  |  CIPS H₁: heterogeneous stationary subset β_i < 0',
+    nMin: 'N ≥ 4 sovereigns, T ≥ 20 periods',
+    boundsAndSpec:
+      'Pesaran (2004, 2015) pairwise residual correlation CD ~ N(0, 1) diagnostic gating 1st-gen Im-Pesaran-Shin (2003) IPS W_{t-bar} vs. 2nd-gen Pesaran (2007) Cross-Sectionally Augmented IPS (CIPS) filtering unobserved common factors via cross-sectional averages ȳ_t and Δȳ_t; paired with Pedroni / Kao panel cointegration',
+    interpretationRule:
+      'When Pesaran CD rejects independence (p < 0.05 — typical across Euro Area / CEE inflation and yield panels), 1st-gen IPS suffers severe size distortion and inference must rely on 2nd-gen CIPS.',
+    playbooks: ['Hypothesis Lab', 'Models Lab', 'M0'],
+  },
+  {
+    id: 'kalman_mixed_freq_dfm_nowcast',
+    code: 'NOWC-01',
+    name: 'Kalman Mixed-Frequency DFM + Mariano-Murasawa & Bańbura-Modugno News',
+    family: 'State-Space Mixed-Frequency Nowcasting & Real-Time News Decomposition',
+    h0: 'Prior vintage forecast E[y_T | Ω_{old}] unchanged by newly released ragged-edge indicator observations',
+    h1: 'Kalman gain weight κ_j updates latent factor f_t = A f_{t−1} + η_t and target GDP nowcast by κ_j · (x_{j,t}^{new} − E[x_{j,t} | Ω_{old}])',
+    nMin: 'T_M ≥ 36 monthly periods (K ≥ 3 indicators across M/Q ragged edge)',
+    boundsAndSpec:
+      'EM / Quasi-Maximum-Likelihood Dynamic Factor Model on ragged-edge monthly + quarterly macro panels using Mariano & Murasawa (2003) exact quarterly triangular moving-average aggregation (1/3, 2/3, 1, 2/3, 1/3) and Bańbura & Modugno (2014) exact Kalman-gain news waterfall decomposition',
+    interpretationRule:
+      'Bridges publication lags between monthly hard/soft releases (IP, retail, PMI, unemployment) and quarterly GDP without discarding ragged-edge tails, attributing every basis-point nowcast revision to exact indicator surprises.',
+    playbooks: ['Models Lab', 'M7'],
+  },
+  {
+    id: 'mankiw_shapiro_aruoba_vintages',
+    code: 'VINT-01',
+    name: 'Mankiw-Shapiro / Aruoba Vintage News-vs-Noise',
+    family: 'Real-Time Data Revision Triangles & Rational Forecast Efficiency',
+    h0: 'Noise H₀: Cov(r_t, y_t^{init}) = 0 (β_{noise} = 0)  |  News H₀: Cov(r_t, y_t^{final}) = 0 (β_{news} = 0), where r_t = y_t^{final} − y_t^{init}',
+    h1: 'Noise H₁: revisions correct initial measurement error (β_{noise} < 0)  |  News H₁: agencies release optimal rational forecasts updated by new information (β_{news} > 0)',
+    nMin: 'V ≥ 2 distinct S3 Parquet vintage snapshots (T ≥ 12 overlapping reference periods)',
+    boundsAndSpec:
+      'Mankiw & Shapiro (1986) and Aruoba (2008) Newey-West HAC regressions of total revision r_t on initial release y_t^{init} vs. final release y_t^{final}, paired with Mean Bias, Mean Absolute Revision (MAR), RMSR, and SHA-256 deduplicated S3 Parquet revision triangles (`CACHE_SAVE_VINTAGES=1`)',
+    interpretationRule:
+      'Classifies statistical agency revisions into efficient News (unpredictable from initial print; safe for real-time reaction functions) vs. predictable Measurement Noise (filterable via state-space signal extraction).',
+    playbooks: ['Hypothesis Lab', 'Ops'],
+  },
 ]
 
 export const ECONOMETRIC_ANTIPATTERN_GUARDS: readonly EconometricAntiPatternGuard[] = [

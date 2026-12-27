@@ -8,7 +8,7 @@
 
 Двухзонная левая навигация в шапке `44px` с `1px` вертикальным разделителем `border-hairline` (и `overflow-x-auto no-scrollbar` на узких экранах):
 ```
-[macro//leak]  Workbench  Countries  Models  Lab  Dossier  │  Feed  Reference     [Light/Dark] [Ops]
+[macro//leak]  Workbench  Countries  Models  Lab  Dossier  │  Feed  Reference     [f(x) Algebra] [Light/Dark] [Ops]
 ```
 - **4 обновлённые существующие вкладки:** `Workbench` (`MacroDeskView.vue`), `Feed` (`FeedView.vue`), `Reference` (`ReferenceView.vue`), `Ops` (бывшая `UsageView.vue`).
 - **4 новые специализированные вкладки:**
@@ -23,7 +23,7 @@
 
 1. **`MacroDeskView.vue` / `ReportColumn.vue` / `ReportLineagePanel.vue` / `ChartLightboxModal.vue`:**
    - **Quick Wins (РЕАЛИЗОВАНО в Wave 1):** включение кнопки `Python (MacroClient)` (`python_snippet` + `copy-python`), `Column Sync Lock` (`Sync Horizon & Rebase` + глобальный `Sync Crosshair`), активация `Peer-Review Audit` (`POST /api/reports/:id/audit`), 19-польный `Series Diagnostics` с `p-values`, вкладка `/dossier`, 4-вкладочный `ReferenceView` (`Coverage Matrix`, `Models & Tests`), обогащённый `FeedView` и `Ops`-монитор.
-   - **Углубление анализа (РЕАЛИЗОВАНО в Wave 2):** выбор `Peers`-корзины (`M0/M8/M11/M12`) и горизонто-зависимый `Lock Y`, параметризация `M2/M6/M7/M10` (`Model Parameters` strip + `Spec Diff A/B`), сохранение `peers` и `params` в URL `?s=...`, вложенные `fan_chart` (`50/80/95%`) и `waterfall`-мосты в `customSeries.ts`, модалка `FormulaEvalModal.vue` (`Series Algebra f(x)`), 16 паспортов моделей/тестов в `ReferenceView`. (4-панельная диагностика остатков `Residuals/ACF/Q-Q/CUSUM` и выделенные вкладки `/countries`, `/models`, `/lab` запланированы на Wave 3.)
+   - **Углубление анализа и выделенные лаборатории (РЕАЛИЗОВАНО в Wave 2–3):** выбор `Peers`-корзины (`M0/M8/M11/M12`) и горизонто-зависимый `Lock Y`, параметризация `M2/M6/M7/M10` (`Model Parameters` strip + `Spec Diff A/B`), сохранение `peers` и `params` в URL `?s=...`, вложенные `fan_chart` (`50/80/95%`) и `waterfall`-мосты в `customSeries.ts`, глобальная модалка `FormulaEvalModal.vue` (`f(x) Algebra` в шапке `App.vue`), выделенные вкладки `/countries`, `/models`, `/lab`, 4-панельная диагностика остатков `ResidualDiagnosticsQuad.vue`, теплокарта `p-value` ячеек (`.ml-pval-cell`), поиск в `AppSelect.vue`, иконка `AppPinButton.vue` и 20 паспортов моделей/тестов в `ReferenceView`.
 2. **`FeedView.vue`:** детерминированные бейджи стран (`EA`, `US`, `CZ`, `PL`...), быстрые ссылки `Analyze M6 · EA ↗` (`/?playbook=...&country=...`), кнопка `Pin to Dossier`, фильтры по странам/циклам и (с расширением API) RSS `NBP/BoE/SNB` + календарь релизов.
 3. **`ReferenceView.vue`:** вкладки `Concepts` | `Playbooks` | **`Coverage Matrix`** (25 суверенов $\times$ 12 категорий, сразу работает на `GET /api/reference` с подсветкой пробелов `IE/PT/GR/SK`) | **`Models & Tests`** (паспорта моделей, критические значения и анти-паттерны) + 1-click `Copy Python`.
 4. **`UsageView.vue` $\to$ *Ops*:** приоритет на свежесть 17 источников (`FREQUENCY_TTLS`), статус `CACHE_SAVE_VINTAGES`, надёжность/latency плейбуков из SQLite `skill_executions` (`GET /api/ops/freshness`), а LLM-токены перенесены во вторичный блок.

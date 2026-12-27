@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch, defineAsyncComponent } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useAlgebraModal } from '@/composables/useAlgebraModal'
 import ReportColumn from '@/components/ReportColumn.vue'
 import WorkbenchSidebar, {
   type SovereignCountryCode,
@@ -40,12 +41,9 @@ import {
   type YAxisDomainOverride,
 } from '@/charts/echarts/buildOption'
 
-const FormulaEvalModal = defineAsyncComponent(
-  () => import('@/components/FormulaEvalModal.vue'),
-)
-
 const route = useRoute()
 const router = useRouter()
+const { syncAlgebraContext } = useAlgebraModal()
 
 // =========================================================================
 // Multi-Column Slide-View & Sync Lock State
@@ -101,7 +99,6 @@ const activeColumnId = ref<string>(columns.value[0]!.id)
 const syncCrosshair = ref<boolean>(true)
 const syncHorizonRebase = ref<boolean>(false)
 const lockYScale = ref<boolean>(false)
-const formulaModalOpen = ref<boolean>(false)
 
 const activeColumn = computed<WorkspaceColumn>(
   () => columns.value.find((c) => c.id === activeColumnId.value) ?? columns.value[0]!,
@@ -428,6 +425,14 @@ const playbooks = ref<PlaybookInfo[]>(FALLBACK_PLAYBOOKS)
 const selectedCountry = ref<SovereignCountryCode>('CZ')
 const selectedPlaybookHorizon = ref<PlaybookHorizonCode>('10y')
 const playbookLang = ref<PlaybookLanguage>('en')
+
+watch(
+  [selectedCountry, playbookLang],
+  ([country, lang]) => {
+    syncAlgebraContext({ country, lang })
+  },
+  { immediate: true },
+)
 
 const playbookError = ref<string | null>(null)
 const reportCacheHeaders = ref<Record<string, string>>({})
@@ -1475,28 +1480,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-          <!-- Inline Series Algebra f(x) Modal Trigger -->
-          <button
-            type="button"
-            :aria-expanded="formulaModalOpen"
-            :title="
-              playbookLang === 'ru'
-                ? 'Открыть алгебру макрорядов f(x) (0-LLM)'
-                : 'Open deterministic 0-LLM Series Algebra f(x) workbench'
-            "
-            @click="formulaModalOpen = true"
-            :class="[
-              'px-2.5 py-0.5 border font-mono text-[10px] inline-flex items-center gap-1.5 transition cursor-pointer select-none',
-              formulaModalOpen
-                ? 'bg-subtle border-accent text-ink-primary font-semibold'
-                : 'bg-elevated border-strong text-ink-primary hover:border-accent hover:bg-subtle',
-            ]"
-          >
-            <span class="font-semibold text-accent-text">f(x)</span>
-            <span>{{ playbookLang === 'ru' ? 'Алгебра' : 'Algebra' }}</span>
-          </button>
-
+        <div v-if="columns.length >= 2" class="flex flex-wrap items-center gap-1.5 shrink-0">
           <template v-if="columns.length >= 2">
             <button
               type="button"
@@ -1715,15 +1699,6 @@ onBeforeUnmount(() => {
           </svg>
         </button>
       </div>
-
-      <!-- Inline 0-LLM Series Algebra f(x) Modal -->
-      <FormulaEvalModal
-        v-if="formulaModalOpen"
-        :open="formulaModalOpen"
-        :default-country="selectedCountry"
-        :lang="playbookLang"
-        @close="formulaModalOpen = false"
-      />
     </main>
   </div>
 </template>

@@ -49,6 +49,25 @@
   --semantic-negative-wash: rgba(173, 21, 56, 0.075);
   --semantic-negative-border: rgba(173, 21, 56, 0.48);
 
+  /* Statistical Test P-Value Heatmap Tokens (Light — ECB Alabaster) */
+  --pval-error-strong-bg: rgba(173, 21, 56, 0.16);
+  --pval-error-strong-ink: #880e2a;
+  --pval-error-strong-bar: #ad1538;
+  --pval-error-bg: rgba(173, 21, 56, 0.095);
+  --pval-error-ink: #9b1332;
+  --pval-error-bar: rgba(173, 21, 56, 0.68);
+  --pval-warn-bg: rgba(180, 105, 14, 0.105);
+  --pval-warn-ink: #7c3a07;
+  --pval-warn-bar: rgba(180, 105, 14, 0.68);
+  --pval-ok-bg: rgba(13, 105, 95, 0.06);
+  --pval-ok-ink: #0b5850;
+  --pval-sig-strong-bg: rgba(223, 161, 179, 0.25);
+  --pval-sig-strong-ink: #6e3349;
+  --pval-sig-strong-bar: #a4516b;
+  --pval-sig-bg: rgba(223, 161, 179, 0.14);
+  --pval-sig-ink: #7b4158;
+  --pval-sig-bar: #caa7b8;
+
   /* Badge System (G-01 Hairline Stamp + P-02 Monochrome & Sakura Signal) */
   --badge-sakura-bg: #e7dce2;
   --badge-sakura-border: #caa7b8;
@@ -102,6 +121,25 @@
   --semantic-neutral: #9699a0;
   --semantic-negative-wash: rgba(226, 108, 100, 0.13);
   --semantic-negative-border: rgba(226, 108, 100, 0.52);
+
+  /* Statistical Test P-Value Heatmap Tokens (Dark — Macrobond Graphite) */
+  --pval-error-strong-bg: rgba(226, 108, 100, 0.22);
+  --pval-error-strong-ink: #f7b2ad;
+  --pval-error-strong-bar: #e26c64;
+  --pval-error-bg: rgba(226, 108, 100, 0.13);
+  --pval-error-ink: #efa19b;
+  --pval-error-bar: rgba(226, 108, 100, 0.72);
+  --pval-warn-bg: rgba(218, 161, 65, 0.14);
+  --pval-warn-ink: #ecc47e;
+  --pval-warn-bar: rgba(218, 161, 65, 0.7);
+  --pval-ok-bg: rgba(78, 184, 131, 0.08);
+  --pval-ok-ink: #8fd4b0;
+  --pval-sig-strong-bg: rgba(230, 161, 181, 0.22);
+  --pval-sig-strong-ink: #f3c6d3;
+  --pval-sig-strong-bar: #e6a1b5;
+  --pval-sig-bg: rgba(230, 161, 181, 0.13);
+  --pval-sig-ink: #e8b6c4;
+  --pval-sig-bar: #b18695;
 
   /* Badge System (G-01 Hairline Stamp + P-02 Monochrome & Sakura Signal) */
   --badge-sakura-bg: #3e373d;

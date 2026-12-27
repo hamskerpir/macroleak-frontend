@@ -116,6 +116,7 @@ export const DEFAULT_SOVEREIGNS = [
   'CH',
   'US',
   'JP',
+  'CN',
   'CA',
   'AU',
 ] as const
@@ -168,11 +169,12 @@ export const SOVEREIGN_COUNTRY_GROUPS: readonly SovereignCountryGroup[] = [
   },
   {
     id: 'global',
-    labelEn: 'Global',
-    labelRu: 'Глобальные',
+    labelEn: 'Global Benchmarks',
+    labelRu: 'Глобальные бенчмарки',
     countries: [
       { code: 'US', nameEn: 'United States', nameRu: 'США' },
       { code: 'JP', nameEn: 'Japan', nameRu: 'Япония' },
+      { code: 'CN', nameEn: 'China', nameRu: 'Китай' },
       { code: 'CA', nameEn: 'Canada', nameRu: 'Канада' },
       { code: 'AU', nameEn: 'Australia', nameRu: 'Австралия' },
     ],

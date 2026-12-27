@@ -1,15 +1,38 @@
 <script setup lang="ts">
+import { computed, defineAsyncComponent } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { isSovereignCountryCode, type SovereignCountryCode } from '@/api/playbooks'
 import MacroleakBrand from '@/components/brand/MacroleakBrand.vue'
+import { useAlgebraModal } from '@/composables/useAlgebraModal'
 import { useDossier } from '@/composables/useDossier'
 import { useTheme } from '@/composables/useTheme'
+
+const FormulaEvalModal = defineAsyncComponent(
+  () => import('@/components/FormulaEvalModal.vue'),
+)
 
 const route = useRoute()
 const { isDark, toggleTheme } = useTheme()
 const { dossierCount } = useDossier()
+const {
+  algebraModalOpen,
+  algebraContextCountry,
+  algebraContextLang,
+  toggleAlgebraModal,
+  closeAlgebraModal,
+} = useAlgebraModal()
+
+const resolvedAlgebraCountry = computed<SovereignCountryCode>(() => {
+  const q = typeof route.query.country === 'string' ? route.query.country.trim().toUpperCase() : ''
+  if (isSovereignCountryCode(q)) return q
+  return algebraContextCountry.value
+})
 
 const analyticalNavItems = [
   { label: 'Workbench', to: '/', name: 'desk' },
+  { label: 'Countries', to: '/countries', name: 'countries' },
+  { label: 'Models', to: '/models', name: 'models' },
+  { label: 'Lab', to: '/lab', name: 'lab' },
   { label: 'Dossier', to: '/dossier', name: 'dossier' },
 ] as const
 
@@ -82,6 +105,24 @@ const isActive = (name: string) => route.name === name
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0 h-full">
+        <!-- Series Algebra f(x) Global Workbench Modal Trigger -->
+        <button
+          type="button"
+          :aria-expanded="algebraModalOpen"
+          aria-label="Open Series Algebra f(x) workbench"
+          title="Open deterministic 0-LLM Series Algebra f(x) workbench"
+          @click="toggleAlgebraModal"
+          :class="[
+            'h-7 px-2 border font-mono text-[10.5px] inline-flex items-center gap-1.5 transition-colors cursor-pointer select-none',
+            algebraModalOpen
+              ? 'bg-subtle border-accent text-ink-primary font-semibold'
+              : 'bg-subtle border-hairline hover:border-strong text-ink-secondary hover:text-ink-primary',
+          ]"
+        >
+          <span class="font-semibold text-accent-text">f(x)</span>
+          <span class="hidden sm:inline">Algebra</span>
+        </button>
+
         <!-- Light / Dark Theme Toggle -->
         <button
           type="button"
@@ -159,5 +200,14 @@ const isActive = (name: string) => route.name === name
     <div class="ml-app-viewport flex-1 min-h-0 overflow-y-auto no-scrollbar">
       <RouterView />
     </div>
+
+    <!-- Global 0-LLM Series Algebra f(x) Modal -->
+    <FormulaEvalModal
+      v-if="algebraModalOpen"
+      :open="algebraModalOpen"
+      :default-country="resolvedAlgebraCountry"
+      :lang="algebraContextLang"
+      @close="closeAlgebraModal"
+    />
   </div>
 </template>

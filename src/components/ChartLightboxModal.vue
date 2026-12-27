@@ -6,6 +6,7 @@ import AppButton from '@/components/AppButton.vue'
 import ChartLayersControl from '@/components/ChartLayersControl.vue'
 import AppCard from '@/components/ui/AppCard.vue'
 import AppOptionGroup from '@/components/ui/AppOptionGroup.vue'
+import AppPinButton from '@/components/ui/AppPinButton.vue'
 import { useTheme } from '@/composables/useTheme'
 import type { ChartPayload } from '@/api/reports'
 import type { PlaybookLanguage } from '@/api/playbooks'
@@ -518,16 +519,14 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- Pin to Research Dossier -->
-            <AppButton
-              variant="compact"
-              :active="Boolean(pinnedToDossier)"
-              :aria-pressed="Boolean(pinnedToDossier)"
-              title="Pin figure to Research Dossier (/dossier)"
-              class="!px-2.5 !py-1 font-mono !text-[11px]"
-              @click="emit('toggle-pin-dossier')"
-            >
-              {{ pinnedToDossier ? 'Pinned ✓' : 'Pin to Dossier' }}
-            </AppButton>
+            <AppPinButton
+              :pinned="Boolean(pinnedToDossier)"
+              size="md"
+              bordered
+              pin-title="Pin figure to Research Dossier (/dossier)"
+              unpin-title="Pinned to Research Dossier (click to unpin)"
+              @toggle="emit('toggle-pin-dossier')"
+            />
 
             <!-- Chart Info (How to read, Diagnostics, Source) -->
             <div
