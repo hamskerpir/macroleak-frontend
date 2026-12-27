@@ -11,6 +11,7 @@ import AppSelect, {
   type AppSelectGroup,
   type AppSelectOption,
 } from '@/components/ui/AppSelect.vue'
+import AppUpdatingStage from '@/components/ui/AppUpdatingStage.vue'
 import {
   FALLBACK_MODEL_CATALOG,
   compareEconometricModels,
@@ -593,7 +594,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-full bg-canvas text-ink-primary font-sans">
+  <div class="min-h-full bg-canvas text-ink-primary font-sans select-text">
     <main class="max-w-[1520px] mx-auto px-4 sm:px-5 py-5 flex flex-col lg:flex-row gap-4 items-start">
       <!-- ===================================================================
            LEFT SPECIFICATION RAIL (330px)
@@ -602,7 +603,7 @@ onBeforeUnmount(() => {
         as="section"
         ticks="top"
         aria-label="Econometric model specification rail"
-        class="w-full lg:w-[330px] shrink-0 p-3.5 flex flex-col gap-3.5"
+        class="w-full lg:w-[330px] min-w-0 shrink-0 p-3.5 flex flex-col gap-3.5"
       >
         <div class="border-b border-hairline pb-2.5 flex items-center justify-between gap-2">
           <div>
@@ -730,23 +731,23 @@ onBeforeUnmount(() => {
             {{ activeModelSpec.variable_roles_hint }}
           </span>
 
-          <div class="flex flex-col gap-1.5">
+          <div class="flex flex-col gap-1.5 min-w-0 w-full">
             <div
               v-for="(vConcept, vIdx) in variables"
               :key="`var-row-${vIdx}`"
-              class="flex items-center gap-1.5"
+              class="flex items-center gap-1.5 min-w-0 w-full"
             >
               <span
                 class="w-12 shrink-0 px-1 py-1 bg-subtle border border-hairline font-mono text-[9.5px] font-semibold text-accent-text text-center tabular-nums"
               >
                 {{ variableRoleBadge(vIdx) }}
               </span>
-              <div class="flex-1 min-w-0">
+              <div class="flex-1 min-w-0 overflow-visible">
                 <AppSelect
                   :model-value="vConcept"
                   :groups="conceptSelectGroups"
                   size="sm"
-                  panel-min-width="310px"
+                  panel-min-width="260px"
                   :aria-label="`Variable ${vIdx + 1}`"
                   @update:model-value="(val) => updateVariableAt(vIdx, val)"
                 />
@@ -1180,7 +1181,11 @@ onBeforeUnmount(() => {
           Running 0-LLM econometric estimation, bootstrap bands, and 4-panel residual diagnostics…
         </AppCard>
 
-        <template v-if="renderedPanes.length > 0">
+        <AppUpdatingStage
+          v-if="renderedPanes.length > 0"
+          :loading="estimating || comparing"
+          :label="comparing ? 'Comparing Spec A vs B…' : 'Estimating econometric specification…'"
+        >
           <!-- Top Common-Sample Fit Comparison Matrix (Active in Spec A/B Mode) -->
           <AppCard
             v-if="compareResult"
@@ -1533,7 +1538,7 @@ onBeforeUnmount(() => {
               </div>
             </template>
           </div>
-        </template>
+        </AppUpdatingStage>
       </section>
     </main>
   </div>

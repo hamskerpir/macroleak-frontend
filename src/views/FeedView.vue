@@ -6,6 +6,7 @@ import AppButton from '@/components/AppButton.vue'
 import AppCard from '@/components/ui/AppCard.vue'
 import AppOptionGroup, { type AppOptionItem } from '@/components/ui/AppOptionGroup.vue'
 import AppPinButton from '@/components/ui/AppPinButton.vue'
+import AppUpdatingStage from '@/components/ui/AppUpdatingStage.vue'
 import {
   fetchLiveFeed,
   translateFeedItems,
@@ -357,8 +358,12 @@ onBeforeUnmount(() => {
       </AppCard>
 
       <!-- Chronological Wire List -->
-      <AppCard
+      <AppUpdatingStage
         v-else-if="filteredFeed.length > 0"
+        :loading="loading || translating"
+        :label="translating ? 'Translating headlines…' : 'Refreshing central bank wire…'"
+      >
+      <AppCard
         as="section"
         aria-labelledby="feed-heading"
         class="px-4 py-1 divide-y divide-hairline"
@@ -448,6 +453,7 @@ onBeforeUnmount(() => {
           </div>
         </article>
       </AppCard>
+      </AppUpdatingStage>
 
       <!-- Empty State -->
       <AppCard

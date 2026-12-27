@@ -6,6 +6,7 @@ import AppButton from '@/components/AppButton.vue'
 import AppCard from '@/components/ui/AppCard.vue'
 import AppFilterInput from '@/components/ui/AppFilterInput.vue'
 import AppSelect, { type AppSelectOption } from '@/components/ui/AppSelect.vue'
+import AppUpdatingStage from '@/components/ui/AppUpdatingStage.vue'
 import {
   DEFAULT_SOVEREIGNS,
   FALLBACK_PLAYBOOKS,
@@ -472,7 +473,12 @@ onBeforeUnmount(() => {
       <!-- ================================================================= -->
       <!-- TAB 1: Concepts Table (T-03 Statistical Matrix Grid)              -->
       <!-- ================================================================= -->
-      <AppCard v-else-if="activeTab === 'concepts'" class="p-3.5 overflow-x-auto">
+      <AppUpdatingStage
+        v-else-if="activeTab === 'concepts'"
+        :loading="loading && Boolean(catalog)"
+        label="Refreshing reference catalog…"
+      >
+      <AppCard class="p-3.5 overflow-x-auto">
         <div
           v-if="filteredConcepts.length === 0"
           class="py-4 flex items-center justify-between gap-4 text-[13px] text-ink-muted"
@@ -568,6 +574,7 @@ onBeforeUnmount(() => {
           </tbody>
         </table>
       </AppCard>
+      </AppUpdatingStage>
 
       <!-- ================================================================= -->
       <!-- TAB 2: Playbooks Methodology List                                 -->

@@ -14,7 +14,7 @@
 | `/usage` | `usage` | `UsageView.vue` | Панель `Ops`: свежесть и лимиты 18 коннекторов (включая `nbp`), `FREQUENCY_TTLS`, S3-кэш + винтажи + надёжность навыков (`/api/ops/freshness`, `/api/cache/stats`) и вторичный бюджет токенов (`/api/usage`). |
 | `/:pathMatch(.*)*` | `not-found` | `NotFoundView.vue` | Карточка 404. |
 
-- **Верхняя панель (`App.vue`, `h-11` / `44px`):** двухзонная однорядная навигация — `<MacroleakBrand>` + аналитическая зона (`Workbench`, `Countries`, `Models`, `Lab`, `Dossier [N]`) │ `1px` разделитель │ потоки и атлас (`Feed`, `Reference`); справа глобальная кнопка `f(x) Algebra` (`FormulaEvalModal.vue` через `useAlgebraModal.ts`), переключатель темы (`Light` / `Dark`) и `Ops` (`/usage`).
+- **Верхняя панель (`App.vue`, `h-11` / `44px`):** компактная навигация — `<MacroleakBrand>` + основная вкладка `Workbench` и выпадающее меню `Others ▾` (`Countries`, `Models`, `Lab`, `Dossier [N]`, `Feed`, `Reference`); справа глобальная кнопка `f(x) Algebra` (`FormulaEvalModal.vue` через `useAlgebraModal.ts`), переключатель темы (`Light` / `Dark`) и `Ops` (`/usage`). Иконка сайта `public/favicon.svg` имеет прозрачный фон с адаптацией `prefers-color-scheme`, а во время фоновых обновлений все экраны используют вуаль размытия `AppUpdatingStage.vue`.
 
 ---
 

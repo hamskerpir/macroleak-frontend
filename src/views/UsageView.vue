@@ -4,6 +4,7 @@ import * as echarts from '@/charts/echarts/echarts'
 import AppBadge from '@/components/AppBadge.vue'
 import AppButton from '@/components/AppButton.vue'
 import AppCard from '@/components/ui/AppCard.vue'
+import AppUpdatingStage from '@/components/ui/AppUpdatingStage.vue'
 import UsageMeter from '@/components/UsageMeter.vue'
 import { fetchCacheStats, type CacheStats } from '@/api/cache'
 import {
@@ -409,6 +410,10 @@ onBeforeUnmount(() => {
       <!-- ================================================================= -->
       <!-- SECTION 1: Connector Freshness, Rate Limits & TTL Policy          -->
       <!-- ================================================================= -->
+      <AppUpdatingStage
+        :loading="(loading || cacheLoading || opsLoading) && !opsUsingFallback"
+        label="Refreshing ops telemetry…"
+      >
       <AppCard
         as="section"
         ticks="top"
@@ -968,6 +973,7 @@ onBeforeUnmount(() => {
           </AppCard>
         </template>
       </section>
+      </AppUpdatingStage>
     </main>
   </div>
 </template>

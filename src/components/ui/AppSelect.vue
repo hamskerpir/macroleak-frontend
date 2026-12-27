@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootEl" class="relative inline-flex flex-col min-w-0">
+  <div ref="rootEl" class="relative flex flex-col min-w-0 max-w-full">
     <button
       type="button"
       :disabled="disabled"
@@ -249,7 +249,7 @@ onBeforeUnmount(() => {
       :aria-expanded="isOpen"
       @click.stop="toggleOpen"
       :class="[
-        'ml-control-well w-full flex items-center justify-between gap-2 text-left cursor-pointer select-none disabled:opacity-50 disabled:cursor-not-allowed',
+        'ml-control-well w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 text-left cursor-pointer select-none disabled:opacity-50 disabled:cursor-not-allowed',
         isOpen ? 'ml-control-well--active' : '',
         size === 'sm' ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1.5 text-[11.5px]',
         mono ? 'font-mono' : 'font-sans',

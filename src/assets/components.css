@@ -298,7 +298,7 @@
   border: 1px solid var(--border-hairline);
   color: var(--ink-primary);
   white-space: nowrap;
-  user-select: none;
+  user-select: text;
 }
 
 .ml-badge--neutral {
@@ -331,6 +331,7 @@
 
 .ml-badge--clickable {
   cursor: pointer;
+  user-select: none;
   transition:
     border-color 0.14s ease,
     background-color 0.14s ease,

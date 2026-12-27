@@ -111,7 +111,6 @@ const emit = defineEmits<{
   (e: 'activate'): void
   (e: 'close'): void
   (e: 'duplicate-compare'): void
-  (e: 'spec-diff'): void
   (e: 'refresh-playbook'): void
   (e: 'retry-load'): void
   (
@@ -389,6 +388,7 @@ const parameterSpecs = computed<ParameterSpec[]>(
 )
 
 const paramsStripOpen = ref<boolean>(Boolean(props.initialParamsOpen))
+const paramsPopoverWrapperEl = ref<HTMLElement | null>(null)
 const draftParams = ref<Record<string, PlaybookParamValue>>({})
 
 const isParamValueDifferent = (
@@ -521,6 +521,7 @@ const runDraftModelSpec = () => {
   const pb = enrichedMatchedPlaybook.value
   if (!pb || isRefreshingColumn.value || props.isStreaming) return
   const overrides = buildSanitizedDraftOverrides()
+  paramsStripOpen.value = false
   emit('launch-playbook', {
     playbook: pb,
     country: props.columnCountry,
@@ -612,14 +613,25 @@ const handleDocumentClick = (event: MouseEvent) => {
       peersPopoverOpen.value = false
     }
   }
+  if (paramsStripOpen.value) {
+    if (!target || !paramsPopoverWrapperEl.value?.contains(target)) {
+      paramsStripOpen.value = false
+    }
+  }
 }
 
 const handleWindowKeyDown = (event: KeyboardEvent) => {
   if (event.key === 'Escape' && lightboxChartIndex.value === null) {
-    if (pinnedInfoKey.value || openExportMenuKey.value || peersPopoverOpen.value) {
+    if (
+      pinnedInfoKey.value ||
+      openExportMenuKey.value ||
+      peersPopoverOpen.value ||
+      paramsStripOpen.value
+    ) {
       pinnedInfoKey.value = null
       openExportMenuKey.value = null
       peersPopoverOpen.value = false
+      paramsStripOpen.value = false
     }
   }
 }
@@ -2606,9 +2618,9 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- Compact Inline Context Selectors (D-03 Recessed Matte Wells) -->
+          <!-- Single-Line Inline Context Selectors (D-03 Recessed Matte Wells) -->
           <div
-            class="flex flex-wrap items-center gap-1.5"
+            class="flex items-center gap-1.5 flex-nowrap min-w-0"
             @click.stop
             @mousedown.stop="emit('activate')"
           >
@@ -2621,7 +2633,7 @@ onBeforeUnmount(() => {
               :aria-label="lang === 'ru' ? 'Выбрать модуль' : 'Select playbook module'"
               panel-min-width="315px"
               code-width-class="w-12"
-              class="w-[195px] sm:w-[235px]"
+              class="flex-1 min-w-[105px] max-w-[235px]"
               @update:model-value="handleState3ModuleSelect"
             />
 
@@ -2633,7 +2645,11 @@ onBeforeUnmount(() => {
               :aria-label="lang === 'ru' ? 'Выбрать страну' : 'Select sovereign country'"
               panel-min-width="225px"
               code-width-class="w-7"
-              class="w-[145px] sm:w-[165px]"
+              :class="
+                columnCount > 1
+                  ? 'w-[102px] sm:w-[120px] shrink-0'
+                  : 'w-[145px] sm:w-[165px] shrink-0'
+              "
               @update:model-value="handleState3CountrySelect"
             />
 
@@ -2645,7 +2661,7 @@ onBeforeUnmount(() => {
               :disabled="isRefreshingColumn || isStreaming"
               :aria-label="lang === 'ru' ? 'Выбрать горизонт' : 'Select time horizon'"
               panel-min-width="92px"
-              class="w-[74px]"
+              class="w-[68px] shrink-0"
               @update:model-value="handleState3HorizonSelect"
             />
 
@@ -2653,7 +2669,7 @@ onBeforeUnmount(() => {
             <div
               v-if="supportsMultiPeers"
               ref="peersPopoverWrapperEl"
-              class="relative inline-flex"
+              class="relative inline-flex shrink-0"
             >
               <button
                 type="button"
@@ -2786,8 +2802,12 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <!-- Interactive Model Parameters Toggle + 1-Click Spec Diff (A/B) -->
-            <template v-if="parameterSpecs.length > 0">
+            <!-- Interactive Model Parameters Popover (Single-Line Trigger + Z-Index Popover) -->
+            <div
+              v-if="parameterSpecs.length > 0"
+              ref="paramsPopoverWrapperEl"
+              class="relative inline-flex shrink-0"
+            >
               <button
                 type="button"
                 :disabled="isRefreshingColumn || isStreaming"
@@ -2795,11 +2815,16 @@ onBeforeUnmount(() => {
                 :title="
                   lang === 'ru'
                     ? 'Открыть параметры эконометрической модели'
-                    : 'Toggle econometric model parameters strip'
+                    : 'Toggle econometric model parameters'
                 "
-                @click.stop="paramsStripOpen = !paramsStripOpen"
+                @click.stop="
+                  () => {
+                    peersPopoverOpen = false
+                    paramsStripOpen = !paramsStripOpen
+                  }
+                "
                 :class="[
-                  'ml-control-well px-2 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 cursor-pointer select-none disabled:opacity-50',
+                  'ml-control-well px-2 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 cursor-pointer select-none whitespace-nowrap disabled:opacity-50',
                   paramsStripOpen ? 'ml-control-well--active' : '',
                 ]"
               >
@@ -2818,120 +2843,135 @@ onBeforeUnmount(() => {
                 </span>
               </button>
 
-              <button
-                v-if="columnCount < 4"
-                type="button"
-                :disabled="isRefreshingColumn || isStreaming"
-                :title="
-                  lang === 'ru'
-                    ? 'Клонировать колонку с раскрытыми параметрами для A/B-сравнения спецификаций'
-                    : 'Clone column into adjacent slot with Model Parameters open for 1-click A/B specification diff'
-                "
-                @click.stop="emit('spec-diff')"
-                class="ml-control-well px-2 py-1 text-[11px] font-mono text-ink-primary hover:border-strong inline-flex items-center gap-1 cursor-pointer select-none disabled:opacity-50"
+              <!-- Anchored 0px-Corner Model Parameters Popover -->
+              <div
+                v-if="paramsStripOpen"
+                role="dialog"
+                :aria-label="lang === 'ru' ? 'Параметры модели' : 'Model parameters'"
+                @click.stop
+                class="ml-popover absolute right-0 top-full mt-1 z-40 w-[290px] sm:w-[325px] flex flex-col"
               >
-                <span class="text-accent-text font-semibold">A/B</span>
-                <span>Spec Diff</span>
-              </button>
-            </template>
+                <div
+                  class="px-3 py-2 border-b border-hairline bg-subtle flex items-center justify-between gap-2"
+                >
+                  <span
+                    class="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-muted"
+                  >
+                    {{ lang === 'ru' ? 'Параметры модели' : 'Model Parameters' }}
+                  </span>
+                  <AppBadge v-if="modifiedDraftParamCount > 0" tone="accent">
+                    {{ modifiedDraftParamCount }} modified
+                  </AppBadge>
+                </div>
+
+                <div class="p-3 flex flex-col gap-2.5">
+                  <div
+                    v-for="spec in parameterSpecs"
+                    :key="`param-${spec.key}`"
+                    class="flex items-center justify-between gap-2"
+                  >
+                    <!-- Number Parameter -->
+                    <template v-if="spec.kind === 'number'">
+                      <label
+                        :for="`${columnId}-p-${spec.key}`"
+                        class="font-mono text-[11px] text-ink-secondary min-w-0 truncate"
+                      >
+                        {{ lang === 'ru' ? spec.label_ru : spec.label }}
+                      </label>
+                      <div class="inline-flex items-center gap-1.5 shrink-0">
+                        <input
+                          :id="`${columnId}-p-${spec.key}`"
+                          type="number"
+                          :min="spec.min_val ?? undefined"
+                          :max="spec.max_val ?? undefined"
+                          :step="spec.step ?? 'any'"
+                          :disabled="isRefreshingColumn || isStreaming"
+                          :value="draftParams[spec.key] ?? spec.default"
+                          @input="onNumberParamInput(spec, $event)"
+                          @keydown.enter.prevent="runDraftModelSpec"
+                          class="ml-control-well font-mono text-xs tabular-nums w-[76px] px-2 py-1 text-right text-ink-primary focus:outline-none"
+                        />
+                        <span
+                          v-if="spec.unit"
+                          class="font-mono text-[10px] text-ink-muted w-6 text-right"
+                        >
+                          {{ spec.unit }}
+                        </span>
+                      </div>
+                    </template>
+
+                    <!-- Select Parameter -->
+                    <template v-else-if="spec.kind === 'select'">
+                      <div class="w-full flex flex-col gap-1">
+                        <span class="font-mono text-[10.5px] text-ink-secondary">
+                          {{ lang === 'ru' ? spec.label_ru : spec.label }}
+                        </span>
+                        <AppSelect
+                          size="sm"
+                          mono
+                          :searchable="false"
+                          :model-value="String(draftParams[spec.key] ?? spec.default)"
+                          :options="getSelectParamOptions(spec)"
+                          :disabled="isRefreshingColumn || isStreaming"
+                          :aria-label="lang === 'ru' ? spec.label_ru : spec.label"
+                          panel-align="right"
+                          panel-min-width="240px"
+                          @update:model-value="(val) => setDraftParamValue(spec.key, val)"
+                        />
+                      </div>
+                    </template>
+
+                    <!-- Boolean Parameter -->
+                    <template v-else-if="spec.kind === 'boolean'">
+                      <AppLayerToggleRow
+                        :checked="Boolean(draftParams[spec.key] ?? spec.default)"
+                        :disabled="isRefreshingColumn || isStreaming"
+                        :label="lang === 'ru' ? spec.label_ru : spec.label"
+                        class="w-full !py-1.5 !px-2.5 !text-[11px]"
+                        @update:checked="(val) => setDraftParamValue(spec.key, val)"
+                      />
+                    </template>
+                  </div>
+                </div>
+
+                <div
+                  class="px-3 py-2 border-t border-hairline bg-subtle flex items-center justify-between gap-2"
+                >
+                  <AppButton
+                    variant="compact"
+                    :disabled="
+                      isRefreshingColumn ||
+                      isStreaming ||
+                      (modifiedDraftParamCount === 0 && modifiedAppliedParamCount === 0)
+                    "
+                    class="!px-2 !py-0.5 font-mono !text-[10.5px]"
+                    @click="resetModelParams"
+                  >
+                    {{ lang === 'ru' ? 'Сброс' : 'Reset' }}
+                  </AppButton>
+
+                  <div class="flex items-center gap-1.5">
+                    <AppButton
+                      variant="compact"
+                      class="!px-2 !py-0.5 font-mono !text-[10.5px]"
+                      @click="paramsStripOpen = false"
+                    >
+                      {{ lang === 'ru' ? 'Закрыть' : 'Close' }}
+                    </AppButton>
+                    <AppButton
+                      variant="primary"
+                      :disabled="isRefreshingColumn || isStreaming"
+                      class="!px-2.5 !py-0.5 font-mono !text-[10.5px]"
+                      @click="runDraftModelSpec"
+                    >
+                      {{ lang === 'ru' ? 'Расчёт' : 'Run Spec' }}
+                    </AppButton>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </header>
-
-        <!-- Interactive Model Parameters Strip (Architectural 0px Recessed Well Strip) -->
-        <div
-          v-if="paramsStripOpen && parameterSpecs.length > 0"
-          role="region"
-          :aria-label="lang === 'ru' ? 'Параметры модели' : 'Model parameters'"
-          @click.stop
-          @mousedown.stop="emit('activate')"
-          class="shrink-0 bg-subtle border-b border-hairline px-3.5 py-2 flex flex-wrap items-center gap-x-3 gap-y-2"
-        >
-          <div
-            v-for="spec in parameterSpecs"
-            :key="`param-${spec.key}`"
-            class="inline-flex items-center gap-1.5"
-          >
-            <!-- Number Parameter -->
-            <template v-if="spec.kind === 'number'">
-              <label
-                :for="`${columnId}-p-${spec.key}`"
-                class="font-mono text-[10.5px] text-ink-secondary whitespace-nowrap"
-              >
-                {{ lang === 'ru' ? spec.label_ru : spec.label }}
-              </label>
-              <input
-                :id="`${columnId}-p-${spec.key}`"
-                type="number"
-                :min="spec.min_val ?? undefined"
-                :max="spec.max_val ?? undefined"
-                :step="spec.step ?? 'any'"
-                :disabled="isRefreshingColumn || isStreaming"
-                :value="draftParams[spec.key] ?? spec.default"
-                @input="onNumberParamInput(spec, $event)"
-                @keydown.enter.prevent="runDraftModelSpec"
-                class="ml-control-well font-mono text-xs tabular-nums w-[70px] px-2 py-1 text-ink-primary focus:outline-none"
-              />
-              <span
-                v-if="spec.unit"
-                class="font-mono text-[10px] text-ink-muted"
-              >
-                {{ spec.unit }}
-              </span>
-            </template>
-
-            <!-- Select Parameter -->
-            <template v-else-if="spec.kind === 'select'">
-              <span class="font-mono text-[10.5px] text-ink-secondary whitespace-nowrap">
-                {{ lang === 'ru' ? spec.label_ru : spec.label }}
-              </span>
-              <AppSelect
-                size="sm"
-                mono
-                :model-value="String(draftParams[spec.key] ?? spec.default)"
-                :options="getSelectParamOptions(spec)"
-                :disabled="isRefreshingColumn || isStreaming"
-                :aria-label="lang === 'ru' ? spec.label_ru : spec.label"
-                panel-min-width="210px"
-                class="w-[175px]"
-                @update:model-value="(val) => setDraftParamValue(spec.key, val)"
-              />
-            </template>
-
-            <!-- Boolean Parameter -->
-            <template v-else-if="spec.kind === 'boolean'">
-              <AppLayerToggleRow
-                :checked="Boolean(draftParams[spec.key] ?? spec.default)"
-                :disabled="isRefreshingColumn || isStreaming"
-                :label="lang === 'ru' ? spec.label_ru : spec.label"
-                class="!py-1 !px-2.5 !text-[11px] !bg-elevated"
-                @update:checked="(val) => setDraftParamValue(spec.key, val)"
-              />
-            </template>
-          </div>
-
-          <div class="ml-auto flex items-center gap-1.5">
-            <AppButton
-              variant="compact"
-              :disabled="
-                isRefreshingColumn ||
-                isStreaming ||
-                (modifiedDraftParamCount === 0 && modifiedAppliedParamCount === 0)
-              "
-              class="!px-2 !py-1 font-mono !text-[10.5px]"
-              @click="resetModelParams"
-            >
-              {{ lang === 'ru' ? 'Сброс' : 'Reset' }}
-            </AppButton>
-            <AppButton
-              variant="primary"
-              :disabled="isRefreshingColumn || isStreaming"
-              class="!px-2.5 !py-1 font-mono !text-[10.5px]"
-              @click="runDraftModelSpec"
-            >
-              {{ lang === 'ru' ? 'Расчёт спецификации' : 'Run Spec' }}
-            </AppButton>
-          </div>
-        </div>
 
         <!-- Vertical Chart Stack + ReportLineagePanel Below (S-01 Elevated Sheets on Canvas) -->
         <div class="flex-1 px-3.5 py-3.5 pb-10 flex flex-col gap-3.5 bg-canvas">

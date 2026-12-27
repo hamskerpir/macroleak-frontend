@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { isSovereignCountryCode, type SovereignCountryCode } from '@/api/playbooks'
 import MacroleakBrand from '@/components/brand/MacroleakBrand.vue'
@@ -28,20 +28,117 @@ const resolvedAlgebraCountry = computed<SovereignCountryCode>(() => {
   return algebraContextCountry.value
 })
 
-const analyticalNavItems = [
-  { label: 'Workbench', to: '/', name: 'desk' },
-  { label: 'Countries', to: '/countries', name: 'countries' },
-  { label: 'Models', to: '/models', name: 'models' },
-  { label: 'Lab', to: '/lab', name: 'lab' },
-  { label: 'Dossier', to: '/dossier', name: 'dossier' },
-] as const
+interface OtherNavItem {
+  label: string
+  to: string
+  name: string
+  subtitle: string
+}
 
-const streamNavItems = [
-  { label: 'Feed', to: '/feed', name: 'feed' },
-  { label: 'Reference', to: '/reference', name: 'reference' },
-] as const
+const otherNavGroups: ReadonlyArray<{
+  id: string
+  label: string
+  items: ReadonlyArray<OtherNavItem>
+}> = [
+  {
+    id: 'labs',
+    label: 'Analytical Surfaces',
+    items: [
+      {
+        label: 'Countries',
+        to: '/countries',
+        name: 'countries',
+        subtitle: '360° Sovereign Dossier & Peer Matrix',
+      },
+      {
+        label: 'Models',
+        to: '/models',
+        name: 'models',
+        subtitle: 'SVAR · LP-IRF · BVAR · Panel · DFM',
+      },
+      {
+        label: 'Lab',
+        to: '/lab',
+        name: 'lab',
+        subtitle: 'Formal Hypothesis Tests & Vintages',
+      },
+      {
+        label: 'Dossier',
+        to: '/dossier',
+        name: 'dossier',
+        subtitle: 'Pinned Figures & Broadsheet Brief',
+      },
+    ],
+  },
+  {
+    id: 'streams',
+    label: 'Streams & Catalog',
+    items: [
+      {
+        label: 'Feed',
+        to: '/feed',
+        name: 'feed',
+        subtitle: 'Central Bank Releases & Research Wire',
+      },
+      {
+        label: 'Reference',
+        to: '/reference',
+        name: 'reference',
+        subtitle: 'Concepts · Coverage · Model Passports',
+      },
+    ],
+  },
+]
+
+const allOtherItems = computed<OtherNavItem[]>(() =>
+  otherNavGroups.flatMap((grp) => [...grp.items]),
+)
 
 const isActive = (name: string) => route.name === name
+
+const activeOtherItem = computed<OtherNavItem | null>(
+  () => allOtherItems.value.find((item) => item.name === route.name) ?? null,
+)
+
+const othersOpen = ref(false)
+const othersMenuEl = ref<HTMLElement | null>(null)
+
+watch(
+  () => route.fullPath,
+  () => {
+    othersOpen.value = false
+  },
+)
+
+const handleDocumentClick = (e: MouseEvent) => {
+  if (!othersOpen.value) return
+  const target = e.target as Node | null
+  if (!target || !othersMenuEl.value?.contains(target)) {
+    othersOpen.value = false
+  }
+}
+
+const handleWindowKeyDown = (e: KeyboardEvent) => {
+  if (othersOpen.value && e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    othersOpen.value = false
+  }
+}
+
+onMounted(() => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('click', handleDocumentClick, true)
+    window.addEventListener('keydown', handleWindowKeyDown, true)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('click', handleDocumentClick, true)
+    window.removeEventListener('keydown', handleWindowKeyDown, true)
+  }
+})
 </script>
 
 <template>
@@ -60,47 +157,82 @@ const isActive = (name: string) => route.name === name
           <MacroleakBrand :icon-size="21" wordmark-size="sm" />
         </RouterLink>
 
-        <nav
-          aria-label="Primary navigation"
-          class="flex items-center gap-1 h-full overflow-x-auto no-scrollbar"
-        >
-          <!-- Zone 1: Analytical Surfaces -->
+        <nav aria-label="Primary navigation" class="flex items-center gap-1 h-full">
+          <!-- Primary Analytical Surface: Workbench -->
           <RouterLink
-            v-for="item in analyticalNavItems"
-            :key="item.to"
-            :to="item.to"
+            to="/"
             :class="[
               'ml-nav-tab h-full px-2.5 text-[13px]',
-              isActive(item.name) ? 'ml-nav-tab--active' : '',
+              isActive('desk') ? 'ml-nav-tab--active' : '',
             ]"
           >
-            <span>{{ item.label }}</span>
-            <span
-              v-if="item.name === 'dossier' && dossierCount > 0"
-              class="font-mono text-[11px] font-semibold text-accent-text tabular-nums"
+            <span>Workbench</span>
+          </RouterLink>
+
+          <!-- Consolidated Secondary Surfaces Dropdown: Others -->
+          <div ref="othersMenuEl" class="relative h-full inline-flex items-center">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              :aria-expanded="othersOpen"
+              @click.stop="othersOpen = !othersOpen"
+              :class="[
+                'ml-nav-tab h-full px-2.5 text-[13px] select-none',
+                activeOtherItem || othersOpen ? 'ml-nav-tab--active' : '',
+              ]"
             >
-              [{{ dossierCount }}]
-            </span>
-          </RouterLink>
+              <span>{{ activeOtherItem ? `Others · ${activeOtherItem.label}` : 'Others' }}</span>
+              <span
+                v-if="dossierCount > 0"
+                class="font-mono text-[11px] font-semibold text-accent-text tabular-nums"
+              >
+                [{{ dossierCount }}]
+              </span>
+              <span aria-hidden="true" class="font-mono text-[10px] text-ink-muted leading-none">
+                {{ othersOpen ? '▴' : '▾' }}
+              </span>
+            </button>
 
-          <!-- Vertical 1px Hairline Zone Divider -->
-          <span
-            aria-hidden="true"
-            class="h-4 w-px bg-hairline mx-1.5 shrink-0"
-          />
-
-          <!-- Zone 2: Streams & Catalog -->
-          <RouterLink
-            v-for="item in streamNavItems"
-            :key="item.to"
-            :to="item.to"
-            :class="[
-              'ml-nav-tab h-full px-2.5 text-[13px]',
-              isActive(item.name) ? 'ml-nav-tab--active' : '',
-            ]"
-          >
-            {{ item.label }}
-          </RouterLink>
+            <div
+              v-if="othersOpen"
+              role="menu"
+              aria-label="Other Macroleak workspaces"
+              @click.stop
+              class="ml-dropdown-panel absolute left-0 top-full mt-px z-50 w-[268px] py-0.5 flex flex-col"
+            >
+              <div v-for="grp in otherNavGroups" :key="grp.id">
+                <div class="ml-dropdown-group-label">
+                  {{ grp.label }}
+                </div>
+                <RouterLink
+                  v-for="item in grp.items"
+                  :key="item.to"
+                  :to="item.to"
+                  role="menuitem"
+                  @click="othersOpen = false"
+                  :class="[
+                    'ml-dropdown-option !items-start !flex-col !gap-0.5 !py-2 no-underline',
+                    isActive(item.name) ? 'ml-dropdown-option--selected' : '',
+                  ]"
+                >
+                  <div class="w-full flex items-center justify-between gap-2">
+                    <span class="font-sans text-[12.5px] font-semibold text-ink-primary">
+                      {{ item.label }}
+                    </span>
+                    <span
+                      v-if="item.name === 'dossier' && dossierCount > 0"
+                      class="font-mono text-[10.5px] font-semibold text-accent-text tabular-nums"
+                    >
+                      [{{ dossierCount }}]
+                    </span>
+                  </div>
+                  <span class="font-mono text-[10px] text-ink-muted leading-snug">
+                    {{ item.subtitle }}
+                  </span>
+                </RouterLink>
+              </div>
+            </div>
+          </div>
         </nav>
       </div>
 

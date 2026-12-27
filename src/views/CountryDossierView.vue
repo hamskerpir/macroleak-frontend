@@ -8,6 +8,7 @@ import AppCard from '@/components/ui/AppCard.vue'
 import AppFilterInput from '@/components/ui/AppFilterInput.vue'
 import AppOptionGroup, { type AppOptionItem } from '@/components/ui/AppOptionGroup.vue'
 import AppSelect, { type AppSelectGroup } from '@/components/ui/AppSelect.vue'
+import AppUpdatingStage from '@/components/ui/AppUpdatingStage.vue'
 import {
   SOVEREIGN_COUNTRIES,
   SOVEREIGN_COUNTRY_GROUPS,
@@ -403,7 +404,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-full bg-canvas text-ink-primary font-sans">
+  <div class="min-h-full bg-canvas text-ink-primary font-sans select-text">
     <main class="max-w-[1360px] mx-auto px-4 sm:px-6 py-5 flex flex-col gap-4">
       <!-- Top Control Bar -->
       <AppCard as="section" ticks="top" class="px-4 py-3 flex flex-col gap-3">
@@ -636,6 +637,11 @@ onBeforeUnmount(() => {
         {{ focusCountry }}…
       </AppCard>
 
+      <AppUpdatingStage
+        v-if="activeTab !== 'compare' && dossier"
+        :loading="loading"
+        :label="`Updating ${focusCountry} sovereign dossier…`"
+      >
       <!-- =================================================================
            BLOCK A: 360° Scorecard & Peer Corridors
            ================================================================= -->
@@ -1140,6 +1146,7 @@ onBeforeUnmount(() => {
           </div>
         </AppCard>
       </template>
+      </AppUpdatingStage>
 
       <!-- =================================================================
            BLOCK D: Custom Concept Compare
@@ -1233,7 +1240,11 @@ onBeforeUnmount(() => {
           </div>
         </AppCard>
 
-        <template v-if="compareResult">
+        <AppUpdatingStage
+          v-if="compareResult"
+          :loading="compareLoading"
+          label="Updating cross-country panel comparison…"
+        >
           <LabChartCard
             :chart="compareResult.corridor_chart"
             :figure-index="1"
@@ -1335,7 +1346,15 @@ onBeforeUnmount(() => {
             :datasets="compareResult.datasets"
             :fallback-python-snippet="compareResult.python_snippet"
           />
-        </template>
+        </AppUpdatingStage>
+
+        <AppCard
+          v-else-if="compareLoading"
+          ticks="top"
+          class="px-5 py-10 text-center font-mono text-[12px] text-ink-muted"
+        >
+          Computing cross-country IQR corridors and convergence diagnostics…
+        </AppCard>
 
         <AppCard
           v-else-if="!compareLoading"

@@ -8,6 +8,7 @@ import ResidualDiagnosticsQuad from '@/components/ResidualDiagnosticsQuad.vue'
 import AppCard from '@/components/ui/AppCard.vue'
 import AppOptionGroup, { type AppOptionItem } from '@/components/ui/AppOptionGroup.vue'
 import AppSelect, { type AppSelectGroup } from '@/components/ui/AppSelect.vue'
+import AppUpdatingStage from '@/components/ui/AppUpdatingStage.vue'
 import type { ModelMetricStatus } from '@/api/modelsLab'
 import {
   SOVEREIGN_COUNTRY_GROUPS,
@@ -532,7 +533,9 @@ const copyTestPython = async () => {
 const availableVintageItems = computed<VintageSeriesInventoryItem[]>(() => {
   const inv = vintagesInventory.value
   if (!inv) return []
-  return inv.series ?? inv.available ?? []
+  const rawList = inv.series ?? inv.available ?? []
+  const multi = rawList.filter((item) => item.vintage_count >= 2)
+  return multi.length > 0 ? multi : rawList
 })
 
 const loadVintagesInventory = async () => {
@@ -670,9 +673,14 @@ watch(
   },
 )
 
-watch(workspaceMode, (nextMode) => {
-  if (nextMode === 'vintages' && !vintagesInventory.value) {
-    void loadVintagesInventory()
+watch(workspaceMode, async (nextMode) => {
+  if (nextMode === 'vintages') {
+    if (!vintagesInventory.value) {
+      await loadVintagesInventory()
+    }
+    if (!vintageResult.value && !vintageRunning.value && vintageConceptId.value) {
+      void executeVintageAnalysis()
+    }
   }
 })
 
@@ -713,7 +721,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-full bg-canvas text-ink-primary font-sans">
+  <div class="min-h-full bg-canvas text-ink-primary font-sans select-text">
     <main class="max-w-[1380px] mx-auto px-4 sm:px-6 py-5 flex flex-col gap-4">
       <!-- Top Header & Mode Switcher -->
       <AppCard
@@ -1071,8 +1079,12 @@ onBeforeUnmount(() => {
         </AppCard>
 
         <!-- Protocol Verdict Card -->
-        <AppCard
+        <AppUpdatingStage
           v-if="testResult"
+          :loading="runningTest"
+          label="Running econometric hypothesis test…"
+        >
+        <AppCard
           as="section"
           ticks="all"
           class="p-4 flex flex-col gap-3.5"
@@ -1268,6 +1280,7 @@ onBeforeUnmount(() => {
             :fallback-python-snippet="testResult.python_snippet"
           />
         </AppCard>
+        </AppUpdatingStage>
 
         <!-- =================================================================
              SESSION MULTIPLE TESTING LEDGER (Holm FWER / BH FDR / Stepdown)
@@ -1470,10 +1483,10 @@ onBeforeUnmount(() => {
             </AppButton>
           </div>
 
-          <!-- Quick-Pick Archived Series Chips -->
+          <!-- Quick-Pick Multi-Vintage & Archival Release Chips -->
           <div v-if="availableVintageItems.length > 0" class="flex flex-col gap-1">
             <span class="font-mono text-[10px] uppercase tracking-[0.06em] text-ink-muted">
-              Archived Multi-Vintage Series ({{ availableVintageItems.length }}):
+              Real-Time &amp; Archival Release Vintages ({{ availableVintageItems.length }}):
             </span>
             <div class="flex flex-wrap gap-1.5">
               <AppBadge
@@ -1487,7 +1500,8 @@ onBeforeUnmount(() => {
                 clickable
                 @click="selectInventorySeries(item)"
               >
-                {{ item.country }} · {{ item.concept_id }} ({{ item.vintage_count }}v)
+                {{ item.country }} · {{ item.concept_id
+                }}{{ item.vintage_count > 0 ? ` (${item.vintage_count}v)` : '' }}
               </AppBadge>
             </div>
           </div>
@@ -1557,7 +1571,11 @@ onBeforeUnmount(() => {
         </AppCard>
 
         <!-- CASE A: Analyzed Multi-Vintage Revision Triangle & News-vs-Noise -->
-        <template v-if="vintageResult && vintageResult.status === 'analyzed'">
+        <AppUpdatingStage
+          v-if="vintageResult && vintageResult.status === 'analyzed'"
+          :loading="vintageRunning"
+          label="Analyzing real-time release vintages…"
+        >
           <AppCard ticks="all" class="p-4 flex flex-col gap-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1691,11 +1709,15 @@ onBeforeUnmount(() => {
               {{ n }}
             </p>
           </AppCard>
-        </template>
+        </AppUpdatingStage>
 
         <!-- CASE B: Insufficient Vintages — Clean Institutional Diagnostic Card -->
-        <AppCard
+        <AppUpdatingStage
           v-else-if="vintageResult && vintageResult.status === 'insufficient_vintages'"
+          :loading="vintageRunning"
+          label="Analyzing real-time release vintages…"
+        >
+        <AppCard
           as="section"
           ticks="all"
           class="p-5 flex flex-col gap-3"
@@ -1743,6 +1765,16 @@ onBeforeUnmount(() => {
               {{ note }}
             </p>
           </div>
+        </AppCard>
+        </AppUpdatingStage>
+
+        <AppCard
+          v-else-if="vintageRunning"
+          ticks="top"
+          class="px-5 py-10 text-center font-mono text-[12px] text-ink-muted"
+        >
+          Fetching point-in-time archival releases and computing Mankiw–Shapiro / Aruoba
+          News-vs-Noise revision triangles…
         </AppCard>
 
         <AppCard

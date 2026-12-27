@@ -26,7 +26,7 @@ body {
 }
 
 ::selection {
-  background-color: var(--accent-wash-hover);
+  background-color: var(--selection-bg);
   color: var(--ink-primary);
 }
 

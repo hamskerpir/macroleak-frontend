@@ -40,6 +40,7 @@
   --accent-wash: rgba(223, 161, 179, 0.16);
   --accent-wash-hover: rgba(223, 161, 179, 0.24);
   --accent-wash-subtle: rgba(223, 161, 179, 0.11);
+  --selection-bg: rgba(223, 161, 179, 0.48);
 
   /* Semantic Statuses */
   --semantic-positive: #0d695f;
@@ -113,6 +114,7 @@
   --accent-wash: rgba(230, 161, 181, 0.14);
   --accent-wash-hover: rgba(230, 161, 181, 0.22);
   --accent-wash-subtle: rgba(230, 161, 181, 0.1);
+  --selection-bg: rgba(230, 161, 181, 0.4);
 
   /* Semantic Statuses */
   --semantic-positive: #4eb883;

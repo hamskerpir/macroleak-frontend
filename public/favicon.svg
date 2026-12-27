@@ -1,21 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="2" fill="#151618"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4.8 3.6 22.4 24.9" fill="none">
+  <style>
+    .slab-stroke { stroke: #101b27; stroke-width: 0.6; stroke-linejoin: round; }
+    .low-top { fill: #5c6c7d; }
+    .low-left { fill: #3b4b5c; }
+    .low-right { fill: #22303f; }
+    .mid-top { fill: #efb3c4; }
+    .mid-left { fill: #dfa1b3; }
+    .mid-right { fill: #a85e76; }
+    .up-top { fill: #7c8c9e; }
+    .up-left { fill: #4d5e70; }
+    .up-right { fill: #2d3d4e; }
+
+    @media (prefers-color-scheme: dark) {
+      .slab-stroke { stroke: #151618; }
+      .low-top { fill: #c9cdd3; }
+      .low-left { fill: #9ba1aa; }
+      .low-right { fill: #6d737c; }
+      .mid-top { fill: #f2b8c9; }
+      .mid-left { fill: #e6a1b5; }
+      .mid-right { fill: #b57186; }
+      .up-top { fill: #eceef1; }
+      .up-left { fill: #b9bfc8; }
+      .up-right { fill: #828892; }
+    }
+  </style>
+
   <!-- Lower Tectonic Slab (shifted -X) -->
-  <g stroke="#151618" stroke-width="0.65" stroke-linejoin="round">
-    <polygon points="14.6,13.9 23.1,18.8 14.6,23.7 6.1,18.8" fill="#C9CDD3"/>
-    <polygon points="6.1,18.8 14.6,23.7 14.6,27.5 6.1,22.6" fill="#9BA1AA"/>
-    <polygon points="14.6,23.7 23.1,18.8 23.1,22.6 14.6,27.5" fill="#6D737C"/>
+  <g class="slab-stroke">
+    <polygon class="low-top" points="14.6,13.9 23.1,18.8 14.6,23.7 6.1,18.8" />
+    <polygon class="low-left" points="6.1,18.8 14.6,23.7 14.6,27.5 6.1,22.6" />
+    <polygon class="low-right" points="14.6,23.7 23.1,18.8 23.1,22.6 14.6,27.5" />
   </g>
+
   <!-- Middle Sakura Kasumi Shear Fault Slab -->
-  <g stroke="#151618" stroke-width="0.65" stroke-linejoin="round">
-    <polygon points="16.0,9.8 24.5,14.7 16.0,19.6 7.5,14.7" fill="#F2B8C9"/>
-    <polygon points="7.5,14.7 16.0,19.6 16.0,22.0 7.5,17.1" fill="#E6A1B5"/>
-    <polygon points="16.0,19.6 24.5,14.7 24.5,17.1 16.0,22.0" fill="#B57186"/>
+  <g class="slab-stroke">
+    <polygon class="mid-top" points="16.0,9.8 24.5,14.7 16.0,19.6 7.5,14.7" />
+    <polygon class="mid-left" points="7.5,14.7 16.0,19.6 16.0,22.0 7.5,17.1" />
+    <polygon class="mid-right" points="16.0,19.6 24.5,14.7 24.5,17.1 16.0,22.0" />
   </g>
+
   <!-- Upper Tectonic Slab (shifted +X) -->
-  <g stroke="#151618" stroke-width="0.65" stroke-linejoin="round">
-    <polygon points="17.4,4.6 25.9,9.5 17.4,14.4 8.9,9.5" fill="#ECEEF1"/>
-    <polygon points="8.9,9.5 17.4,14.4 17.4,18.2 8.9,13.3" fill="#B9BFC8"/>
-    <polygon points="17.4,14.4 25.9,9.5 25.9,13.3 17.4,18.2" fill="#828892"/>
+  <g class="slab-stroke">
+    <polygon class="up-top" points="17.4,4.6 25.9,9.5 17.4,14.4 8.9,9.5" />
+    <polygon class="up-left" points="8.9,9.5 17.4,14.4 17.4,18.2 8.9,13.3" />
+    <polygon class="up-right" points="17.4,14.4 25.9,9.5 25.9,13.3 17.4,18.2" />
   </g>
 </svg>

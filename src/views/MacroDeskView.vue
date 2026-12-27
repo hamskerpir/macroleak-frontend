@@ -321,21 +321,6 @@ const addComparisonColumn = (opts?: {
   return columns.value.find((c) => c.id === nextCol.id) ?? nextCol
 }
 
-const handleSpecDiffColumn = (sourceCol: WorkspaceColumn) => {
-  if (columns.value.length >= 4) return
-  const matchedPb = getColumnMatchedPlaybook(sourceCol)
-  addComparisonColumn({
-    afterColumnId: sourceCol.id,
-    country: sourceCol.country,
-    peers: sourceCol.peers ? [...sourceCol.peers] : null,
-    params: { ...sourceCol.params },
-    initialParamsOpen: true,
-    reportId: sourceCol.reportId,
-    lastPlaybookId: matchedPb?.id ?? sourceCol.lastPlaybookId,
-    horizon: sourceCol.horizon,
-  })
-}
-
 const closeColumn = (colId: string) => {
   if (columns.value.length <= 1) return
   const idx = columns.value.findIndex((c) => c.id === colId)
@@ -1430,40 +1415,37 @@ onBeforeUnmount(() => {
 
     <!-- Right Main Slide-View Workspace -->
     <main class="relative flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-canvas">
-      <!-- Left-Edge Re-Open Handle when Navigator Sidebar is Collapsed -->
-      <button
-        v-if="!isSidebarOpen"
-        type="button"
-        aria-label="Expand workbench sidebar"
-        title="Open workbench navigator"
-        @click="isSidebarOpen = true"
-        class="absolute left-0 top-3 z-20 w-5 h-8 inline-flex items-center justify-center border border-l-0 border-strong bg-elevated hover:bg-subtle hover:border-accent text-ink-secondary hover:text-ink-primary transition cursor-pointer"
-      >
-        <svg
-          aria-hidden="true"
-          width="11"
-          height="11"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path d="M6 3.5L10.5 8L6 12.5" />
-        </svg>
-      </button>
-
-      <!-- Top Workspace Deck Toolbar: Open Column Tabs + f(x) Algebra + Multi-Column Sync Toggles -->
+      <!-- Top Workspace Deck Toolbar: Sidebar Expand Button + Open Column Tabs + Multi-Column Sync Toggles -->
       <div
         role="toolbar"
         aria-label="Workbench workspace toolbar"
-        :class="[
-          'shrink-0 z-30 bg-elevated border-b border-hairline py-1 pr-3 flex flex-wrap items-center justify-between gap-2',
-          !isSidebarOpen ? 'pl-7' : 'pl-3',
-        ]"
+        class="shrink-0 z-30 bg-elevated border-b border-hairline py-1 px-2.5 flex flex-wrap items-center justify-between gap-2"
       >
-        <div class="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
+          <!-- Inline Re-Open Handle when Navigator Sidebar is Collapsed (never overlapped by toolbar) -->
+          <button
+            v-if="!isSidebarOpen"
+            type="button"
+            aria-label="Expand workbench sidebar"
+            title="Open workbench navigator"
+            @click="isSidebarOpen = true"
+            class="w-6 h-6 shrink-0 inline-flex items-center justify-center border border-strong bg-subtle hover:bg-elevated hover:border-accent text-ink-secondary hover:text-ink-primary transition cursor-pointer"
+          >
+            <svg
+              aria-hidden="true"
+              width="11"
+              height="11"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M6 3.5L10.5 8L6 12.5" />
+            </svg>
+          </button>
+
           <button
             v-for="col in columns"
             :key="`tab-${col.id}`"
@@ -1626,7 +1608,6 @@ onBeforeUnmount(() => {
               @activate="activateColumn(col.id, false)"
               @close="closeColumn(col.id)"
               @duplicate-compare="addComparisonColumn({ afterColumnId: col.id })"
-              @spec-diff="handleSpecDiffColumn(col)"
               @refresh-playbook="refreshColumnPlaybook(col)"
               @retry-load="col.reportId && selectReportForColumn(col, col.reportId, true)"
               @broadcast-chart-view="(payload) => handleBroadcastChartView(col.id, payload)"
