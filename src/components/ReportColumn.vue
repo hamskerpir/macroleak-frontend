@@ -5,6 +5,7 @@ import AppBadge, { type AppBadgeTone } from '@/components/AppBadge.vue'
 import AppButton from '@/components/AppButton.vue'
 import ChartLayersControl from '@/components/ChartLayersControl.vue'
 import AppCard from '@/components/ui/AppCard.vue'
+import AppLayerToggleRow from '@/components/ui/AppLayerToggleRow.vue'
 import AppOptionGroup from '@/components/ui/AppOptionGroup.vue'
 import AppSelect, {
   type AppSelectGroup,
@@ -41,8 +42,10 @@ import type {
 import {
   SOVEREIGN_COUNTRY_GROUPS,
   isSovereignCountryCode,
+  type ParameterSpec,
   type PlaybookInfo,
   type PlaybookLanguage,
+  type PlaybookParamValue,
 } from '@/api/playbooks'
 import {
   PLAYBOOK_DOMAINS,
@@ -50,6 +53,7 @@ import {
   mergePlaybooksMap,
 } from '@/constants/playbookDomains'
 import { parseCacheHeader, type ParsedCacheBadge } from '@/api/cache'
+import { computeWaterfallBridgeSteps } from '@/charts/echarts/customSeries'
 import {
   GLOBAL_TIME_SYNC_GROUP,
   buildChartOption,
@@ -57,10 +61,12 @@ import {
   canRebaseChart as checkCanRebaseChart,
   canShowVisualCues,
   canSpreadFillChart,
+  isFanRole,
   isHeatmapChartPayload,
   isPrimarySeries,
   isScatterChartPayload,
   isTimeSeriesSyncEligible,
+  isWaterfallChartPayload,
   prepareChartForView,
   registerCalendarCrosshairSync,
   resolveChartSyncGroupByIndex,
@@ -68,6 +74,7 @@ import {
   unregisterCalendarCrosshairSync,
   type ChartHorizonPreset,
   type PreparedChartView,
+  type YAxisDomainOverride,
 } from '@/charts/echarts/buildOption'
 
 const props = defineProps<{
@@ -82,6 +89,10 @@ const props = defineProps<{
   executingPlaybookId: string | null
   matchedPlaybook: PlaybookInfo | null
   columnCountry: SovereignCountryCode
+  columnPeers?: SovereignCountryCode[]
+  columnParams?: Record<string, PlaybookParamValue>
+  initialParamsOpen?: boolean
+  yAxisDomainsByChartIndex?: Record<number, YAxisDomainOverride>
   columnHorizon: PlaybookHorizonCode
   lang: PlaybookLanguage
   cacheHeader: string | null
@@ -99,6 +110,7 @@ const emit = defineEmits<{
   (e: 'activate'): void
   (e: 'close'): void
   (e: 'duplicate-compare'): void
+  (e: 'spec-diff'): void
   (e: 'refresh-playbook'): void
   (e: 'retry-load'): void
   (
@@ -107,6 +119,8 @@ const emit = defineEmits<{
       playbook: PlaybookInfo
       country?: SovereignCountryCode
       horizon?: PlaybookHorizonCode
+      peers?: SovereignCountryCode[]
+      params?: Record<string, PlaybookParamValue>
     },
   ): void
   (
@@ -243,6 +257,294 @@ const handleState3HorizonSelect = (rawHorizon: string) => {
   }
 }
 
+// =========================================================================
+// Multi-Peer Basket Selector (`Peers [EA, DE ▾]`) & Model Parameters Strip
+// =========================================================================
+const enrichedMatchedPlaybook = computed<PlaybookInfo | null>(() => {
+  if (!props.matchedPlaybook) return null
+  return mergedPlaybooksById.value.get(props.matchedPlaybook.id) ?? props.matchedPlaybook
+})
+
+const maxPeersCount = computed<number>(() => {
+  const pb = enrichedMatchedPlaybook.value
+  if (!pb) return 1
+  if (typeof pb.max_peers === 'number' && pb.max_peers >= 1) return pb.max_peers
+  return pb.id === 'm0_regime_matrix' ? 6 : 1
+})
+
+const supportsMultiPeers = computed<boolean>(() => {
+  const pb = enrichedMatchedPlaybook.value
+  if (!pb) return false
+  return Boolean(pb.requires_peers || maxPeersCount.value > 1)
+})
+
+const peersPopoverOpen = ref(false)
+const peersPopoverWrapperEl = ref<HTMLElement | null>(null)
+const draftPeers = ref<SovereignCountryCode[]>([])
+
+const activeEffectivePeers = computed<SovereignCountryCode[]>(() => {
+  const explicit = (props.columnPeers ?? []).filter((c) => c !== props.columnCountry)
+  if (explicit.length > 0) {
+    return explicit.slice(0, maxPeersCount.value)
+  }
+  const defaults = (enrichedMatchedPlaybook.value?.default_peers ?? [])
+    .map((p) => p.trim().toUpperCase())
+    .filter((p): p is SovereignCountryCode => isSovereignCountryCode(p) && p !== props.columnCountry)
+  if (defaults.length > 0) {
+    return defaults.slice(0, maxPeersCount.value)
+  }
+  return [props.columnCountry === 'EA' ? 'DE' : 'EA']
+})
+
+const peersButtonSummary = computed<string>(() => {
+  const list = activeEffectivePeers.value
+  if (list.length === 0) return '—'
+  if (list.length <= 3) return list.join(', ')
+  return `${list.slice(0, 3).join(', ')} +${list.length - 3}`
+})
+
+const peerSelectionGroups = computed(() =>
+  SOVEREIGN_COUNTRY_GROUPS.map((group) => ({
+    id: group.id,
+    label: props.lang === 'ru' ? group.labelRu : group.labelEn,
+    countries: group.countries.filter((c) => c.code !== props.columnCountry),
+  })).filter((g) => g.countries.length > 0),
+)
+
+const togglePeersPopover = () => {
+  if (isRefreshingColumn.value || props.isStreaming) return
+  peersPopoverOpen.value = !peersPopoverOpen.value
+  if (peersPopoverOpen.value) {
+    draftPeers.value = [...activeEffectivePeers.value]
+  }
+}
+
+const isPeerDraftChecked = (code: SovereignCountryCode): boolean =>
+  draftPeers.value.includes(code)
+
+const isPeerDraftDisabled = (code: SovereignCountryCode): boolean => {
+  const checked = isPeerDraftChecked(code)
+  if (checked) {
+    return Boolean(enrichedMatchedPlaybook.value?.requires_peers && draftPeers.value.length <= 1)
+  }
+  return draftPeers.value.length >= maxPeersCount.value
+}
+
+const togglePeerInDraft = (code: SovereignCountryCode) => {
+  if (code === props.columnCountry) return
+  const exists = draftPeers.value.includes(code)
+  if (exists) {
+    if (enrichedMatchedPlaybook.value?.requires_peers && draftPeers.value.length <= 1) return
+    draftPeers.value = draftPeers.value.filter((c) => c !== code)
+  } else {
+    if (draftPeers.value.length >= maxPeersCount.value) return
+    draftPeers.value = [...draftPeers.value, code]
+  }
+}
+
+type PeerRegionPresetId = 'cee' | 'core-ea' | 'nordics' | 'global' | 'default'
+
+const applyPeerRegionPreset = (presetId: PeerRegionPresetId) => {
+  const pb = enrichedMatchedPlaybook.value
+  if (!pb) return
+  let rawCodes: string[]
+  if (presetId === 'cee') {
+    rawCodes = ['CZ', 'PL', 'HU', 'SK', 'DE']
+  } else if (presetId === 'core-ea') {
+    rawCodes = ['EA', 'DE', 'FR', 'NL', 'AT', 'BE']
+  } else if (presetId === 'nordics') {
+    rawCodes = ['SE', 'DK', 'NO', 'FI', 'EA']
+  } else if (presetId === 'global') {
+    rawCodes = ['US', 'EA', 'DE', 'UK', 'JP', 'CA']
+  } else {
+    rawCodes = pb.default_peers.length > 0 ? [...pb.default_peers] : ['EA', 'DE']
+  }
+  const filtered = rawCodes
+    .map((c) => c.trim().toUpperCase())
+    .filter((c): c is SovereignCountryCode => isSovereignCountryCode(c) && c !== props.columnCountry)
+    .slice(0, maxPeersCount.value)
+  if (filtered.length === 0 && pb.requires_peers) {
+    draftPeers.value = [props.columnCountry === 'EA' ? 'DE' : 'EA']
+    return
+  }
+  draftPeers.value = filtered
+}
+
+const applyDraftPeers = () => {
+  const pb = enrichedMatchedPlaybook.value
+  if (!pb || isRefreshingColumn.value || props.isStreaming) return
+  peersPopoverOpen.value = false
+  emit('launch-playbook', {
+    playbook: pb,
+    country: props.columnCountry,
+    horizon: props.columnHorizon,
+    peers: [...draftPeers.value],
+  })
+}
+
+// Interactive Model Parameters Strip & Spec Diff (A/B)
+const parameterSpecs = computed<ParameterSpec[]>(
+  () => enrichedMatchedPlaybook.value?.parameter_specs ?? [],
+)
+
+const paramsStripOpen = ref<boolean>(Boolean(props.initialParamsOpen))
+const draftParams = ref<Record<string, PlaybookParamValue>>({})
+
+const isParamValueDifferent = (
+  spec: ParameterSpec,
+  candidate: PlaybookParamValue | undefined,
+): boolean => {
+  if (candidate === undefined) return false
+  if (spec.kind === 'number') {
+    const numA = Number(candidate)
+    const numB = Number(spec.default)
+    if (!Number.isFinite(numA) || !Number.isFinite(numB)) return false
+    return Math.abs(numA - numB) > 1e-9
+  }
+  if (spec.kind === 'boolean') {
+    return Boolean(candidate) !== Boolean(spec.default)
+  }
+  return String(candidate) !== String(spec.default)
+}
+
+const syncDraftParamsFromApplied = () => {
+  const next: Record<string, PlaybookParamValue> = {}
+  const applied = props.columnParams ?? {}
+  for (const spec of parameterSpecs.value) {
+    const raw = applied[spec.key]
+    next[spec.key] = raw !== undefined ? raw : spec.default
+  }
+  draftParams.value = next
+}
+
+watch(
+  [parameterSpecs, () => props.columnParams],
+  () => {
+    syncDraftParamsFromApplied()
+  },
+  { immediate: true, deep: true },
+)
+
+watch(
+  () => props.initialParamsOpen,
+  (shouldOpen) => {
+    if (shouldOpen && parameterSpecs.value.length > 0) {
+      paramsStripOpen.value = true
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => enrichedMatchedPlaybook.value?.id,
+  () => {
+    peersPopoverOpen.value = false
+    if (parameterSpecs.value.length === 0) {
+      paramsStripOpen.value = false
+    }
+  },
+)
+
+const modifiedAppliedParamCount = computed<number>(() => {
+  const applied = props.columnParams ?? {}
+  let count = 0
+  for (const spec of parameterSpecs.value) {
+    if (isParamValueDifferent(spec, applied[spec.key])) {
+      count += 1
+    }
+  }
+  return count
+})
+
+const modifiedDraftParamCount = computed<number>(() => {
+  let count = 0
+  for (const spec of parameterSpecs.value) {
+    if (isParamValueDifferent(spec, draftParams.value[spec.key])) {
+      count += 1
+    }
+  }
+  return count
+})
+
+const buildSanitizedDraftOverrides = (): Record<string, PlaybookParamValue> => {
+  const overrides: Record<string, PlaybookParamValue> = {}
+  for (const spec of parameterSpecs.value) {
+    let val = draftParams.value[spec.key]
+    if (val === undefined) continue
+    if (spec.kind === 'number') {
+      let num = Number(val)
+      if (!Number.isFinite(num)) {
+        num = Number(spec.default)
+      }
+      if (typeof spec.min_val === 'number' && num < spec.min_val) num = spec.min_val
+      if (typeof spec.max_val === 'number' && num > spec.max_val) num = spec.max_val
+      val = num
+    } else if (spec.kind === 'boolean') {
+      val = Boolean(val)
+    } else {
+      val = String(val)
+    }
+    if (isParamValueDifferent(spec, val)) {
+      overrides[spec.key] = val
+    }
+  }
+  return overrides
+}
+
+const getSelectParamOptions = (spec: ParameterSpec): AppSelectOption[] => {
+  const opts = spec.options ?? []
+  const labels = props.lang === 'ru' ? (spec.option_labels_ru ?? spec.option_labels) : spec.option_labels
+  return opts.map((optVal) => ({
+    value: optVal,
+    label: labels?.[optVal] ?? optVal,
+  }))
+}
+
+const setDraftParamValue = (key: string, val: PlaybookParamValue) => {
+  draftParams.value = {
+    ...draftParams.value,
+    [key]: val,
+  }
+}
+
+const onNumberParamInput = (spec: ParameterSpec, event: Event) => {
+  const rawStr = (event.target as HTMLInputElement).value
+  if (rawStr.trim() === '' || rawStr === '-') return
+  const parsed = Number(rawStr)
+  if (Number.isFinite(parsed)) {
+    setDraftParamValue(spec.key, parsed)
+  }
+}
+
+const runDraftModelSpec = () => {
+  const pb = enrichedMatchedPlaybook.value
+  if (!pb || isRefreshingColumn.value || props.isStreaming) return
+  const overrides = buildSanitizedDraftOverrides()
+  emit('launch-playbook', {
+    playbook: pb,
+    country: props.columnCountry,
+    horizon: props.columnHorizon,
+    params: overrides,
+  })
+}
+
+const resetModelParams = () => {
+  const pb = enrichedMatchedPlaybook.value
+  const defaults: Record<string, PlaybookParamValue> = {}
+  for (const spec of parameterSpecs.value) {
+    defaults[spec.key] = spec.default
+  }
+  draftParams.value = defaults
+  if (pb && modifiedAppliedParamCount.value > 0 && !isRefreshingColumn.value && !props.isStreaming) {
+    emit('launch-playbook', {
+      playbook: pb,
+      country: props.columnCountry,
+      horizon: props.columnHorizon,
+      params: {},
+    })
+  }
+}
+
 const cacheBadge = computed<ParsedCacheBadge | null>(() => parseCacheHeader(props.cacheHeader))
 
 const cacheDotClass = (tone: ParsedCacheBadge['tone'] | null): string => {
@@ -304,13 +606,19 @@ const handleDocumentClick = (event: MouseEvent) => {
       openExportMenuKey.value = null
     }
   }
+  if (peersPopoverOpen.value) {
+    if (!target || !peersPopoverWrapperEl.value?.contains(target)) {
+      peersPopoverOpen.value = false
+    }
+  }
 }
 
 const handleWindowKeyDown = (event: KeyboardEvent) => {
   if (event.key === 'Escape' && lightboxChartIndex.value === null) {
-    if (pinnedInfoKey.value || openExportMenuKey.value) {
+    if (pinnedInfoKey.value || openExportMenuKey.value || peersPopoverOpen.value) {
       pinnedInfoKey.value = null
       openExportMenuKey.value = null
+      peersPopoverOpen.value = false
     }
   }
 }
@@ -1012,11 +1320,16 @@ const buildChartOptionForIndex = (
   isLightbox = false,
 ): echarts.EChartsOption => {
   const preparedChart = getPreparedChart(rawChart, idx)
+  const yOverride =
+    !isLightbox && !isChartRebased(rawChart, idx)
+      ? (props.yAxisDomainsByChartIndex?.[idx] ?? null)
+      : null
   return buildChartOption(preparedChart, getActiveLayerIds(rawChart, idx), {
     spreadFill: isChartSpreadFill(rawChart, idx),
     showCues: isChartCuesActive(rawChart, idx),
     isLightbox,
     themeMode: theme.value,
+    yAxisDomainOverride: yOverride,
   })
 }
 
@@ -1350,11 +1663,15 @@ const buildChartCsvText = (rawChart: ChartPayload, idx: number): string => {
 
   const exportedSeries = chart.series.filter(
     (s) =>
-      (isPrimarySeries(s) || (Boolean(s.layer_id) && activeSet.has(s.layer_id!))) &&
+      (isPrimarySeries(s) ||
+        (isFanRole(s.role) && (!s.layer_id || activeSet.has(s.layer_id))) ||
+        (Boolean(s.waterfall_role) && (!s.layer_id || activeSet.has(s.layer_id))) ||
+        (Boolean(s.layer_id) && activeSet.has(s.layer_id!))) &&
       s.role !== 'baseline',
   )
   const isScatter = isScatterChartPayload(chart)
   const isHeatmap = isHeatmapChartPayload(chart)
+  const isWaterfall = isWaterfallChartPayload(chart)
 
   const rows: string[] = []
   if (isHeatmap) {
@@ -1363,6 +1680,38 @@ const buildChartCsvText = (rawChart: ChartPayload, idx: number): string => {
     for (const s of exportedSeries) {
       const cols: string[] = [escapeCsvCell(s.name)]
       for (let i = 0; i < chart.categories.length; i += 1) {
+        const v = s.data[i]
+        cols.push(typeof v === 'number' && Number.isFinite(v) ? String(v) : '')
+      }
+      rows.push(cols.join(','))
+    }
+  } else if (isWaterfall) {
+    const hasRoles = exportedSeries.some((s) => Boolean(s.waterfall_role))
+    const wfInputs = hasRoles
+      ? exportedSeries.filter((s) => Boolean(s.waterfall_role))
+      : exportedSeries.filter(isPrimarySeries)
+    const wf = computeWaterfallBridgeSteps(chart.categories, wfInputs)
+    const headers: string[] = [
+      'step',
+      'waterfall_role',
+      'value',
+      'bridge_start',
+      'bridge_end',
+      ...exportedSeries.map((s) => s.name),
+    ]
+    rows.push(headers.map(escapeCsvCell).join(','))
+    for (let i = 0; i < wf.categories.length; i += 1) {
+      const st = wf.steps[i]
+      const cols: string[] = [
+        escapeCsvCell(wf.categories[i] ?? ''),
+        escapeCsvCell(st?.role ?? ''),
+        st?.valid && typeof st.rawValue === 'number' && Number.isFinite(st.rawValue)
+          ? String(st.rawValue)
+          : '',
+        st?.valid ? String(st.y0) : '',
+        st?.valid ? String(st.y1) : '',
+      ]
+      for (const s of exportedSeries) {
         const v = s.data[i]
         cols.push(typeof v === 'number' && Number.isFinite(v) ? String(v) : '')
       }
@@ -1647,6 +1996,18 @@ watch(
   () => {
     syncConnectedChartGroups()
   },
+)
+
+watch(
+  () => props.yAxisDomainsByChartIndex,
+  () => {
+    const r = props.report
+    if (!r?.charts?.length) return
+    r.charts.forEach((chart, idx) => {
+      renderSingleChart(chart, idx)
+    })
+  },
+  { deep: true },
 )
 
 watch(
@@ -2286,8 +2647,290 @@ onBeforeUnmount(() => {
               class="w-[74px]"
               @update:model-value="handleState3HorizonSelect"
             />
+
+            <!-- Multi-Peer Comparator Selector (`Peers [EA, DE ▾]`) -->
+            <div
+              v-if="supportsMultiPeers"
+              ref="peersPopoverWrapperEl"
+              class="relative inline-flex"
+            >
+              <button
+                type="button"
+                :disabled="isRefreshingColumn || isStreaming"
+                :aria-expanded="peersPopoverOpen"
+                :title="
+                  lang === 'ru'
+                    ? `Корзина сравнения (макс. ${maxPeersCount})`
+                    : `Comparator peer basket (max ${maxPeersCount})`
+                "
+                @click.stop="togglePeersPopover"
+                :class="[
+                  'ml-control-well px-2 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 cursor-pointer select-none disabled:opacity-50',
+                  peersPopoverOpen ? 'ml-control-well--active' : '',
+                ]"
+              >
+                <span class="text-ink-muted">{{ lang === 'ru' ? 'Peers' : 'Peers' }}</span>
+                <span class="text-ink-primary font-semibold">[{{ peersButtonSummary }}]</span>
+                <span aria-hidden="true" class="text-[10px] text-ink-muted leading-none">
+                  {{ peersPopoverOpen ? '▴' : '▾' }}
+                </span>
+              </button>
+
+              <!-- 0px-Corner Sovereign Basket Popover -->
+              <div
+                v-if="peersPopoverOpen"
+                role="dialog"
+                :aria-label="lang === 'ru' ? 'Выбор стран сравнения' : 'Select comparator peers'"
+                @click.stop
+                class="ml-popover absolute left-0 top-full mt-1 z-40 w-[290px] sm:w-[320px] flex flex-col"
+              >
+                <div
+                  class="px-3 py-2 border-b border-hairline bg-subtle flex items-center justify-between gap-2"
+                >
+                  <span class="font-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                    {{ lang === 'ru' ? 'Ориентиры (Peers)' : 'Comparator Basket' }}
+                  </span>
+                  <AppBadge :tone="draftPeers.length >= maxPeersCount ? 'accent' : 'neutral'">
+                    {{ draftPeers.length }} / {{ maxPeersCount }}
+                  </AppBadge>
+                </div>
+
+                <!-- Quick Region Presets -->
+                <div
+                  class="px-2.5 py-1.5 border-b border-hairline flex flex-wrap items-center gap-1 bg-elevated"
+                >
+                  <button
+                    type="button"
+                    @click="applyPeerRegionPreset('cee')"
+                    class="px-1.5 py-0.5 border border-hairline hover:border-strong bg-subtle font-mono text-[9.5px] text-ink-primary cursor-pointer"
+                  >
+                    CEE
+                  </button>
+                  <button
+                    type="button"
+                    @click="applyPeerRegionPreset('core-ea')"
+                    class="px-1.5 py-0.5 border border-hairline hover:border-strong bg-subtle font-mono text-[9.5px] text-ink-primary cursor-pointer"
+                  >
+                    Core EA
+                  </button>
+                  <button
+                    type="button"
+                    @click="applyPeerRegionPreset('nordics')"
+                    class="px-1.5 py-0.5 border border-hairline hover:border-strong bg-subtle font-mono text-[9.5px] text-ink-primary cursor-pointer"
+                  >
+                    Nordics
+                  </button>
+                  <button
+                    type="button"
+                    @click="applyPeerRegionPreset('global')"
+                    class="px-1.5 py-0.5 border border-hairline hover:border-strong bg-subtle font-mono text-[9.5px] text-ink-primary cursor-pointer"
+                  >
+                    Global
+                  </button>
+                  <button
+                    type="button"
+                    @click="applyPeerRegionPreset('default')"
+                    class="px-1.5 py-0.5 border border-hairline hover:border-strong bg-subtle font-mono text-[9.5px] text-accent-text font-semibold cursor-pointer"
+                  >
+                    Default
+                  </button>
+                </div>
+
+                <!-- Grouped Sovereigns via AppLayerToggleRow -->
+                <div class="max-h-[250px] overflow-y-auto p-2 flex flex-col gap-2">
+                  <div
+                    v-for="grp in peerSelectionGroups"
+                    :key="`pgrp-${grp.id}`"
+                    class="flex flex-col gap-1"
+                  >
+                    <div class="px-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                      {{ grp.label }}
+                    </div>
+                    <AppLayerToggleRow
+                      v-for="c in grp.countries"
+                      :key="`peer-opt-${c.code}`"
+                      :checked="isPeerDraftChecked(c.code)"
+                      :disabled="isPeerDraftDisabled(c.code)"
+                      :label="`${c.code} · ${lang === 'ru' ? c.nameRu : c.nameEn}`"
+                      class="!py-1 !px-2 !text-[11.5px]"
+                      @update:checked="() => togglePeerInDraft(c.code)"
+                    />
+                  </div>
+                </div>
+
+                <div
+                  class="px-3 py-2 border-t border-hairline bg-subtle flex items-center justify-between gap-2"
+                >
+                  <span class="font-mono text-[10px] text-ink-muted truncate">
+                    {{ draftPeers.join(', ') || '—' }}
+                  </span>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <AppButton
+                      variant="compact"
+                      class="!px-2 !py-0.5 font-mono !text-[10.5px]"
+                      @click="peersPopoverOpen = false"
+                    >
+                      {{ lang === 'ru' ? 'Отмена' : 'Cancel' }}
+                    </AppButton>
+                    <AppButton
+                      variant="primary"
+                      :disabled="Boolean(enrichedMatchedPlaybook?.requires_peers && draftPeers.length === 0)"
+                      class="!px-2.5 !py-0.5 font-mono !text-[10.5px]"
+                      @click="applyDraftPeers"
+                    >
+                      {{ lang === 'ru' ? 'Применить' : 'Apply' }}
+                    </AppButton>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Interactive Model Parameters Toggle + 1-Click Spec Diff (A/B) -->
+            <template v-if="parameterSpecs.length > 0">
+              <button
+                type="button"
+                :disabled="isRefreshingColumn || isStreaming"
+                :aria-expanded="paramsStripOpen"
+                :title="
+                  lang === 'ru'
+                    ? 'Открыть параметры эконометрической модели'
+                    : 'Toggle econometric model parameters strip'
+                "
+                @click.stop="paramsStripOpen = !paramsStripOpen"
+                :class="[
+                  'ml-control-well px-2 py-1 text-[11px] font-mono inline-flex items-center gap-1.5 cursor-pointer select-none disabled:opacity-50',
+                  paramsStripOpen ? 'ml-control-well--active' : '',
+                ]"
+              >
+                <span class="text-ink-primary font-medium">
+                  {{ lang === 'ru' ? 'Парам.' : 'Params' }}
+                </span>
+                <AppBadge
+                  v-if="modifiedAppliedParamCount > 0"
+                  tone="accent"
+                  class="!px-1.5 !py-0 !text-[9.5px]"
+                >
+                  · {{ modifiedAppliedParamCount }}
+                </AppBadge>
+                <span aria-hidden="true" class="text-[10px] text-ink-muted leading-none">
+                  {{ paramsStripOpen ? '▴' : '▾' }}
+                </span>
+              </button>
+
+              <button
+                v-if="columnCount < 4"
+                type="button"
+                :disabled="isRefreshingColumn || isStreaming"
+                :title="
+                  lang === 'ru'
+                    ? 'Клонировать колонку с раскрытыми параметрами для A/B-сравнения спецификаций'
+                    : 'Clone column into adjacent slot with Model Parameters open for 1-click A/B specification diff'
+                "
+                @click.stop="emit('spec-diff')"
+                class="ml-control-well px-2 py-1 text-[11px] font-mono text-ink-primary hover:border-strong inline-flex items-center gap-1 cursor-pointer select-none disabled:opacity-50"
+              >
+                <span class="text-accent-text font-semibold">A/B</span>
+                <span>Spec Diff</span>
+              </button>
+            </template>
           </div>
         </header>
+
+        <!-- Interactive Model Parameters Strip (Architectural 0px Recessed Well Strip) -->
+        <div
+          v-if="paramsStripOpen && parameterSpecs.length > 0"
+          role="region"
+          :aria-label="lang === 'ru' ? 'Параметры модели' : 'Model parameters'"
+          @click.stop
+          @mousedown.stop="emit('activate')"
+          class="shrink-0 bg-subtle border-b border-hairline px-3.5 py-2 flex flex-wrap items-center gap-x-3 gap-y-2"
+        >
+          <div
+            v-for="spec in parameterSpecs"
+            :key="`param-${spec.key}`"
+            class="inline-flex items-center gap-1.5"
+          >
+            <!-- Number Parameter -->
+            <template v-if="spec.kind === 'number'">
+              <label
+                :for="`${columnId}-p-${spec.key}`"
+                class="font-mono text-[10.5px] text-ink-secondary whitespace-nowrap"
+              >
+                {{ lang === 'ru' ? spec.label_ru : spec.label }}
+              </label>
+              <input
+                :id="`${columnId}-p-${spec.key}`"
+                type="number"
+                :min="spec.min_val ?? undefined"
+                :max="spec.max_val ?? undefined"
+                :step="spec.step ?? 'any'"
+                :disabled="isRefreshingColumn || isStreaming"
+                :value="draftParams[spec.key] ?? spec.default"
+                @input="onNumberParamInput(spec, $event)"
+                @keydown.enter.prevent="runDraftModelSpec"
+                class="ml-control-well font-mono text-xs tabular-nums w-[70px] px-2 py-1 text-ink-primary focus:outline-none"
+              />
+              <span
+                v-if="spec.unit"
+                class="font-mono text-[10px] text-ink-muted"
+              >
+                {{ spec.unit }}
+              </span>
+            </template>
+
+            <!-- Select Parameter -->
+            <template v-else-if="spec.kind === 'select'">
+              <span class="font-mono text-[10.5px] text-ink-secondary whitespace-nowrap">
+                {{ lang === 'ru' ? spec.label_ru : spec.label }}
+              </span>
+              <AppSelect
+                size="sm"
+                mono
+                :model-value="String(draftParams[spec.key] ?? spec.default)"
+                :options="getSelectParamOptions(spec)"
+                :disabled="isRefreshingColumn || isStreaming"
+                :aria-label="lang === 'ru' ? spec.label_ru : spec.label"
+                panel-min-width="210px"
+                class="w-[175px]"
+                @update:model-value="(val) => setDraftParamValue(spec.key, val)"
+              />
+            </template>
+
+            <!-- Boolean Parameter -->
+            <template v-else-if="spec.kind === 'boolean'">
+              <AppLayerToggleRow
+                :checked="Boolean(draftParams[spec.key] ?? spec.default)"
+                :disabled="isRefreshingColumn || isStreaming"
+                :label="lang === 'ru' ? spec.label_ru : spec.label"
+                class="!py-1 !px-2.5 !text-[11px] !bg-elevated"
+                @update:checked="(val) => setDraftParamValue(spec.key, val)"
+              />
+            </template>
+          </div>
+
+          <div class="ml-auto flex items-center gap-1.5">
+            <AppButton
+              variant="compact"
+              :disabled="
+                isRefreshingColumn ||
+                isStreaming ||
+                (modifiedDraftParamCount === 0 && modifiedAppliedParamCount === 0)
+              "
+              class="!px-2 !py-1 font-mono !text-[10.5px]"
+              @click="resetModelParams"
+            >
+              {{ lang === 'ru' ? 'Сброс' : 'Reset' }}
+            </AppButton>
+            <AppButton
+              variant="primary"
+              :disabled="isRefreshingColumn || isStreaming"
+              class="!px-2.5 !py-1 font-mono !text-[10.5px]"
+              @click="runDraftModelSpec"
+            >
+              {{ lang === 'ru' ? 'Расчёт спецификации' : 'Run Spec' }}
+            </AppButton>
+          </div>
+        </div>
 
         <!-- Vertical Chart Stack + ReportLineagePanel Below (S-01 Elevated Sheets on Canvas) -->
         <div class="flex-1 px-3.5 py-3.5 pb-10 flex flex-col gap-3.5 bg-canvas">

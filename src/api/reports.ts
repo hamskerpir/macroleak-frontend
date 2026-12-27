@@ -114,11 +114,27 @@ export type ChartType = 'line' | 'bar' | 'area' | 'scatter' | 'heatmap'
 
 export type SpreadPolarity = 'higher_good' | 'lower_good' | 'neutral'
 
+export type ChartSeriesRole =
+  | 'primary'
+  | 'band_upper'
+  | 'band_lower'
+  | 'baseline'
+  | 'zscore'
+  | 'volatility'
+  | 'fan_95_upper'
+  | 'fan_95_lower'
+  | 'fan_80_upper'
+  | 'fan_80_lower'
+  | 'fan_50_upper'
+  | 'fan_50_lower'
+
+export type WaterfallRole = 'start' | 'delta' | 'subtotal' | 'total'
+
 export interface ChartSeries {
   name: string
   type: ChartType
   data: Array<number | null>
-  role?: 'primary' | 'band_upper' | 'band_lower' | 'baseline' | 'zscore' | 'volatility' | null
+  role?: ChartSeriesRole | null
   layer_id?: string | null
   y_axis_index?: number
   line_style?: 'solid' | 'dashed' | 'dotted' | null
@@ -126,6 +142,7 @@ export interface ChartSeries {
   stack_group?: string | null
   x_data?: Array<number | null>
   cell_labels?: Array<string | null>
+  waterfall_role?: WaterfallRole | null
 }
 
 export interface ChartPayload {

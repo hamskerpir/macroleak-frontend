@@ -28,6 +28,23 @@ export function resolvePlaybookDefaultHorizon(
   return isPlaybookHorizonCode(raw) ? raw : fallback
 }
 
+export type PlaybookParamValue = number | string | boolean
+
+export interface ParameterSpec {
+  key: string
+  label: string
+  label_ru: string
+  kind: 'number' | 'select' | 'boolean'
+  default: PlaybookParamValue
+  min_val?: number | null
+  max_val?: number | null
+  step?: number | null
+  unit?: string
+  options?: string[]
+  option_labels?: Record<string, string>
+  option_labels_ru?: Record<string, string>
+}
+
 export interface PlaybookInfo {
   id: string
   module_code: string
@@ -41,6 +58,8 @@ export interface PlaybookInfo {
   default_peers: string[]
   default_horizon: string
   requires_peers: boolean
+  max_peers?: number
+  parameter_specs?: ParameterSpec[]
   theory_note: string
   theory_note_ru: string
 }
@@ -50,6 +69,7 @@ export interface PlaybookExecuteRequest {
   peers: string[]
   horizon: string
   lang: PlaybookLanguage
+  params?: Record<string, PlaybookParamValue>
   persist?: boolean
   cache_mode?: CacheMode
 }
@@ -184,6 +204,8 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
     default_peers: ['PL', 'DE', 'EA', 'US'],
     default_horizon: '10y',
     requires_peers: true,
+    max_peers: 6,
+    parameter_specs: [],
     theory_note: 'Robust median/MAD standardization across inflation, growth, competitiveness, fiscal, and external balances.',
     theory_note_ru: 'Робастная стандартизация (медиана/MAD) по инфляции, росту, REER-ULC, бюджету и внешнему балансу.',
   },
@@ -200,24 +222,68 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
     default_peers: ['EA'],
     default_horizon: '10y',
     requires_peers: false,
+    max_peers: 1,
+    parameter_specs: [],
     theory_note: 'SNA 2008 command-basis RGDI deflates nominal net exports strictly by import price deflator P_M.',
     theory_note_ru: 'По СНС-2008 торговый выигрыш рассчитывается дефлированием чистого экспорта индексом цен импорта P_M.',
   },
   {
     id: 'm2_conflict_inflation',
     module_code: 'M2',
-    title: 'Conflict Inflation & VAR Pass-Through IRF',
-    title_ru: 'Конфликтная инфляция и импульсный отклик VAR (PPI → HICP)',
-    subtitle: 'GDP deflator decomposition (ULC + unit profits + taxes), HICP−PPI scissors & 12-step VAR IRF',
-    subtitle_ru: 'Декомпозиция дефлятора ВВП (ULC, прибыль, налоги), ножницы HICP−PPI и VAR IRF',
+    title: 'Conflict Inflation, Margin Scissors & Price-Shock VAR IRF',
+    title_ru: 'Конфликтная инфляция, ножницы маржи и VAR-отклик цен (IRF)',
+    subtitle: 'Exact YoY GDP deflator identity (ULC + Unit Profits + Unit Taxes), HICP − PPI spread, and 12-period VAR IRF',
+    subtitle_ru: 'Факторная декомпозиция дефлятора ВВП (ULC + прибыль + налоги), спред HICP − PPI и ортогональный IRF VAR(p)',
     category: 'Prices & Margins',
     supported_countries: DEFAULT_SOVEREIGN_LIST,
     default_country: 'CZ',
     default_peers: ['EA'],
     default_horizon: '10y',
     requires_peers: false,
-    theory_note: 'Exact national-accounts GDP deflator identity paired with ADF-verified bivariate VAR orthogonalized IRF.',
-    theory_note_ru: 'Точное тождество дефлятора ВВП и ортогонализованный импульсный отклик стационарной VAR-модели.',
+    max_peers: 1,
+    parameter_specs: [
+      {
+        key: 'var_max_lags',
+        label: 'Max VAR Lags',
+        label_ru: 'Макс. лаги VAR',
+        kind: 'number',
+        default: 6,
+        min_val: 1,
+        max_val: 8,
+        step: 1,
+      },
+      {
+        key: 'irf_horizon',
+        label: 'IRF Horizon',
+        label_ru: 'Горизонт IRF',
+        kind: 'number',
+        default: 12,
+        min_val: 6,
+        max_val: 24,
+        step: 2,
+        unit: 'periods',
+      },
+      {
+        key: 'identification',
+        label: 'Identification',
+        label_ru: 'Идентификация шока',
+        kind: 'select',
+        default: 'cholesky_ppi_first',
+        options: ['cholesky_ppi_first', 'cholesky_hicp_first', 'local_projections'],
+        option_labels: {
+          cholesky_ppi_first: 'VAR Cholesky (PPI → HICP)',
+          cholesky_hicp_first: 'VAR Cholesky (HICP → PPI)',
+          local_projections: 'Jordà LP-IRF (NW-HAC)',
+        },
+        option_labels_ru: {
+          cholesky_ppi_first: 'VAR Холецкого (PPI → HICP)',
+          cholesky_hicp_first: 'VAR Холецкого (HICP → PPI)',
+          local_projections: 'Jordà LP-IRF (NW-HAC)',
+        },
+      },
+    ],
+    theory_note: 'Exact national-accounts GDP deflator identity paired with ADF-verified bivariate VAR / Jordà LP-IRF pass-through.',
+    theory_note_ru: 'Точное тождество дефлятора ВВП и импульсный отклик стационарной VAR-модели или локальных проекций Жорда.',
   },
   {
     id: 'm3_labor_share',
@@ -232,6 +298,8 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
     default_peers: ['EA'],
     default_horizon: '10y',
     requires_peers: false,
+    max_peers: 1,
+    parameter_specs: [],
     theory_note: 'Scales employee compensation over factor-cost GVA by total employment / employees (EMP_DC / SAL_DC).',
     theory_note_ru: 'Масштабирует оплату труда в ВДС по факторной стоимости отношением всех занятых к наёмным работникам.',
   },
@@ -248,6 +316,8 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
     default_peers: ['EA'],
     default_horizon: '10y',
     requires_peers: false,
+    max_peers: 1,
+    parameter_specs: [],
     theory_note: 'Wynn Godley stock-flow accounting identity paired with sovereign primary balance, snowball, and SFA.',
     theory_note_ru: 'Секторальный баланс Годли в % ВВП и разложение ΔDebt на первичный баланс, эффект (r−g) и SFA.',
   },
@@ -264,6 +334,8 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
     default_peers: ['EA'],
     default_horizon: '10y',
     requires_peers: false,
+    max_peers: 1,
+    parameter_specs: [],
     theory_note: 'Second difference of private non-financial credit stock over GDP plus ln(HPI) ~ ln(Wage) cointegration.',
     theory_note_ru: 'Вторая разность кредита частному нефинансовому сектору к ВВП и коинтеграция цен на жильё с доходами.',
   },
@@ -280,6 +352,61 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
     default_peers: ['EA'],
     default_horizon: '10y',
     requires_peers: false,
+    max_peers: 1,
+    parameter_specs: [
+      {
+        key: 'r_star',
+        label: 'Neutral r*',
+        label_ru: 'Нейтральная r*',
+        kind: 'number',
+        default: 1.0,
+        min_val: -1.0,
+        max_val: 4.0,
+        step: 0.25,
+        unit: '%',
+      },
+      {
+        key: 'pi_star',
+        label: 'Target π*',
+        label_ru: 'Цель π*',
+        kind: 'number',
+        default: 2.0,
+        min_val: 1.0,
+        max_val: 5.0,
+        step: 0.25,
+        unit: '%',
+      },
+      {
+        key: 'phi_pi',
+        label: 'π Gap Weight φ_π',
+        label_ru: 'Вес инфляции φ_π',
+        kind: 'number',
+        default: 0.5,
+        min_val: 0.0,
+        max_val: 2.0,
+        step: 0.1,
+      },
+      {
+        key: 'phi_y',
+        label: 'Output Gap Weight φ_y',
+        label_ru: 'Вес разрыва ВВП φ_y',
+        kind: 'number',
+        default: 0.5,
+        min_val: 0.0,
+        max_val: 2.0,
+        step: 0.1,
+      },
+      {
+        key: 'rho_smooth',
+        label: 'Smoothing ρ',
+        label_ru: 'Сглаживание ρ',
+        kind: 'number',
+        default: 0.0,
+        min_val: 0.0,
+        max_val: 0.9,
+        step: 0.05,
+      },
+    ],
     theory_note: 'Hamilton (2018) h=8, p=4 regression output gap avoids HP-filter endpoint distortion in Taylor stance.',
     theory_note_ru: 'Фильтр Гамильтона (h=8, p=4) устраняет краевое смещение HP-фильтра в оценке правила Тейлора.',
   },
@@ -296,6 +423,37 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
     default_peers: ['EA'],
     default_horizon: '10y',
     requires_peers: false,
+    max_peers: 1,
+    parameter_specs: [
+      {
+        key: 'z_window_years',
+        label: 'MAD Z-Window',
+        label_ru: 'Окно MAD Z',
+        kind: 'number',
+        default: 5,
+        min_val: 3,
+        max_val: 10,
+        step: 1,
+        unit: 'Y',
+      },
+      {
+        key: 'ar_order',
+        label: 'Markov AR(p)',
+        label_ru: 'Порядок AR(p)',
+        kind: 'number',
+        default: 1,
+        min_val: 0,
+        max_val: 2,
+        step: 1,
+      },
+      {
+        key: 'switching_variance',
+        label: 'Switching Variance',
+        label_ru: 'Смена дисперсии σ²',
+        kind: 'boolean',
+        default: false,
+      },
+    ],
     theory_note: '2-state switching-variance Markov regime filter over standardized real-activity pulse.',
     theory_note_ru: 'Двухрежимная модель Маркова с переключаемой дисперсией по композитному индексу реальной активности.',
   },
@@ -312,6 +470,8 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
     default_peers: ['EA'],
     default_horizon: '10y',
     requires_peers: true,
+    max_peers: 4,
+    parameter_specs: [],
     theory_note: 'Separates cost-push currency appreciation from foreign-owned profit repatriation vs domestic reinvestment.',
     theory_note_ru: 'Сопоставляет издержки REER-ULC с балансом репатриированных дивидендов и реинвестированной прибыли.',
   },
@@ -328,6 +488,8 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
     default_peers: ['EA'],
     default_horizon: '10y',
     requires_peers: false,
+    max_peers: 1,
+    parameter_specs: [],
     theory_note: 'Groups COFOG into Potential (GF04/07/09), Social Stabilizer (GF10), and Sovereign Overhead & Debt (GF01–03) alongside HAC crowding-out.',
     theory_note_ru: 'Делит COFOG на инвестиции в потенциал, социальный амортизатор и накладные расходы с долгом (Эспинг-Андерсен) + HAC-вытеснение.',
   },
@@ -344,6 +506,41 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
     default_peers: ['EA'],
     default_horizon: '15y',
     requires_peers: false,
+    max_peers: 1,
+    parameter_specs: [
+      {
+        key: 'alpha_labor',
+        label: 'Labor Share α',
+        label_ru: 'Доля труда α',
+        kind: 'number',
+        default: 0.6,
+        min_val: 0.4,
+        max_val: 0.8,
+        step: 0.05,
+      },
+      {
+        key: 'tfp_shock_pp',
+        label: 'TFP Scenario Δ',
+        label_ru: 'Сценарий СФП Δ',
+        kind: 'number',
+        default: 0.0,
+        min_val: -1.0,
+        max_val: 2.0,
+        step: 0.25,
+        unit: 'pp',
+      },
+      {
+        key: 'projection_years',
+        label: 'Projection',
+        label_ru: 'Горизонт прогноза',
+        kind: 'number',
+        default: 15,
+        min_val: 10,
+        max_val: 30,
+        step: 5,
+        unit: 'Y',
+      },
+    ],
     theory_note: 'Combines Solow physical factor accounting with demographic dependency projections and R&D density.',
     theory_note_ru: 'Объединяет производственную декомпозицию Солоу с демографическим прогнозом и плотностью НИОКР.',
   },
@@ -360,6 +557,8 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
     default_peers: ['EA'],
     default_horizon: '10y',
     requires_peers: false,
+    max_peers: 3,
+    parameter_specs: [],
     theory_note: 'Lead-tracks labor demand via hours vs. headcount hoarding scissors, Beveridge curve shifts, and extended slack.',
     theory_note_ru: 'Опережающая диагностика ЦБ: ножницы часов и штата (Kurzarbeit), кривая Бевериджа и скрытый резерв труда.',
   },
@@ -376,10 +575,30 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
     default_peers: ['DE'],
     default_horizon: '10y',
     requires_peers: false,
+    max_peers: 4,
+    parameter_specs: [],
     theory_note: 'Bridges payroll tax wedges & B2B arbitrage, small-firm productivity cliffs (sbs_sc_ovw), and corporate capital EATR.',
     theory_note_ru: 'Связывает налоговый клин и B2B-арбитраж ИП, ловушку выработки микрофирм и эффективную ставку на капитал (EATR).',
   },
 ]
+
+const FALLBACK_BY_ID = new Map<string, PlaybookInfo>(
+  FALLBACK_PLAYBOOKS.map((pb) => [pb.id, pb]),
+)
+
+export function enrichPlaybookWithFallbacks(pb: PlaybookInfo): PlaybookInfo {
+  const fb = FALLBACK_BY_ID.get(pb.id)
+  if (!fb) return pb
+  return {
+    ...fb,
+    ...pb,
+    max_peers: typeof pb.max_peers === 'number' ? pb.max_peers : fb.max_peers,
+    parameter_specs:
+      Array.isArray(pb.parameter_specs) && pb.parameter_specs.length > 0
+        ? pb.parameter_specs
+        : fb.parameter_specs,
+  }
+}
 
 export async function listPlaybooks(signal?: AbortSignal): Promise<PlaybookInfo[]> {
   const res = await fetch(apiUrl('/api/playbooks'), {
@@ -391,7 +610,9 @@ export async function listPlaybooks(signal?: AbortSignal): Promise<PlaybookInfo[
     throw new Error(await extractErrorMessage(res, `Failed to list playbooks (HTTP ${res.status})`))
   }
   const data = (await res.json()) as PlaybookInfo[]
-  return Array.isArray(data) && data.length > 0 ? data : FALLBACK_PLAYBOOKS
+  return Array.isArray(data) && data.length > 0
+    ? data.map(enrichPlaybookWithFallbacks)
+    : FALLBACK_PLAYBOOKS
 }
 
 export function getLastPlaybookCacheHeader(): string | null {
@@ -404,6 +625,7 @@ export async function executePlaybook(
   signal?: AbortSignal,
 ): Promise<ReportDetail> {
   const effectiveCacheMode = resolveCacheMode(payload.cache_mode)
+  const hasParams = Boolean(payload.params && Object.keys(payload.params).length > 0)
   const res = await fetch(apiUrl(`/api/playbooks/${encodeURIComponent(playbookId)}/execute`), {
     method: 'POST',
     headers: {
@@ -416,6 +638,7 @@ export async function executePlaybook(
       peers: payload.peers,
       horizon: payload.horizon,
       lang: payload.lang,
+      ...(hasParams ? { params: payload.params } : {}),
       persist: payload.persist ?? true,
       cache_mode: effectiveCacheMode,
     }),

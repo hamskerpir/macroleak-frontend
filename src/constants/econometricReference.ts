@@ -119,6 +119,48 @@ export const ECONOMETRIC_MODEL_PASSPORTS: readonly EconometricModelPassport[] = 
     playbooks: ['M2'],
   },
   {
+    id: 'svar_identifications',
+    code: 'DYNM-02',
+    name: 'SVAR (Cholesky / Blanchard-Quah / Sign / Proxy-IV)',
+    family: 'Structural Shock Identification & Historical Decomposition',
+    h0: 'H₀: zero structural impulse response Θ_h = 0 and zero shock FEVD contribution across h = 0 … H',
+    h1: 'H₁: identified structural shocks (B₀⁻¹u_t) drive non-zero dynamic IRFs outside Wild Bootstrap bands',
+    nMin: 'T ≥ 20 aligned obs (K ≥ 2)',
+    boundsAndSpec:
+      '4 schemes: recursive Cholesky, Blanchard-Quah (1989) zero long-run cumulative restriction, Rubio-Ramírez-Waggoner-Zha (2010) Haar-QR sign restrictions with Fry-Pagan median target, and Stock-Watson / Mertens-Ravn Proxy-IV (HC1/HAC first-stage F weak-IV diagnostic); Gonçalves-Kilian (2004) recursive Wild Bootstrap (50/68/90/95% bands), exact FEVD & Historical Decomposition',
+    interpretationRule:
+      'Requires companion root modulus max|λ| < 1; flags weak external instruments when Proxy-IV first-stage F < 10 and decomposes realized series into baseline + exact structural shock paths.',
+    playbooks: ['M2', 'SVAR'],
+  },
+  {
+    id: 'jorda_local_projections',
+    code: 'DYNM-03',
+    name: 'Jordà Local Projections (LP-IRF & State-Dependent)',
+    family: 'Distribution-Free & Regime-Conditional Impulse Responses',
+    h0: 'H₀: linear LP β_h = 0  |  State-Dependent H₀: β_{h,high} − β_{h,low} = 0 at horizon h',
+    h1: 'H₁: significant horizon-h direct response β_h ≠ 0 or asymmetric regime multiplier under lagged F(z_{t−1})',
+    nMin: 'N_eff ≥ max(18, k + 4) per horizon',
+    boundsAndSpec:
+      'Horizon-by-horizon regressions (level or cumulative) with Newey-West Bartlett HAC bandwidth L ≥ h + 1 (capped at ⌊N_eff/3⌋) for multi-step MA(h−1) errors; Auerbach-Gorodnichenko (2012) / Ramey-Zubairy (2018) logistic or binary state transition strictly lagged z_{t−1} (zero look-ahead) with HAC Wald regime-difference p-values',
+    interpretationRule:
+      'Avoids compounding VAR misspecification at medium horizons (selectable in M2 alongside Cholesky VAR); state-dependent Wald p < 0.05 confirms slack vs. overheating asymmetry.',
+    playbooks: ['M2', 'M6', 'M9'],
+  },
+  {
+    id: 'glp_minnesota_bvar',
+    code: 'BVAR-01',
+    name: 'GLP Minnesota BVAR (NIW Fan Charts)',
+    family: 'Empirical Bayes Multivariate Forecasting & Density Fans',
+    h0: 'Prior shrinkage baseline: stationary I(0) own-lag δ_i = 0 vs. persistent I(1) random-walk prior δ_i = 1',
+    h1: 'Data-optimal NIW posterior predictive distribution p(Y_{T+1:T+H} | Y) maximizing marginal data density ln p(Y | λ₁)',
+    nMin: 'T ≥ max(16, lags + K + 4) (K ≥ 2)',
+    boundsAndSpec:
+      'Giannone-Lenza-Primiceri (2015) closed-form marginal likelihood grid optimization λ₁ ∈ [0.02, 2.0] with auto-assessed δ_i ∈ {0, 1}, optional sum-of-coefficients (μ) and co-persistence (θ) dummies; conjugate IW–Matrix-Normal posterior draws filtered for companion stability (< 1.005) emitting 50% / 80% / 95% fan quantiles',
+    interpretationRule:
+      'Shrinks high-dimensional VAR variance without ad-hoc hyperparameter tuning and produces calibrated out-of-sample 50/80/95% predictive density fan charts and Bayesian Cholesky IRFs.',
+    playbooks: ['BVAR', 'M0–M12'],
+  },
+  {
     id: 'engle_granger_ecm',
     code: 'COINT-01',
     name: 'Engle-Granger / Johansen Error-Correction (ECM)',
@@ -173,6 +215,34 @@ export const ECONOMETRIC_MODEL_PASSPORTS: readonly EconometricModelPassport[] = 
     interpretationRule:
       'Resists COVID/GFC single-quarter outliers that corrupt mean/SD Z-scores; stamps FLAT when MAD collapses under pegged/ZIRP regimes.',
     playbooks: ['M0', 'M7'],
+  },
+  {
+    id: 'bai_perron_cusumsq_gh',
+    code: 'STRB-01',
+    name: 'Bai-Perron / CUSUMSQ / Gregory-Hansen Structural Breaks',
+    family: 'Multiple Regime Breaks, Variance Stability & Shift Cointegration',
+    h0: 'Bai-Perron / Chow H₀: parameter constancy  |  CUSUMSQ H₀: constant innovation variance  |  Gregory-Hansen H₀: no cointegration',
+    h1: 'H₁: m global-SSR structural breaks, recursive variance drift outside ±c_α bounds, or regime-shift cointegration (C, C/T, C/S)',
+    nMin: 'N ≥ 24 (Bai-Perron / CUSUMSQ) / N ≥ 30 (Gregory-Hansen)',
+    boundsAndSpec:
+      'Bai & Perron (1998, 2003) dynamic-programming global SSR minimization with BIC/LWZ break-count selection and 15% trimming; Brown-Durbin-Evans (1975) recursive CUSUMSQ Kolmogorov bands; Gregory & Hansen (1996) inf-ADF* cointegration under level (C), trend (C/T), and full regime-slope shift (C/S)',
+    interpretationRule:
+      'Separates mean/slope regime breaks (Bai-Perron & HAC Chow) from volatility breaks (CUSUMSQ) and rescues long-run cointegrating equilibria across policy/crisis shifts where static Engle-Granger fails.',
+    playbooks: ['M5', 'M6', 'M9', 'M0–M12'],
+  },
+  {
+    id: 'toda_yamamoto_romano_wolf',
+    code: 'HYPO-01',
+    name: 'Toda-Yamamoto & Romano-Wolf Multiple Testing',
+    family: 'Mixed-Integration Causality, Forecast Evaluation & Step-Down FWER',
+    h0: 'Toda-Yamamoto H₀: β₁ = … = β_p = 0 in VAR(p + d_max)  |  Multiple-Testing H₀_j: θ_j = 0 across M hypotheses',
+    h1: 'H₁: valid χ²(p) Granger precedence across I(0)/I(1)/I(2) levels & correlation-preserving FWER-controlled discoveries',
+    nMin: 'N ≥ 25 (Toda-Yamamoto) / B ≥ 500 draws (Romano-Wolf)',
+    boundsAndSpec:
+      'Toda & Yamamoto (1995) lag-augmented VAR(p + d_max) MWALD χ²(p) test on first p lags (avoiding unit-root pre-test bias); Romano & Wolf (2005, 2016) studentized step-down max-|t| block-bootstrap FWER alongside Holm-Bonferroni, BH-FDR, and Harvey-Leybourne-Newbold Diebold-Mariano / Giacomini-White forecast tests',
+    interpretationRule:
+      'Enables valid causality testing even under mixed integration or uncertain cointegration, while Romano-Wolf step-down max-|t| controls family-wise Type I error without Bonferroni power loss on correlated macro panels.',
+    playbooks: ['M0', 'M2', 'M5', 'M11'],
   },
 ]
 

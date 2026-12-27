@@ -1,4 +1,9 @@
 import type { ChartPayload, ChartSeries, SpreadPolarity } from '@/api/reports'
+import {
+  resolveFanBandStyle,
+  resolveWaterfallStylePalette,
+  type FanQuantileLevel,
+} from '@/charts/echarts/customSeries'
 import * as echarts from '@/charts/echarts/echarts'
 import {
   DARK_THEME_PALETTE,
@@ -16,6 +21,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function isPrimaryChartSeries(s: ChartSeries): boolean {
+  if (s.role && s.role.startsWith('fan_')) return false
   return s.role === 'primary' || (!s.role && !s.layer_id)
 }
 
@@ -394,13 +400,29 @@ export function applyMacroleakThemeToOption(
     const sType = rawSeries.type
     const sName = typeof rawSeries.name === 'string' ? rawSeries.name : ''
 
-    // 7a. Custom series ribbons
+    // 7a. Custom series ribbons & waterfall bridge
     if (sType === 'custom' && isPlainObject(rawSeries.itemPayload)) {
       const payload = rawSeries.itemPayload
       if (sName === '__spread_fill__' || 'positiveFill' in payload) {
         const fills = resolveThemedSpreadFills(chart.spread_polarity, palette, isDark)
         payload.positiveFill = fills.positiveFill
         payload.negativeFill = fills.negativeFill
+      } else if ('fanLevel' in payload) {
+        const level = payload.fanLevel as FanQuantileLevel
+        const fanStyle = resolveFanBandStyle(level === 95 || level === 80 ? level : 50, isDark)
+        payload.fill = fanStyle.fill
+        if (isPlainObject(rawSeries.itemStyle)) {
+          rawSeries.itemStyle.color = fanStyle.swatch
+        } else {
+          rawSeries.itemStyle = { color: fanStyle.swatch }
+        }
+      } else if ('waterfallSteps' in payload) {
+        const wfPalette = resolveWaterfallStylePalette(chart.spread_polarity, isDark)
+        payload.stylePalette = wfPalette
+        if (isPlainObject(rawSeries.itemStyle)) {
+          rawSeries.itemStyle.color = wfPalette.totalFill
+        }
+        rethemeMarkLinesAndAreas(rawSeries)
       } else {
         const bandHex = sName.toLowerCase().includes('iqr')
           ? palette.chartPalette[2]

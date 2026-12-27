@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ReportColumn from '@/components/ReportColumn.vue'
 import WorkbenchSidebar, {
@@ -16,20 +16,33 @@ import {
 } from '@/api/reports'
 import {
   FALLBACK_PLAYBOOKS,
+  enrichPlaybookWithFallbacks,
   isPlaybookHorizonCode,
   isSovereignCountryCode,
   listPlaybooks,
   executePlaybook,
   resolvePlaybookDefaultHorizon,
+  type ParameterSpec,
   type PlaybookInfo,
   type PlaybookLanguage,
+  type PlaybookParamValue,
 } from '@/api/playbooks'
 import {
   getPayloadCacheHeader,
   setCacheBypassed,
   type CacheMode,
 } from '@/api/cache'
-import type { ChartHorizonPreset } from '@/charts/echarts/buildOption'
+import {
+  canHorizonZoomChart,
+  computeCartesianAxis0RawExtent,
+  prepareChartForView,
+  type ChartHorizonPreset,
+  type YAxisDomainOverride,
+} from '@/charts/echarts/buildOption'
+
+const FormulaEvalModal = defineAsyncComponent(
+  () => import('@/components/FormulaEvalModal.vue'),
+)
 
 const route = useRoute()
 const router = useRouter()
@@ -42,6 +55,8 @@ interface WorkspaceColumn {
   reportId: string | null
   country: SovereignCountryCode
   peers: SovereignCountryCode[] | null
+  params: Record<string, PlaybookParamValue>
+  initialParamsOpen: boolean
   horizon: PlaybookHorizonCode
   horizonCustomized: boolean
   lastPlaybookId: string | null
@@ -55,14 +70,23 @@ const makeColumn = (
   init?: Partial<
     Pick<
       WorkspaceColumn,
-      'country' | 'peers' | 'horizon' | 'horizonCustomized' | 'reportId' | 'lastPlaybookId'
+      | 'country'
+      | 'peers'
+      | 'params'
+      | 'initialParamsOpen'
+      | 'horizon'
+      | 'horizonCustomized'
+      | 'reportId'
+      | 'lastPlaybookId'
     >
   >,
 ): WorkspaceColumn => ({
   id: `slide-${columnSeq++}`,
   reportId: init?.reportId ?? null,
   country: init?.country ?? 'CZ',
-  peers: init?.peers ?? null,
+  peers: init?.peers ? [...init.peers] : null,
+  params: init?.params ? { ...init.params } : {},
+  initialParamsOpen: init?.initialParamsOpen ?? false,
   horizon: init?.horizon ?? '10y',
   horizonCustomized: init?.horizonCustomized ?? false,
   lastPlaybookId: init?.lastPlaybookId ?? null,
@@ -76,6 +100,8 @@ const activeColumnId = ref<string>(columns.value[0]!.id)
 
 const syncCrosshair = ref<boolean>(true)
 const syncHorizonRebase = ref<boolean>(false)
+const lockYScale = ref<boolean>(false)
+const formulaModalOpen = ref<boolean>(false)
 
 const activeColumn = computed<WorkspaceColumn>(
   () => columns.value.find((c) => c.id === activeColumnId.value) ?? columns.value[0]!,
@@ -107,6 +133,96 @@ const resizeAllColumnCharts = () => {
   }
 }
 
+const chartHorizonOverridesByCol = ref<Record<string, Record<number, ChartHorizonPreset>>>({})
+
+const clearColumnChartHorizonOverrides = (colId: string) => {
+  if (!(colId in chartHorizonOverridesByCol.value)) return
+  const next = { ...chartHorizonOverridesByCol.value }
+  delete next[colId]
+  chartHorizonOverridesByCol.value = next
+}
+
+const recordColumnChartHorizonOverride = (
+  col: WorkspaceColumn,
+  payload: {
+    chartId: string
+    chartIndex: number
+    playbookId?: string | null
+    reportId?: string | null
+    panelGroup?: string | null
+    horizon: ChartHorizonPreset
+  },
+  isSourceCol: boolean,
+) => {
+  const rep = getColumnReport(col)
+  if (!rep?.charts?.length) return
+
+  let targetIndices: number[] = []
+  if (isSourceCol) {
+    targetIndices = [payload.chartIndex]
+    const srcChart = rep.charts[payload.chartIndex]
+    if (srcChart?.panel_group) {
+      rep.charts.forEach((sib, sibIdx) => {
+        if (
+          sibIdx !== payload.chartIndex &&
+          sib.panel_group === srcChart.panel_group &&
+          canHorizonZoomChart(sib)
+        ) {
+          targetIndices.push(sibIdx)
+        }
+      })
+    }
+  } else {
+    const targetPlaybookId = getColumnMatchedPlaybook(col)?.id ?? null
+    const sourcePlaybookId = payload.playbookId ?? null
+    const isSamePlaybookOrReport =
+      payload.playbookId !== undefined
+        ? sourcePlaybookId !== null && targetPlaybookId !== null
+          ? sourcePlaybookId === targetPlaybookId
+          : sourcePlaybookId === null &&
+            targetPlaybookId === null &&
+            Boolean(
+              (payload.reportId && payload.reportId === rep.id) ||
+                (payload.chartId && !/^(?:chart|fig)[-_]?\d+$/i.test(payload.chartId)),
+            )
+        : true
+    const exactIdx =
+      isSamePlaybookOrReport && payload.chartId
+        ? rep.charts.findIndex((c) => c.id === payload.chartId)
+        : -1
+    const allIndices = rep.charts.map((_, i) => i)
+    if (exactIdx >= 0) {
+      const exactChart = rep.charts[exactIdx]
+      targetIndices = exactChart?.panel_group
+        ? allIndices.filter(
+            (i) => i === exactIdx || rep.charts[i]?.panel_group === exactChart.panel_group,
+          )
+        : [exactIdx]
+    } else {
+      targetIndices = allIndices
+    }
+  }
+
+  const nextColMap: Record<number, ChartHorizonPreset> = {
+    ...chartHorizonOverridesByCol.value[col.id],
+  }
+  let changed = false
+  for (const idx of targetIndices) {
+    const chart = rep.charts[idx]
+    if (!chart || !canHorizonZoomChart(chart)) continue
+    if (nextColMap[idx] !== payload.horizon) {
+      nextColMap[idx] = payload.horizon
+      changed = true
+    }
+  }
+  if (changed) {
+    chartHorizonOverridesByCol.value = {
+      ...chartHorizonOverridesByCol.value,
+      [col.id]: nextColMap,
+    }
+  }
+}
+
 const handleBroadcastChartView = (
   sourceColId: string,
   payload: {
@@ -119,9 +235,22 @@ const handleBroadcastChartView = (
     rebased?: boolean
   },
 ) => {
+  if (payload.horizon !== undefined) {
+    const sourceCol = columns.value.find((c) => c.id === sourceColId)
+    if (sourceCol) {
+      recordColumnChartHorizonOverride(
+        sourceCol,
+        { ...payload, horizon: payload.horizon },
+        true,
+      )
+    }
+  }
   if (!syncHorizonRebase.value || columns.value.length < 2) return
   for (const col of columns.value) {
     if (col.id === sourceColId) continue
+    if (payload.horizon !== undefined) {
+      recordColumnChartHorizonOverride(col, { ...payload, horizon: payload.horizon }, false)
+    }
     const comp = columnCompMap.get(col.id)
     comp?.applySyncedChartView(payload)
   }
@@ -153,6 +282,10 @@ const addComparisonColumn = (opts?: {
   afterColumnId?: string
   country?: SovereignCountryCode
   peers?: SovereignCountryCode[] | null
+  params?: Record<string, PlaybookParamValue>
+  initialParamsOpen?: boolean
+  reportId?: string | null
+  lastPlaybookId?: string | null
   horizon?: PlaybookHorizonCode
 }): WorkspaceColumn => {
   const refCol = opts?.afterColumnId
@@ -162,6 +295,10 @@ const addComparisonColumn = (opts?: {
   const nextCol = makeColumn({
     country: nextCountry,
     peers: opts?.peers ?? null,
+    params: opts?.params,
+    initialParamsOpen: opts?.initialParamsOpen ?? false,
+    reportId: opts?.reportId ?? null,
+    lastPlaybookId: opts?.lastPlaybookId ?? null,
     horizon: opts?.horizon ?? refCol.horizon,
     horizonCustomized: Boolean(opts?.horizon) || refCol.horizonCustomized,
   })
@@ -187,6 +324,21 @@ const addComparisonColumn = (opts?: {
   return columns.value.find((c) => c.id === nextCol.id) ?? nextCol
 }
 
+const handleSpecDiffColumn = (sourceCol: WorkspaceColumn) => {
+  if (columns.value.length >= 4) return
+  const matchedPb = getColumnMatchedPlaybook(sourceCol)
+  addComparisonColumn({
+    afterColumnId: sourceCol.id,
+    country: sourceCol.country,
+    peers: sourceCol.peers ? [...sourceCol.peers] : null,
+    params: { ...sourceCol.params },
+    initialParamsOpen: true,
+    reportId: sourceCol.reportId,
+    lastPlaybookId: matchedPb?.id ?? sourceCol.lastPlaybookId,
+    horizon: sourceCol.horizon,
+  })
+}
+
 const closeColumn = (colId: string) => {
   if (columns.value.length <= 1) return
   const idx = columns.value.findIndex((c) => c.id === colId)
@@ -195,6 +347,7 @@ const closeColumn = (colId: string) => {
   const controller = playbookControllersByCol.get(colId)
   controller?.abort()
   playbookControllersByCol.delete(colId)
+  clearColumnChartHorizonOverrides(colId)
 
   const nextCols = columns.value.filter((c) => c.id !== colId)
   columns.value = nextCols
@@ -300,6 +453,7 @@ const selectPlaybookCountry = (code: SovereignCountryCode) => {
 const applyColumnHorizonUpdate = (sourceCol: WorkspaceColumn, horizon: PlaybookHorizonCode) => {
   sourceCol.horizon = horizon
   sourceCol.horizonCustomized = true
+  clearColumnChartHorizonOverrides(sourceCol.id)
   if (sourceCol.id === activeColumnId.value) {
     selectedPlaybookHorizon.value = horizon
   }
@@ -308,6 +462,7 @@ const applyColumnHorizonUpdate = (sourceCol: WorkspaceColumn, horizon: PlaybookH
       if (peerCol.id === sourceCol.id) continue
       peerCol.horizon = horizon
       peerCol.horizonCustomized = true
+      clearColumnChartHorizonOverrides(peerCol.id)
       const matched = getColumnMatchedPlaybook(peerCol)
       if (matched && !peerCol.executingPlaybookId) {
         void launchPlaybookForColumn(peerCol, matched, { horizon })
@@ -325,11 +480,19 @@ const effectivePeersForPlaybook = (
   pb: PlaybookInfo,
   country: SovereignCountryCode,
   preservedPeers?: readonly SovereignCountryCode[] | null,
-): string[] => {
+): SovereignCountryCode[] => {
+  const maxPeers = Math.max(
+    1,
+    typeof pb.max_peers === 'number'
+      ? pb.max_peers
+      : pb.module_code === 'MATRIX' || pb.id === 'm0_regime_matrix'
+        ? 6
+        : 1,
+  )
   const cleanPreserved = (preservedPeers ?? []).filter((p) => p !== country)
   if (pb.module_code === 'MATRIX' || pb.id === 'm0_regime_matrix') {
     if (cleanPreserved.length > 0) {
-      return cleanPreserved.slice(0, 4)
+      return cleanPreserved.slice(0, maxPeers)
     }
     let basket: SovereignCountryCode[]
     if (M0_CEE_CODES.has(country)) {
@@ -341,18 +504,26 @@ const effectivePeersForPlaybook = (
     } else {
       basket = ['US', 'EA', 'DE', 'UK', 'JP']
     }
-    return basket.filter((c) => c !== country).slice(0, 4)
+    return basket.filter((c) => c !== country).slice(0, Math.min(4, maxPeers))
   }
   if (cleanPreserved.length > 0) {
-    return cleanPreserved
+    return cleanPreserved.slice(0, maxPeers)
   }
   if (pb.module_code === 'M8' || pb.id === 'm8_competitiveness_bop') {
-    return country === 'EA' ? ['DE'] : ['EA']
+    return [country === 'EA' ? 'DE' : 'EA']
   }
   if (pb.module_code === 'M12' || pb.id === 'm12_tax_scale_tfp') {
-    return country === 'DE' ? ['EA'] : ['DE']
+    return [country === 'DE' ? 'EA' : 'DE']
   }
   return [country === 'EA' ? 'DE' : 'EA']
+}
+
+const getEffectiveColumnPeers = (col: WorkspaceColumn): SovereignCountryCode[] => {
+  const pb = getColumnMatchedPlaybook(col)
+  if (pb) {
+    return effectivePeersForPlaybook(pb, col.country, col.peers)
+  }
+  return col.peers ? col.peers.filter((p) => p !== col.country) : []
 }
 
 const loadPlaybooks = async () => {
@@ -433,14 +604,14 @@ const getColumnMatchedPlaybook = (col: WorkspaceColumn): PlaybookInfo | null => 
   if (!r) return null
   if (col.lastPlaybookId) {
     const byLast = playbooks.value.find((p) => p.id === col.lastPlaybookId)
-    if (byLast) return byLast
+    if (byLast) return enrichPlaybookWithFallbacks(byLast)
   }
   const hay = `${r.kicker} ${r.title} ${r.prompt ?? ''}`.toLowerCase()
-  return (
+  const found =
     playbooks.value.find(
       (p) => hay.includes(p.id.toLowerCase()) || hay.includes(`[${p.module_code.toLowerCase()}]`),
     ) ?? null
-  )
+  return found ? enrichPlaybookWithFallbacks(found) : null
 }
 
 const getCompareSourceForColumn = (
@@ -463,7 +634,8 @@ const getColumnShortLabel = (col: WorkspaceColumn): string => {
   const pb = getColumnMatchedPlaybook(col)
   if (pb) {
     const code = pb.module_code === 'MATRIX' ? 'M0' : pb.module_code
-    return `${col.country} · ${code}`
+    const pCount = Object.keys(col.params).length
+    return pCount > 0 ? `${col.country} · ${code} (P·${pCount})` : `${col.country} · ${code}`
   }
   const r = getColumnReport(col)
   if (r) {
@@ -472,6 +644,96 @@ const getColumnShortLabel = (col: WorkspaceColumn): string => {
   }
   return `${col.country} · Empty`
 }
+
+// =========================================================================
+// Shared Cross-Column `Lock Y` Domain Computation
+// =========================================================================
+const normalizeUnitForLockY = (rawUnit: string | undefined): string =>
+  (rawUnit || '').trim().toLowerCase().replace(/\s+/g, ' ')
+
+const mapPlaybookHorizonToChartPreset = (horizon: PlaybookHorizonCode): ChartHorizonPreset => {
+  if (horizon === '5y') return '5Y'
+  if (horizon === '10y') return '10Y'
+  return 'MAX'
+}
+
+const sharedYDomainsByColId = computed<Record<string, Record<number, YAxisDomainOverride>>>(() => {
+  const result: Record<string, Record<number, YAxisDomainOverride>> = {}
+  if (!lockYScale.value || columns.value.length < 2) {
+    return result
+  }
+
+  interface BucketItem {
+    colId: string
+    chartIndex: number
+    min: number
+    max: number
+    includesZeroAnchor: boolean
+  }
+  const buckets = new Map<string, BucketItem[]>()
+
+  for (const col of columns.value) {
+    const rep = getColumnReport(col)
+    if (!rep?.charts?.length) continue
+    const colOverrides = chartHorizonOverridesByCol.value[col.id]
+    const colDefaultPreset = mapPlaybookHorizonToChartPreset(col.horizon)
+    const diagnostics = rep.diagnostics_summary ?? []
+
+    rep.charts.forEach((chart, chartIndex) => {
+      const effectiveHorizon: ChartHorizonPreset = canHorizonZoomChart(chart)
+        ? (colOverrides?.[chartIndex] ?? colDefaultPreset)
+        : 'MAX'
+      const visibleLayers = chart.default_visible_layers ?? []
+      const preparedChart = prepareChartForView(
+        chart,
+        effectiveHorizon,
+        false,
+        diagnostics,
+      ).chart
+      const ext = computeCartesianAxis0RawExtent(preparedChart, visibleLayers)
+      if (!ext) return
+      const unitKey = normalizeUnitForLockY(chart.unit)
+      const bucketKey = `${chartIndex}::${unitKey}`
+      const list = buckets.get(bucketKey) ?? []
+      list.push({
+        colId: col.id,
+        chartIndex,
+        min: ext.min,
+        max: ext.max,
+        includesZeroAnchor: ext.includesZeroAnchor,
+      })
+      buckets.set(bucketKey, list)
+    })
+  }
+
+  for (const entries of buckets.values()) {
+    if (entries.length < 2) continue
+    let rawMin = Infinity
+    let rawMax = -Infinity
+    let anyZeroAnchor = false
+    for (const item of entries) {
+      if (item.min < rawMin) rawMin = item.min
+      if (item.max > rawMax) rawMax = item.max
+      if (item.includesZeroAnchor) anyZeroAnchor = true
+    }
+    if (!Number.isFinite(rawMin) || !Number.isFinite(rawMax)) continue
+    const span = rawMax - rawMin
+    const pad = span > 1e-9 ? span * 0.05 : Math.max(Math.abs(rawMax) * 0.05, 1)
+    const domainMin =
+      anyZeroAnchor && rawMin >= 0 ? 0 : Number((rawMin - pad).toPrecision(12))
+    const rawPaddedMax =
+      anyZeroAnchor && rawMax <= 0 ? 0 : Number((rawMax + pad).toPrecision(12))
+    const domainMax = rawPaddedMax > domainMin ? rawPaddedMax : domainMin + 1
+
+    for (const item of entries) {
+      const colDomains = result[item.colId] ?? {}
+      colDomains[item.chartIndex] = { min: domainMin, max: domainMax }
+      result[item.colId] = colDomains
+    }
+  }
+
+  return result
+})
 
 const activeMatchedPlaybook = computed<PlaybookInfo | null>(() =>
   getColumnMatchedPlaybook(activeColumn.value),
@@ -496,11 +758,20 @@ const launchPlaybookForColumn = async (
   opts?: {
     country?: SovereignCountryCode
     peers?: SovereignCountryCode[] | null
+    params?: Record<string, PlaybookParamValue>
     horizon?: PlaybookHorizonCode
     overrideCacheMode?: CacheMode
   },
 ) => {
   if (col.executingPlaybookId) return
+  const switchingPlaybook = Boolean(col.lastPlaybookId && col.lastPlaybookId !== playbook.id)
+  if (switchingPlaybook && opts?.params === undefined) {
+    col.params = {}
+    col.initialParamsOpen = false
+  }
+  if (opts?.params !== undefined) {
+    col.params = { ...opts.params }
+  }
   if (opts?.country) {
     if (opts.country !== col.country && opts.peers === undefined) {
       col.peers = null
@@ -531,6 +802,7 @@ const launchPlaybookForColumn = async (
   playbookControllersByCol.set(col.id, controller)
 
   try {
+    const activeParams = Object.keys(col.params).length > 0 ? col.params : undefined
     const report = await executePlaybook(
       playbook.id,
       {
@@ -538,6 +810,7 @@ const launchPlaybookForColumn = async (
         peers: effectivePeersForPlaybook(playbook, col.country, col.peers),
         horizon: col.horizon,
         lang: playbookLang.value,
+        params: activeParams,
         persist: true,
         cache_mode: opts?.overrideCacheMode,
       },
@@ -546,6 +819,7 @@ const launchPlaybookForColumn = async (
     recordReportCacheHeader(report.id, getPayloadCacheHeader(report))
     col.lastPlaybookId = playbook.id
     upsertReportInWorkspace(report)
+    clearColumnChartHorizonOverrides(col.id)
     col.reportId = report.id
     isSidebarOpen.value = false
   } catch (err) {
@@ -657,6 +931,9 @@ const selectReportForColumn = async (
   selectAbortControllersByCol.get(col.id)?.abort()
   selectAbortControllersByCol.delete(col.id)
 
+  if (col.reportId !== id) {
+    clearColumnChartHorizonOverrides(col.id)
+  }
   col.reportId = id
   col.detailError = null
   col.lastPlaybookId = null
@@ -723,6 +1000,7 @@ const handleDeleteReport = async (id: string) => {
           continue
         }
       }
+      clearColumnChartHorizonOverrides(col.id)
       col.reportId = null
       col.lastPlaybookId = null
     }
@@ -804,17 +1082,97 @@ watch(
 )
 
 // =========================================================================
-// URL Slide State Sync (`?s=m1_tot_rgdi:CZ:10y[:PL+DE],m1_tot_rgdi:DE:10y`)
+// URL Slide State Sync (`?s=m6_yield_taylor:CZ:10y[:PL+DE][:~r_star=1.5]`)
+// Preserves 100% backward compatibility with `?s=m6_yield_taylor:CZ:10y:r_...`
 // =========================================================================
 let isRestoringFromUrl = false
+
+const serializeColumnParamsSegment = (
+  params: Record<string, PlaybookParamValue>,
+  pb: PlaybookInfo | null,
+): string => {
+  const entries = Object.entries(params)
+  if (entries.length === 0) return ''
+  const specByKey = new Map<string, ParameterSpec>(
+    (pb?.parameter_specs ?? []).map((s) => [s.key, s]),
+  )
+  const pairs: string[] = []
+  for (const [k, v] of entries.sort(([a], [b]) => a.localeCompare(b))) {
+    if (!/^[A-Za-z0-9_]+$/.test(k)) continue
+    const spec = specByKey.get(k)
+    if (spec) {
+      if (spec.kind === 'number' && Math.abs(Number(v) - Number(spec.default)) <= 1e-9) continue
+      if (spec.kind === 'boolean' && Boolean(v) === Boolean(spec.default)) continue
+      if (spec.kind === 'select' && String(v) === String(spec.default)) continue
+    }
+    const valToken =
+      typeof v === 'boolean' ? (v ? '1' : '0') : String(v).replace(/[,:~+]/g, '')
+    pairs.push(`${k}=${valToken}`)
+  }
+  return pairs.length > 0 ? `~${pairs.join('~')}` : ''
+}
+
+const parseColumnParamsSegment = (
+  rawSeg: string,
+  pb: PlaybookInfo,
+): Record<string, PlaybookParamValue> => {
+  const out: Record<string, PlaybookParamValue> = {}
+  const enriched = enrichPlaybookWithFallbacks(pb)
+  const specByKey = new Map<string, ParameterSpec>(
+    (enriched.parameter_specs ?? []).map((s) => [s.key, s]),
+  )
+  const body = rawSeg.startsWith('~') ? rawSeg.slice(1) : rawSeg
+  for (const item of body.split(/[~+]/)) {
+    const eqIdx = item.indexOf('=')
+    if (eqIdx <= 0) continue
+    const key = item.slice(0, eqIdx).trim()
+    const rawVal = item.slice(eqIdx + 1).trim()
+    if (!key || !rawVal) continue
+    const spec = specByKey.get(key)
+    if (spec) {
+      if (spec.kind === 'number') {
+        const parsed = Number(rawVal)
+        if (Number.isFinite(parsed)) {
+          let clamped = parsed
+          if (typeof spec.min_val === 'number' && clamped < spec.min_val) clamped = spec.min_val
+          if (typeof spec.max_val === 'number' && clamped > spec.max_val) clamped = spec.max_val
+          if (Math.abs(clamped - Number(spec.default)) > 1e-9) {
+            out[key] = clamped
+          }
+        }
+      } else if (spec.kind === 'boolean') {
+        const b = rawVal === '1' || rawVal.toLowerCase() === 'true'
+        if (b !== Boolean(spec.default)) {
+          out[key] = b
+        }
+      } else if (!spec.options || spec.options.includes(rawVal)) {
+        if (rawVal !== String(spec.default)) {
+          out[key] = rawVal
+        }
+      }
+    } else if (rawVal === 'true' || rawVal === 'false') {
+      out[key] = rawVal === 'true'
+    } else {
+      const maybeNum = Number(rawVal)
+      out[key] = Number.isFinite(maybeNum) ? maybeNum : rawVal
+    }
+  }
+  return out
+}
 
 const encodeSlidesQuery = (): string => {
   const parts: string[] = []
   for (const col of columns.value) {
     if (col.lastPlaybookId) {
+      const pb = playbooks.value.find((p) => p.id === col.lastPlaybookId) ?? null
       const peerSuffix =
         col.peers && col.peers.length > 0 ? `:${col.peers.join('+')}` : ''
-      parts.push(`${col.lastPlaybookId}:${col.country}:${col.horizon}${peerSuffix}`)
+      const paramSeg = serializeColumnParamsSegment(
+        col.params,
+        pb ? enrichPlaybookWithFallbacks(pb) : null,
+      )
+      const paramSuffix = paramSeg ? `:${paramSeg}` : ''
+      parts.push(`${col.lastPlaybookId}:${col.country}:${col.horizon}${peerSuffix}${paramSuffix}`)
     } else if (col.reportId) {
       parts.push(`rep:${col.reportId}`)
     }
@@ -843,7 +1201,7 @@ watch(
     columns.value
       .map(
         (c) =>
-          `${c.id}|${c.lastPlaybookId ?? ''}|${c.reportId ?? ''}|${c.country}|${c.horizon}|${(c.peers ?? []).join('+')}`,
+          `${c.id}|${c.lastPlaybookId ?? ''}|${c.reportId ?? ''}|${c.country}|${c.horizon}|${(c.peers ?? []).join('+')}|${JSON.stringify(c.params)}`,
       )
       .join(';'),
   () => {
@@ -873,7 +1231,9 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
           pb: PlaybookInfo
           country: SovereignCountryCode
           peers: SovereignCountryCode[] | null
+          params: Record<string, PlaybookParamValue>
           horizon?: PlaybookHorizonCode
+          legacyReportId?: string | null
         }
     const pendingActions: PendingRestoreAction[] = []
 
@@ -889,12 +1249,19 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
         pendingActions.push({ kind: 'report', colId: col.id, repId })
         continue
       }
-      const [pbIdRaw, countryRaw, horizonRaw, peersRaw] = tok.split(':')
+      const segments = tok.split(':')
+      const pbIdRaw = segments[0]
+      const countryRaw = segments[1]
+      const horizonRaw = segments[2]
+      const extraSegments = segments.slice(3)
+
       const pbId = (pbIdRaw || '').trim().toLowerCase()
-      const pb = playbooks.value.find(
+      const matchedRaw = playbooks.value.find(
         (p) => p.id.toLowerCase() === pbId || p.module_code.toLowerCase() === pbId,
       )
-      if (!pb) continue
+      if (!matchedRaw) continue
+      const pb = enrichPlaybookWithFallbacks(matchedRaw)
+
       const cCode = countryRaw?.trim().toUpperCase()
       const effCountry: SovereignCountryCode =
         cCode && isSovereignCountryCode(cCode)
@@ -906,17 +1273,35 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
       const effHorizon: PlaybookHorizonCode = hasExplicitHorizon
         ? (horizonRaw!.trim().toLowerCase() as PlaybookHorizonCode)
         : resolvePlaybookDefaultHorizon(pb, '10y')
-      const parsedPeers = peersRaw
-        ? peersRaw
+
+      let parsedPeers: SovereignCountryCode[] = []
+      let parsedParams: Record<string, PlaybookParamValue> = {}
+      let legacyReportId: string | null = null
+
+      for (const seg of extraSegments) {
+        const trimmed = seg.trim()
+        if (!trimmed) continue
+        if (trimmed.startsWith('~') || trimmed.includes('=')) {
+          parsedParams = { ...parsedParams, ...parseColumnParamsSegment(trimmed, pb) }
+        } else if (/^r_[A-Za-z0-9_-]{3,}$/.test(trimmed)) {
+          legacyReportId = trimmed
+        } else {
+          const candidatePeers = trimmed
             .split(/[+-]/)
             .map((p) => p.trim().toUpperCase())
             .filter((p): p is SovereignCountryCode => isSovereignCountryCode(p) && p !== effCountry)
-        : []
+          if (candidatePeers.length > 0) {
+            parsedPeers = candidatePeers
+          }
+        }
+      }
       const effPeers = parsedPeers.length > 0 ? parsedPeers : null
 
       const col = makeColumn({
         country: effCountry,
         peers: effPeers,
+        params: parsedParams,
+        initialParamsOpen: Object.keys(parsedParams).length > 0,
         horizon: effHorizon,
         horizonCustomized: hasExplicitHorizon,
         lastPlaybookId: pb.id,
@@ -928,7 +1313,9 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
         pb,
         country: effCountry,
         peers: effPeers,
+        params: parsedParams,
         horizon: hasExplicitHorizon ? effHorizon : undefined,
+        legacyReportId,
       })
     }
 
@@ -945,11 +1332,28 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
         if (!reactiveCol) continue
         if (act.kind === 'report') {
           tasks.push(selectReportForColumn(reactiveCol, act.repId, true))
+        } else if (act.legacyReportId && Object.keys(act.params).length === 0) {
+          tasks.push(
+            (async () => {
+              await selectReportForColumn(reactiveCol, act.legacyReportId!, true)
+              reactiveCol.lastPlaybookId = act.pb.id
+              if (reactiveCol.detailError && !reportCache.value[act.legacyReportId!]) {
+                reactiveCol.detailError = null
+                await launchPlaybookForColumn(reactiveCol, act.pb, {
+                  country: act.country,
+                  peers: act.peers,
+                  params: act.params,
+                  horizon: act.horizon,
+                })
+              }
+            })(),
+          )
         } else {
           tasks.push(
             launchPlaybookForColumn(reactiveCol, act.pb, {
               country: act.country,
               peers: act.peers,
+              params: act.params,
               horizon: act.horizon,
             }),
           )
@@ -974,8 +1378,8 @@ onMounted(async () => {
     mediaQuery.addEventListener('change', handleMediaChange)
   }
 
-  void loadPlaybooks()
   void loadSavedReports(false)
+  await loadPlaybooks()
 
   const restored = await restoreSlidesFromUrl()
   if (!restored) {
@@ -1045,12 +1449,14 @@ onBeforeUnmount(() => {
         </svg>
       </button>
 
-      <!-- Multi-Column Workbench Deck Toolbar: Open Column Tabs + Column Sync Lock Toggles -->
+      <!-- Top Workspace Deck Toolbar: Open Column Tabs + f(x) Algebra + Multi-Column Sync Toggles -->
       <div
-        v-if="columns.length >= 2"
         role="toolbar"
-        aria-label="Multi-column comparison toolbar"
-        class="shrink-0 z-30 bg-elevated border-b border-hairline px-3 py-1 flex flex-wrap items-center justify-between gap-2"
+        aria-label="Workbench workspace toolbar"
+        :class="[
+          'shrink-0 z-30 bg-elevated border-b border-hairline py-1 pr-3 flex flex-wrap items-center justify-between gap-2',
+          !isSidebarOpen ? 'pl-7' : 'pl-3',
+        ]"
       >
         <div class="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
           <button
@@ -1069,52 +1475,98 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <!-- Inline Series Algebra f(x) Modal Trigger -->
           <button
             type="button"
-            :aria-pressed="syncCrosshair"
-            title="Connect ECharts crosshair across all open comparison columns (GLOBAL_TIME_SYNC_GROUP)"
-            @click="syncCrosshair = !syncCrosshair"
+            :aria-expanded="formulaModalOpen"
+            :title="
+              playbookLang === 'ru'
+                ? 'Открыть алгебру макрорядов f(x) (0-LLM)'
+                : 'Open deterministic 0-LLM Series Algebra f(x) workbench'
+            "
+            @click="formulaModalOpen = true"
             :class="[
-              'px-2 py-0.5 border font-mono text-[10px] inline-flex items-center gap-1.5 transition cursor-pointer select-none',
-              syncCrosshair
+              'px-2.5 py-0.5 border font-mono text-[10px] inline-flex items-center gap-1.5 transition cursor-pointer select-none',
+              formulaModalOpen
                 ? 'bg-subtle border-accent text-ink-primary font-semibold'
-                : 'bg-elevated border-hairline text-ink-muted hover:border-strong hover:text-ink-primary',
+                : 'bg-elevated border-strong text-ink-primary hover:border-accent hover:bg-subtle',
             ]"
           >
-            <span
-              :class="[
-                'uppercase tracking-[0.04em] text-[9.5px]',
-                syncCrosshair ? 'text-accent-text' : 'text-ink-muted',
-              ]"
-            >
-              {{ syncCrosshair ? 'ON' : 'OFF' }}
-            </span>
-            <span>Sync Crosshair</span>
+            <span class="font-semibold text-accent-text">f(x)</span>
+            <span>{{ playbookLang === 'ru' ? 'Алгебра' : 'Algebra' }}</span>
           </button>
 
-          <button
-            type="button"
-            :aria-pressed="syncHorizonRebase"
-            title="Broadcast 5Y/10Y/Max horizon and Rebase to 100 toggles across open comparison columns"
-            @click="syncHorizonRebase = !syncHorizonRebase"
-            :class="[
-              'px-2 py-0.5 border font-mono text-[10px] inline-flex items-center gap-1.5 transition cursor-pointer select-none',
-              syncHorizonRebase
-                ? 'bg-subtle border-accent text-ink-primary font-semibold'
-                : 'bg-elevated border-hairline text-ink-muted hover:border-strong hover:text-ink-primary',
-            ]"
-          >
-            <span
+          <template v-if="columns.length >= 2">
+            <button
+              type="button"
+              :aria-pressed="syncCrosshair"
+              title="Connect ECharts crosshair across all open comparison columns (GLOBAL_TIME_SYNC_GROUP)"
+              @click="syncCrosshair = !syncCrosshair"
               :class="[
-                'uppercase tracking-[0.04em] text-[9.5px]',
-                syncHorizonRebase ? 'text-accent-text' : 'text-ink-muted',
+                'px-2 py-0.5 border font-mono text-[10px] inline-flex items-center gap-1.5 transition cursor-pointer select-none',
+                syncCrosshair
+                  ? 'bg-subtle border-accent text-ink-primary font-semibold'
+                  : 'bg-elevated border-hairline text-ink-muted hover:border-strong hover:text-ink-primary',
               ]"
             >
-              {{ syncHorizonRebase ? 'ON' : 'OFF' }}
-            </span>
-            <span>Sync Horizon &amp; Rebase</span>
-          </button>
+              <span
+                :class="[
+                  'uppercase tracking-[0.04em] text-[9.5px]',
+                  syncCrosshair ? 'text-accent-text' : 'text-ink-muted',
+                ]"
+              >
+                {{ syncCrosshair ? 'ON' : 'OFF' }}
+              </span>
+              <span>Sync Crosshair</span>
+            </button>
+
+            <button
+              type="button"
+              :aria-pressed="syncHorizonRebase"
+              title="Broadcast 5Y/10Y/Max horizon and Rebase to 100 toggles across open comparison columns"
+              @click="syncHorizonRebase = !syncHorizonRebase"
+              :class="[
+                'px-2 py-0.5 border font-mono text-[10px] inline-flex items-center gap-1.5 transition cursor-pointer select-none',
+                syncHorizonRebase
+                  ? 'bg-subtle border-accent text-ink-primary font-semibold'
+                  : 'bg-elevated border-hairline text-ink-muted hover:border-strong hover:text-ink-primary',
+              ]"
+            >
+              <span
+                :class="[
+                  'uppercase tracking-[0.04em] text-[9.5px]',
+                  syncHorizonRebase ? 'text-accent-text' : 'text-ink-muted',
+                ]"
+              >
+                {{ syncHorizonRebase ? 'ON' : 'OFF' }}
+              </span>
+              <span>Sync Horizon &amp; Rebase</span>
+            </button>
+
+            <button
+              type="button"
+              :aria-pressed="lockYScale"
+              title="Lock primary Y-axis scale across columns for matching chart panels & units (with 5% headroom)"
+              @click="lockYScale = !lockYScale"
+              :class="[
+                'px-2 py-0.5 border font-mono text-[10px] inline-flex items-center gap-1.5 transition cursor-pointer select-none',
+                lockYScale
+                  ? 'bg-subtle border-accent text-ink-primary font-semibold'
+                  : 'bg-elevated border-hairline text-ink-muted hover:border-strong hover:text-ink-primary',
+              ]"
+            >
+              <span
+                :class="[
+                  'uppercase tracking-[0.04em] text-[9.5px]',
+                  lockYScale ? 'text-accent-text' : 'text-ink-muted',
+                ]"
+              >
+                {{ lockYScale ? 'ON' : 'OFF' }}
+              </span>
+              <span>Lock Y</span>
+            </button>
+          </template>
         </div>
       </div>
 
@@ -1173,6 +1625,10 @@ onBeforeUnmount(() => {
               :executing-playbook-id="col.executingPlaybookId"
               :matched-playbook="getColumnMatchedPlaybook(col)"
               :column-country="col.country"
+              :column-peers="getEffectiveColumnPeers(col)"
+              :column-params="col.params"
+              :initial-params-open="col.initialParamsOpen"
+              :y-axis-domains-by-chart-index="sharedYDomainsByColId[col.id]"
               :column-horizon="col.horizon"
               :lang="playbookLang"
               :cache-header="col.reportId ? reportCacheHeaders[col.reportId] ?? null : null"
@@ -1186,6 +1642,7 @@ onBeforeUnmount(() => {
               @activate="activateColumn(col.id, false)"
               @close="closeColumn(col.id)"
               @duplicate-compare="addComparisonColumn({ afterColumnId: col.id })"
+              @spec-diff="handleSpecDiffColumn(col)"
               @refresh-playbook="refreshColumnPlaybook(col)"
               @retry-load="col.reportId && selectReportForColumn(col, col.reportId, true)"
               @broadcast-chart-view="(payload) => handleBroadcastChartView(col.id, payload)"
@@ -1206,11 +1663,15 @@ onBeforeUnmount(() => {
                   playbook,
                   country,
                   horizon,
+                  peers,
+                  params,
                 }: {
                   playbook: PlaybookInfo
                   country?: SovereignCountryCode
                   horizon?: PlaybookHorizonCode
-                }) => launchPlaybookForColumn(col, playbook, { country, horizon })
+                  peers?: SovereignCountryCode[]
+                  params?: Record<string, PlaybookParamValue>
+                }) => launchPlaybookForColumn(col, playbook, { country, horizon, peers, params })
               "
               @drilldown-playbook="
                 ({
@@ -1254,6 +1715,15 @@ onBeforeUnmount(() => {
           </svg>
         </button>
       </div>
+
+      <!-- Inline 0-LLM Series Algebra f(x) Modal -->
+      <FormulaEvalModal
+        v-if="formulaModalOpen"
+        :open="formulaModalOpen"
+        :default-country="selectedCountry"
+        :lang="playbookLang"
+        @close="formulaModalOpen = false"
+      />
     </main>
   </div>
 </template>

@@ -1,5 +1,6 @@
 import {
   FALLBACK_PLAYBOOKS,
+  enrichPlaybookWithFallbacks,
   type PlaybookHorizonCode,
   type PlaybookInfo,
 } from '@/api/playbooks'
@@ -152,7 +153,7 @@ export function mergePlaybooksMap(playbooks: readonly PlaybookInfo[]): Map<strin
     map.set(pb.id, pb)
   }
   for (const pb of playbooks) {
-    map.set(pb.id, pb)
+    map.set(pb.id, enrichPlaybookWithFallbacks(pb))
   }
   return map
 }

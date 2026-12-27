@@ -4,11 +4,11 @@
 
 | Путь | Имя | Компонент | Назначение |
 | :--- | :--- | :--- | :--- |
-| `/` (`/desk` redirect) | `desk` | `MacroDeskView.vue` | Мультиколоночный рабочий стол `0-LLM` плейбуков `M0`–`M12` (`?s=...`, `?playbook=...`, `?report=...`, `Sync Crosshair`, `Sync Horizon & Rebase`). |
+| `/` (`/desk` redirect) | `desk` | `MacroDeskView.vue` | Мультиколоночный рабочий стол `0-LLM` плейбуков `M0`–`M12` (`?s=...` с сохранением `peers`/`params`, `Sync Crosshair`, `Sync Horizon & Rebase`, `Lock Y`, мульти-пиры, `Model Parameters` + `Spec Diff A/B`, модалка `f(x) Series Algebra`). |
 | `/dossier` | `dossier` | `DossierView.vue` | Broadsheet-сборка закреплённых графиков и цитат ЦБ (`useDossier.ts`), экспорт в Print / Markdown / единый `.py`-скрипт `MacroClient`. |
 | `/feed` | `feed` | `FeedView.vue` | Лента 8 институциональных источников ЦБ (`ECB`, `Fed`, `BIS`, `CNB`, `OECD`, `BoE`, `SNB`, `NBP`) с бейджами стран, 1-click переходом в `M0`–`M12` и `Pin to Dossier`. |
-| `/reference` | `reference` | `ReferenceView.vue` | 4-вкладочный справочник (`Concepts` с `Copy Python`, `Playbooks`, `Coverage Matrix 25×12`, `Models & Tests` + 8 анти-паттернов). |
-| `/usage` | `usage` | `UsageView.vue` | Панель `Ops`: свежесть и лимиты 17 коннекторов, `FREQUENCY_TTLS`, S3-кэш + винтажи + надёжность навыков (`/api/ops/freshness`, `/api/cache/stats`) и вторичный бюджет токенов (`/api/usage`). |
+| `/reference` | `reference` | `ReferenceView.vue` | 4-вкладочный справочник (`Concepts` с `Copy Python`, `Playbooks`, `Coverage Matrix 25×12`, `Models & Tests` с 16 паспортами моделей/тестов включая Wave 2 `SVAR`, `LP-IRF`, `GLP BVAR`, `Bai-Perron`, `Toda-Yamamoto/Romano-Wolf` + 8 анти-паттернов). |
+| `/usage` | `usage` | `UsageView.vue` | Панель `Ops`: свежесть и лимиты 18 коннекторов (включая `nbp`), `FREQUENCY_TTLS`, S3-кэш + винтажи + надёжность навыков (`/api/ops/freshness`, `/api/cache/stats`) и вторичный бюджет токенов (`/api/usage`). |
 | `/:pathMatch(.*)*` | `not-found` | `NotFoundView.vue` | Карточка 404. |
 
 - **Верхняя панель (`App.vue`, `h-11` / `44px`):** двухзонная однорядная навигация — `<MacroleakBrand>` + аналитическая зона (`Workbench`, `Dossier [N]`) │ `1px` разделитель │ потоки и атлас (`Feed`, `Reference`); справа переключатель темы (`Light` / `Dark`) и `Ops` (`/usage`).
@@ -32,7 +32,7 @@
 
 ## 3. Графический стек и экспорт
 
-- **ECharts 6 (`src/charts/echarts/`):** `buildOption.ts` (`prepareChartForView`, `buildChartOption`), кастомные серии `customSeries.ts` (`macroBandRibbon`, `macroDifferenceRibbon`), календарный `timeAxis.ts` + кросс-частотная синхронизация курсора (`matchCalendarCategoryIndex`, `GLOBAL_TIME_SYNC_GROUP`), `smartTooltip.ts` (`FACT`/`FORECAST`, `▲`/`▼`, спред), `visualCues.ts` (опциональный слой `Cues`), `howToRead.ts`.
+- **ECharts 6 (`src/charts/echarts/`):** `buildOption.ts` (`prepareChartForView`, `buildChartOption`, `computeCartesianAxis0RawExtent`, `yAxisDomainOverride`), кастомные серии `customSeries.ts` (`macroBandRibbon`, концентрические веера `fan_chart` `50/80/95%`, `macroDifferenceRibbon`, бухгалтерский мост `macroWaterfallBridge` со ступенчатыми коннекторами), календарный `timeAxis.ts` + кросс-частотная синхронизация курсора (`matchCalendarCategoryIndex`, `GLOBAL_TIME_SYNC_GROUP`), `smartTooltip.ts` (`FACT`/`FORECAST`, интервалы веера `50/80/95%`, `▲`/`▼`, спред), `visualCues.ts` (опциональный слой `Cues`), `howToRead.ts`.
 - **Observable Plot SVG (`ObservablePlotChart.vue`):** режимы `plot_standard`, `plot_difference`, `plot_facets`, `plot_irf` (блокируется через `plotCompat.ts` для heatmap/scatter/незаслоённой правой оси).
 - **`ChartLayersControl.vue`:** вертикальная `28px` рельса (`layout="rail"`) или горизонтальная панель в `ChartLightboxModal.vue`; пресеты (`Clean`, `Dispersion`, `Stationarity Dual-View`, `Vol & Drawdown`, `Full Diagnostics`), `Rebase to 100`, `2-Line Spread Shading`, взаимное исключение правой оси (`y_axis_index === 1`), `EC`/`SVG`, `5Y/10Y/Max`.
 - **Экспорт:** `PNG 2×`, `SVG Vector` (с заголовком и источником), `CSV` (UTF-8 BOM `\uFEFF`, уважает zoom/rebase/видимые слои) — скачивание и копирование в буфер.
@@ -42,4 +42,5 @@
 ## 4. Реализованные в Wave 1 возможности и точки для Wave 2–3
 
 1. **Закрыто в Wave 1:** вывод `ChartPayload.python_snippet` (`ChartLightboxModal`, меню `[↓]`, `ReportLineagePanel`, `DossierView`), подключение `auditPlaybookReport()` (`Deterministic 0-LLM` / `Editorial`), `Sync Crosshair` + `Sync Horizon & Rebase` (со строгой проверкой единой базовой даты `commonBaseIdx >= 0` для `Rebase 100` и синхронизацией `panel_group`), удаление мёртвого кода `draft`/`submit`, 19-польный `SeriesDiagnosticSummary` с `(ct)` `p-values` для `Trend I(0)` и границами KPSS (`≤0.01`/`≥0.10`), вкладка `/dossier`, 4-вкладочный `ReferenceView` (`Coverage Matrix`, `Models & Tests`), обогащённый `FeedView` и `Ops`-панель.
-2. **Следующие этапы (Wave 2–3):** UI выбора произвольной `Peers`-корзины и `Model Parameters` в `ReportColumn.vue`, кастомные графики `fan_chart` (`50/80/95%`) и `waterfall`, 4-панельная графика остатков (`ACF/PACF`, `Q-Q`, `CUSUM`), а также новые специализированные вкладки `/countries`, `/models`, `/lab`.
+2. **Закрыто в Wave 2:** мульти-селектор корзины `Peers` (`M0/M8/M11/M12`) с региональными пресетами, полоса `Model Parameters` (`M2/M6/M7/M10`) + 1-кликовый `Spec Diff (A/B)`, горизонто-зависимый замок шкалы `Lock Y` между колонками, сохранение `peers` и `params` в `?s=`, кастомные ECharts-серии `fan_chart` (`50/80/95%`) и `waterfall`, модальное окно `FormulaEvalModal.vue` (`f(x) Series Algebra` поверх `POST /api/workbench/evaluate`) и расширение `econometricReference.ts` до 16 паспортов моделей/тестов.
+3. **Следующие этапы (Wave 3):** выделенные специализированные вкладки `/countries` (`CountryDossierView.vue`), `/models` (`ModelLabView.vue`), `/lab` (`HypothesisLabView.vue` с леджером `Holm/BH/Romano-Wolf` и треугольниками винтажных ревизий), а также 4-панельная диагностика остатков (`Residuals / ACF / Q-Q / CUSUM`).

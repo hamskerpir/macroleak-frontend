@@ -8,13 +8,19 @@ import type {
   ChartLayerMeta,
   ChartPayload,
   ChartSeries,
+  ChartSeriesRole,
   SeriesDiagnosticSummary,
 } from '@/api/reports'
 import {
   buildBandRibbonCustomSeries,
   buildDifferenceRibbonCustomSeries,
+  buildWaterfallCustomSeries,
+  computeWaterfallBridgeSteps,
   resolveBandStyle,
+  resolveFanBandStyle,
   resolveSpreadPolarityPalette,
+  type FanQuantileLevel,
+  type WaterfallBridgeStep,
 } from '@/charts/echarts/customSeries'
 import {
   buildContinuousTimeAxisMapping,
@@ -28,10 +34,13 @@ import {
   resolveNearestTimeIndex,
 } from '@/charts/echarts/timeAxis'
 import {
+  buildFanConfidenceTooltipHtml,
   buildSmartAxisTooltipInsightHtml,
   buildSmartScatterInsightHtml,
+  buildWaterfallStepTooltipHtml,
   formatForecastHeaderTag,
   formatSeriesPrevStepDeltaHtml,
+  type FanTooltipQuantilePair,
   type ScatterStepPoint,
 } from '@/charts/echarts/smartTooltip'
 
@@ -66,7 +75,33 @@ export const STACKED_CONTRIB_PALETTE = [
 export const NET_OVERLAY_LINE_COLORS = ['#1c1c1c', '#c84b31', '#6d4c94', '#1f5aa6'] as const
 export const OVERLAY_PALETTE = ['#7c3aed', '#d97706', '#0f766e', '#be185d'] as const
 
+const FAN_ROLE_SET = new Set<string>([
+  'fan_95_upper',
+  'fan_95_lower',
+  'fan_80_upper',
+  'fan_80_lower',
+  'fan_50_upper',
+  'fan_50_lower',
+])
+
+export function isFanRole(role?: ChartSeriesRole | string | null): boolean {
+  return Boolean(role && FAN_ROLE_SET.has(role))
+}
+
+export function isFanChartPayload(chart: ChartPayload): boolean {
+  return (
+    chart.renderer_hint === 'fan_chart' || chart.series.some((s) => isFanRole(s.role))
+  )
+}
+
+export function isWaterfallChartPayload(chart: ChartPayload): boolean {
+  return (
+    chart.renderer_hint === 'waterfall' || chart.series.some((s) => Boolean(s.waterfall_role))
+  )
+}
+
 export function isPrimarySeries(s: ChartSeries): boolean {
+  if (isFanRole(s.role)) return false
   return s.role === 'primary' || (!s.role && !s.layer_id)
 }
 
@@ -104,7 +139,13 @@ export function resolveOverlaySeriesColor(s: ChartSeries, fallbackIdx: number): 
 }
 
 export function canSpreadFillChart(chart: ChartPayload): boolean {
-  if (isScatterChartPayload(chart) || isHeatmapChartPayload(chart)) return false
+  if (
+    isScatterChartPayload(chart) ||
+    isHeatmapChartPayload(chart) ||
+    isWaterfallChartPayload(chart)
+  ) {
+    return false
+  }
   const primaries = chart.series.filter(isPrimarySeries)
   const hasStackedOrBar = primaries.some(
     (s) => (s.type || chart.chart_type) === 'bar' || Boolean(s.stack_group),
@@ -199,7 +240,14 @@ export function canRebaseChart(
   diagnosticsSummary: SeriesDiagnosticSummary[] = [],
   horizon: ChartHorizonPreset = 'MAX',
 ): boolean {
-  if (isScatterChartPayload(chart) || isHeatmapChartPayload(chart)) return false
+  if (
+    isScatterChartPayload(chart) ||
+    isHeatmapChartPayload(chart) ||
+    isFanChartPayload(chart) ||
+    isWaterfallChartPayload(chart)
+  ) {
+    return false
+  }
   if (chart.transform !== 'level' && chart.transform !== 'index_100') return false
 
   const hasSecondaryAxis =
@@ -700,11 +748,17 @@ export function computeSmartYAxisBounds(
   }
 }
 
+export interface YAxisDomainOverride {
+  min: number
+  max: number
+}
+
 export interface BuildChartOptionParams {
   spreadFill?: boolean
   isLightbox?: boolean
   showCues?: boolean
   themeMode?: MacroleakThemeMode
+  yAxisDomainOverride?: YAxisDomainOverride | null
 }
 
 function unwrapTooltipYValue(raw: unknown, useTimeAxis: boolean): number | null {
@@ -770,14 +824,22 @@ function buildCoreChartOption(
   }
 
   const visibleSeries = chart.series.filter(
-    (s) => isPrimarySeries(s) || (Boolean(s.layer_id) && activeSet.has(s.layer_id!)),
+    (s) =>
+      isPrimarySeries(s) ||
+      (isFanRole(s.role) && (!s.layer_id || activeSet.has(s.layer_id))) ||
+      (Boolean(s.waterfall_role) && (!s.layer_id || activeSet.has(s.layer_id))) ||
+      (Boolean(s.layer_id) && activeSet.has(s.layer_id!)),
   )
   const visibleAnnotations: ChartAnnotation[] = (chart.annotations ?? []).filter(
     (a) => (!a.cue_only || Boolean(opts.showCues)) && (!a.layer_id || activeSet.has(a.layer_id)),
   )
 
   const legendEligibleSeries = visibleSeries.filter(
-    (s) => s.role !== 'band_upper' && s.role !== 'band_lower' && s.role !== 'baseline',
+    (s) =>
+      s.role !== 'band_upper' &&
+      s.role !== 'band_lower' &&
+      s.role !== 'baseline' &&
+      !isFanRole(s.role),
   )
   const legendData = legendEligibleSeries.map((s) => s.name)
   const isMultiSeries = legendEligibleSeries.length > 1
@@ -1427,29 +1489,77 @@ function buildCoreChartOption(
 
   // =========================================================================
   // ARCHETYPES B/C/D: Continuous `xAxis: { type: 'time' }` for Calendar ISO
-  // Periods & `type: 'category'` for Discrete / IRF (`h=0..12`) Horizons
+  // Periods & `type: 'category'` for Discrete / IRF (`h=0..12`) / Waterfall
   // =========================================================================
-  const timeMapping = buildContinuousTimeAxisMapping(chart.categories)
-  const useTimeAxis = timeMapping.enabled
+  const isWaterfallChart = isWaterfallChartPayload(chart)
+  const hasExplicitWaterfallRoles = visibleSeries.some((s) => Boolean(s.waterfall_role))
+  const waterfallInputSeries = isWaterfallChart
+    ? hasExplicitWaterfallRoles
+      ? visibleSeries.filter((s) => Boolean(s.waterfall_role))
+      : visibleSeries.filter(isPrimarySeries)
+    : []
+  const waterfallPlan =
+    isWaterfallChart && waterfallInputSeries.length > 0
+      ? computeWaterfallBridgeSteps(chart.categories, waterfallInputSeries)
+      : null
+  const effectiveCategories = waterfallPlan ? waterfallPlan.categories : chart.categories
+
+  const timeMapping = buildContinuousTimeAxisMapping(effectiveCategories)
+  const useTimeAxis = !isWaterfallChart && timeMapping.enabled
   const xCoords: number[] = useTimeAxis
     ? timeMapping.timestamps
-    : chart.categories.map((_, i) => i)
+    : effectiveCategories.map((_, i) => i)
 
   const hasBar =
+    Boolean(waterfallPlan) ||
     (chart.chart_type === 'bar' && visibleSeries.some((s) => !s.type || s.type === 'bar')) ||
     visibleSeries.some(
-      (s) => s.type === 'bar' && s.role !== 'band_upper' && s.role !== 'band_lower',
+      (s) =>
+        s.type === 'bar' &&
+        s.role !== 'band_upper' &&
+        s.role !== 'band_lower' &&
+        !isFanRole(s.role),
     )
   const secondaryUnitTrimmed = resolveRightAxisUnit(chart, activeLayerIds)
-  const zoomable = isZoomable(chart)
+  const zoomable = !isWaterfallChart && isZoomable(chart)
 
   const hasRightAxis =
     visibleSeries.some((s) => s.y_axis_index === 1) ||
     visibleAnnotations.some((a) => a.y_axis_index === 1)
 
+  const waterfallConsumedSet = new Set<ChartSeries>(waterfallPlan ? waterfallInputSeries : [])
   const nonBandSeries = visibleSeries.filter(
-    (s) => s.role !== 'band_lower' && s.role !== 'band_upper',
+    (s) =>
+      s.role !== 'band_lower' &&
+      s.role !== 'band_upper' &&
+      !isFanRole(s.role) &&
+      !waterfallConsumedSet.has(s),
   )
+
+  // Detect Concentric Predictive Fan Quantile Pairs: (95%, 80%, 50%)
+  const fanLevelsOrdered: readonly FanQuantileLevel[] = [95, 80, 50]
+  const fanQuantilePairs: FanTooltipQuantilePair[] = []
+  for (const lvl of fanLevelsOrdered) {
+    const lowerRole = `fan_${lvl}_lower` as ChartSeriesRole
+    const upperRole = `fan_${lvl}_upper` as ChartSeriesRole
+    const loSeries = visibleSeries.find((s) => s.role === lowerRole)
+    const hiSeries = visibleSeries.find((s) => s.role === upperRole)
+    if (loSeries && hiSeries) {
+      fanQuantilePairs.push({ level: lvl, lower: loSeries, upper: hiSeries })
+    }
+  }
+  const hasFanBands = fanQuantilePairs.length > 0
+  const isDarkTheme = opts.themeMode === 'dark'
+  const fanLegendNames = [...fanQuantilePairs]
+    .sort((a, b) => a.level - b.level)
+    .map((p) => resolveFanBandStyle(p.level, isDarkTheme).label)
+  const fanLegendNameSet = new Set<string>(fanLegendNames)
+  for (const fanName of fanLegendNames) {
+    if (!legendData.includes(fanName)) {
+      legendData.push(fanName)
+    }
+  }
+  const showCartesianLegend = !waterfallPlan && (isMultiSeries || hasFanBands)
 
   const hasStackedBars = nonBandSeries.some(
     (s) => (s.type || chart.chart_type) === 'bar' && Boolean(s.stack_group),
@@ -1485,7 +1595,7 @@ function buildCoreChartOption(
 
   const hasAxisName = Boolean(unitTrimmed || (hasRightAxis && secondaryUnitTrimmed))
   const topPadding =
-    isMultiSeries || zoomable ? (hasAxisName ? 46 : 38) : hasAxisName ? 28 : 18
+    showCartesianLegend || zoomable ? (hasAxisName ? 46 : 38) : hasAxisName ? 28 : 18
   const bottomPadding = 12
   const rightPadding = showDirectEndLabels
     ? isLightbox
@@ -1551,6 +1661,26 @@ function buildCoreChartOption(
     )
   })
 
+  // 1a. Concentric Predictive Fan Bands (95% -> 80% -> 50% outer-to-inner, z: 2, 3, 4)
+  for (const fanPair of fanQuantilePairs) {
+    const fanStyle = resolveFanBandStyle(fanPair.level, isDarkTheme)
+    seriesYAxisByName.set(fanStyle.label, 0)
+    builtSeries.push(
+      buildBandRibbonCustomSeries({
+        key: `fan_${fanPair.level}`,
+        name: fanStyle.label,
+        yAxisIndex: 0,
+        xCoords,
+        lower: fanPair.lower.data,
+        upper: fanPair.upper.data,
+        fill: fanStyle.fill,
+        swatch: fanStyle.swatch,
+        z: fanStyle.z,
+        fanLevel: fanPair.level,
+      }),
+    )
+  }
+
   // 1b. Conditional 2-Line Spread Shading via ECharts 6 registered custom series
   const spreadSeriesA = spreadFillEnabled ? primaryAxis0Lines[0] : undefined
   const spreadSeriesB = spreadFillEnabled ? primaryAxis0Lines[1] : undefined
@@ -1568,7 +1698,7 @@ function buildCoreChartOption(
     )
   }
 
-  // 2. Build primary & overlay line/bar/area series
+  // 2. Build primary & overlay line/bar/area/waterfall series
   let overlayColorCounter = 0
   let stackedBarColorCounter = 0
   let netOverlayLineCounter = 0
@@ -1576,6 +1706,32 @@ function buildCoreChartOption(
   const hostIndexByAxis = new Map<number, number>()
   let minAxis0Primary = Infinity
   let maxAxis0Primary = -Infinity
+
+  const WATERFALL_SERIES_NAME = '__waterfall_bridge__'
+  const waterfallStepByIndex = new Map<number, WaterfallBridgeStep>()
+  if (waterfallPlan && waterfallPlan.steps.length > 0) {
+    for (const st of waterfallPlan.steps) {
+      waterfallStepByIndex.set(st.index, st)
+      if (st.valid) {
+        if (st.y0 < minAxis0Primary) minAxis0Primary = st.y0
+        if (st.y1 < minAxis0Primary) minAxis0Primary = st.y1
+        if (st.y0 > maxAxis0Primary) maxAxis0Primary = st.y0
+        if (st.y1 > maxAxis0Primary) maxAxis0Primary = st.y1
+      }
+    }
+    seriesYAxisByName.set(WATERFALL_SERIES_NAME, 0)
+    hostIndexByAxis.set(0, builtSeries.length)
+    builtSeries.push(
+      buildWaterfallCustomSeries({
+        name: WATERFALL_SERIES_NAME,
+        steps: waterfallPlan.steps,
+        spreadPolarity: chart.spread_polarity,
+        isDark: isDarkTheme,
+        isLightbox,
+        compactSuffix: extractCompactTickSuffix(unitTrimmed),
+      }),
+    )
+  }
 
   const mapSeriesScalarData = (arr: Array<number | null>) =>
     useTimeAxis
@@ -1658,7 +1814,7 @@ function buildCoreChartOption(
             value: useTimeAxis ? [timeMapping.timestamps[i] ?? 0, v] : v,
             itemStyle: {
               color: v !== null && v < 0 ? '#c84b31' : posColor,
-              borderRadius: v !== null && v < 0 ? [0, 0, 2, 2] : [2, 2, 0, 0],
+              borderRadius: 0,
             },
           })),
           barMaxWidth: isLightbox ? 44 : 36,
@@ -1679,7 +1835,7 @@ function buildCoreChartOption(
             color,
             borderColor: 'rgba(255,255,255,0.8)',
             borderWidth: 1,
-            borderRadius: v !== null && v < 0 ? [0, 0, 2, 2] : [2, 2, 0, 0],
+            borderRadius: 0,
           },
         })),
         barMaxWidth: isLightbox ? 32 : 26,
@@ -1689,8 +1845,8 @@ function buildCoreChartOption(
 
     const showPoints =
       isOverlaidNetLine
-        ? chart.categories.length <= 48
-        : isPrimarySeries(s) && chart.categories.length <= 24
+        ? effectiveCategories.length <= 48
+        : isPrimarySeries(s) && effectiveCategories.length <= 24
     const lineType =
       s.line_style ??
       (s.role === 'baseline'
@@ -1734,7 +1890,7 @@ function buildCoreChartOption(
       name: s.name,
       type: 'line',
       yAxisIndex,
-      z: isOverlaidNetLine ? 5 : isPrimarySeries(s) ? 3 : 2,
+      z: isOverlaidNetLine ? 6 : isPrimarySeries(s) ? (hasFanBands ? 6 : 3) : 2,
       data: mapSeriesScalarData(s.data),
       smooth: false,
       connectNulls: true,
@@ -1763,7 +1919,7 @@ function buildCoreChartOption(
           }
         : undefined,
       areaStyle:
-        effectiveType === 'area' && isPrimarySeries(s) && !spreadFillEnabled
+        effectiveType === 'area' && isPrimarySeries(s) && !spreadFillEnabled && !hasFanBands
           ? isMultiSeries
             ? { color, opacity: 0.16 }
             : {
@@ -1780,7 +1936,7 @@ function buildCoreChartOption(
   const crossesZeroOnAxis0 =
     Number.isFinite(minAxis0Primary) &&
     Number.isFinite(maxAxis0Primary) &&
-    ((minAxis0Primary < 0 && maxAxis0Primary > 0) || (hasBar && minAxis0Primary < 0))
+    ((minAxis0Primary < 0 && maxAxis0Primary > 0) || (hasBar && minAxis0Primary < 0) || Boolean(waterfallPlan))
 
   const hasExplicitZeroLine = visibleAnnotations.some(
     (a) =>
@@ -1805,7 +1961,7 @@ function buildCoreChartOption(
         ]
       : visibleAnnotations
 
-  const forecastSpan = resolveForecastBoundarySpan(chart.categories, chart.forecast_start)
+  const forecastSpan = resolveForecastBoundarySpan(effectiveCategories, chart.forecast_start)
 
   if ((effectiveAnnotations.length > 0 || forecastSpan !== null) && hostIndexByAxis.size > 0) {
     const fallbackHostIdx =
@@ -1923,6 +2079,7 @@ function buildCoreChartOption(
       const target = builtSeries[hostIdx] as
         | echarts.LineSeriesOption
         | echarts.BarSeriesOption
+        | echarts.CustomSeriesOption
         | undefined
       if (target) {
         target.markLine = {
@@ -1936,6 +2093,7 @@ function buildCoreChartOption(
       const target = builtSeries[hostIdx] as
         | echarts.LineSeriesOption
         | echarts.BarSeriesOption
+        | echarts.CustomSeriesOption
         | undefined
       if (target) {
         target.markArea = {
@@ -1953,11 +2111,32 @@ function buildCoreChartOption(
     let axisHasBar = false
     const stackedByGroup = new Map<string, ChartSeries[]>()
 
+    if (axisIdx === 0 && waterfallPlan && waterfallPlan.steps.length > 0) {
+      axisHasBar = true
+      minVal = 0
+      maxVal = 0
+      for (const st of waterfallPlan.steps) {
+        if (!st.valid) continue
+        if (st.y0 < minVal) minVal = st.y0
+        if (st.y1 < minVal) minVal = st.y1
+        if (st.y0 > maxVal) maxVal = st.y0
+        if (st.y1 > maxVal) maxVal = st.y1
+      }
+      const wfSpan = Math.max(Math.abs(maxVal - minVal), Math.abs(maxVal), 1)
+      if (maxVal > 0) maxVal += wfSpan * 0.08
+      if (minVal < 0) minVal -= wfSpan * 0.08
+    }
+
     for (const s of visibleSeries) {
+      if (waterfallConsumedSet.has(s)) continue
       const sAxis = s.y_axis_index === 1 ? 1 : 0
       if (sAxis !== axisIdx) continue
       const effType = s.type || chart.chart_type
-      const isBar = effType === 'bar' && s.role !== 'band_lower' && s.role !== 'band_upper'
+      const isBar =
+        effType === 'bar' &&
+        s.role !== 'band_lower' &&
+        s.role !== 'band_upper' &&
+        !isFanRole(s.role)
       if (isBar) {
         axisHasBar = true
         if (0 < minVal) minVal = 0
@@ -1978,7 +2157,7 @@ function buildCoreChartOption(
     }
 
     for (const groupSeries of stackedByGroup.values()) {
-      for (let i = 0; i < chart.categories.length; i += 1) {
+      for (let i = 0; i < effectiveCategories.length; i += 1) {
         let posSum = 0
         let negSum = 0
         for (const s of groupSeries) {
@@ -2035,7 +2214,16 @@ function buildCoreChartOption(
       )
     : null
 
+  const yOverride =
+    opts.yAxisDomainOverride &&
+    Number.isFinite(opts.yAxisDomainOverride.min) &&
+    Number.isFinite(opts.yAxisDomainOverride.max) &&
+    opts.yAxisDomainOverride.max > opts.yAxisDomainOverride.min
+      ? opts.yAxisDomainOverride
+      : null
+
   const dualZeroAligned =
+    !yOverride &&
     hasRightAxis &&
     smartBounds0 !== null &&
     smartBounds1 !== null &&
@@ -2063,27 +2251,32 @@ function buildCoreChartOption(
         align: 'left',
         padding: [0, 0, 0, 2],
       },
-      ...(dualZeroAligned
+      ...(yOverride
         ? {
-            min: dualZeroAligned.left.min,
-            max: dualZeroAligned.left.max,
-            interval: dualZeroAligned.left.step,
+            min: yOverride.min,
+            max: yOverride.max,
           }
-        : {
-            scale: !ext0.hasBar,
-            min: (extent: { min: number; max: number }) =>
-              computeSmartYAxisBounds(
-                ext0.hasBar ? Math.min(0, extent.min) : extent.min,
-                ext0.hasBar ? Math.max(0, extent.max) : extent.max,
-                explicitY0RefValues,
-              )?.min ?? extent.min,
-            max: (extent: { min: number; max: number }) =>
-              computeSmartYAxisBounds(
-                ext0.hasBar ? Math.min(0, extent.min) : extent.min,
-                ext0.hasBar ? Math.max(0, extent.max) : extent.max,
-                explicitY0RefValues,
-              )?.max ?? extent.max,
-          }),
+        : dualZeroAligned
+          ? {
+              min: dualZeroAligned.left.min,
+              max: dualZeroAligned.left.max,
+              interval: dualZeroAligned.left.step,
+            }
+          : {
+              scale: !ext0.hasBar,
+              min: (extent: { min: number; max: number }) =>
+                computeSmartYAxisBounds(
+                  ext0.hasBar ? Math.min(0, extent.min) : extent.min,
+                  ext0.hasBar ? Math.max(0, extent.max) : extent.max,
+                  explicitY0RefValues,
+                )?.min ?? extent.min,
+              max: (extent: { min: number; max: number }) =>
+                computeSmartYAxisBounds(
+                  ext0.hasBar ? Math.min(0, extent.min) : extent.min,
+                  ext0.hasBar ? Math.max(0, extent.max) : extent.max,
+                  explicitY0RefValues,
+                )?.max ?? extent.max,
+            }),
       axisLine: { show: false },
       axisTick: { show: false },
       splitLine: { lineStyle: { color: '#efefed' } },
@@ -2158,16 +2351,16 @@ function buildCoreChartOption(
       }
     : {
         type: 'category',
-        data: chart.categories,
+        data: effectiveCategories,
         boundaryGap: hasBar,
         axisLine: { lineStyle: { color: '#d9d9d6' } },
         axisTick: { show: false },
-        axisLabel: { ...font, hideOverlap: true, width: 96, overflow: 'truncate' },
+        axisLabel: { ...font, hideOverlap: true, width: 108, overflow: 'truncate' },
         splitLine: { show: false },
       }
 
   const formatSeriesAxisLabel = (name: string): string => {
-    if (!hasRightAxis || /\([LR]\)\s*$/i.test(name)) return name
+    if (!hasRightAxis || fanLegendNameSet.has(name) || /\([LR]\)\s*$/i.test(name)) return name
     const axisSide = (seriesYAxisByName.get(name) ?? 0) === 1 ? 'R' : 'L'
     return `${name} (${axisSide})`
   }
@@ -2181,7 +2374,7 @@ function buildCoreChartOption(
       bottom: bottomPadding,
       containLabel: true,
     },
-    legend: isMultiSeries
+    legend: showCartesianLegend
       ? {
           show: true,
           data: legendData,
@@ -2189,7 +2382,7 @@ function buildCoreChartOption(
           top: 6,
           left: 8,
           right: zoomable ? 72 : 8,
-          icon: 'roundRect',
+          icon: 'rect',
           itemWidth: 12,
           itemHeight: 8,
           formatter: hasRightAxis ? (name: string) => formatSeriesAxisLabel(name) : undefined,
@@ -2246,7 +2439,7 @@ function buildCoreChartOption(
       trigger: 'axis',
       confine: true,
       axisPointer: {
-        type: 'line',
+        type: waterfallPlan ? 'shadow' : 'line',
         lineStyle: {
           color: '#8c8c88',
           width: 1,
@@ -2273,11 +2466,25 @@ function buildCoreChartOption(
         if (useTimeAxis) {
           const ts = unwrapTooltipXTimestamp(first.value, first.axisValue)
           if (ts !== null) {
-            headerRaw = formatTooltipTimestamp(ts, timeMapping, chart.categories)
+            headerRaw = formatTooltipTimestamp(ts, timeMapping, effectiveCategories)
             const resolvedIdx = resolveNearestTimeIndex(ts, timeMapping)
             if (resolvedIdx >= 0) {
               dataIdx = resolvedIdx
             }
+          }
+        } else if (dataIdx < 0 && headerRaw) {
+          dataIdx = effectiveCategories.indexOf(headerRaw)
+        }
+
+        if (waterfallPlan && dataIdx >= 0) {
+          const wfStep = waterfallStepByIndex.get(dataIdx)
+          if (wfStep && wfStep.valid) {
+            return buildWaterfallStepTooltipHtml(
+              chart,
+              wfStep,
+              unitTrimmed,
+              formatAxisValueWithUnit,
+            )
           }
         }
 
@@ -2298,7 +2505,15 @@ function buildCoreChartOption(
             value?: unknown
           }
           const sName = item.seriesName ?? ''
-          if (!sName || sName.startsWith('__band__') || sName === '__spread_fill__') continue
+          if (
+            !sName ||
+            sName.startsWith('__band__') ||
+            sName === '__spread_fill__' ||
+            sName === WATERFALL_SERIES_NAME ||
+            fanLegendNameSet.has(sName)
+          ) {
+            continue
+          }
 
           const yVal = unwrapTooltipYValue(item.value, useTimeAxis)
           const yAxisIdx = seriesYAxisByName.get(sName) ?? 0
@@ -2324,6 +2539,17 @@ function buildCoreChartOption(
           )
         }
 
+        if (dataIdx >= 0 && fanQuantilePairs.length > 0) {
+          const fanSummaryHtml = buildFanConfidenceTooltipHtml(
+            fanQuantilePairs,
+            dataIdx,
+            extractCompactTickSuffix(unitTrimmed),
+          )
+          if (fanSummaryHtml) {
+            lines.push(fanSummaryHtml)
+          }
+        }
+
         if (dataIdx >= 0 && spreadSeriesA && spreadSeriesB) {
           const va = spreadSeriesA.data[dataIdx]
           const vb = spreadSeriesB.data[dataIdx]
@@ -2342,7 +2568,7 @@ function buildCoreChartOption(
             const spreadText = `${diffSign}${formatAxisValueWithUnit(diff, unitTrimmed)}`
             lines.push(
               `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;line-height:1.45;margin-top:2px;padding-top:2px;border-top:1px solid #efefed;color:${diffColor}">` +
-                `<span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${diffSwatch};margin-right:6px"></span>Spread (A − B)</span>` +
+                `<span><span style="display:inline-block;width:8px;height:8px;border-radius:0;background:${diffSwatch};margin-right:6px"></span>Spread (A − B)</span>` +
                 `<span style="font-family:'IBM Plex Mono',monospace;font-weight:600">${escapeHtml(spreadText)}</span>` +
                 `</div>`,
             )
@@ -2378,7 +2604,7 @@ function buildCoreChartOption(
               const swatchColor = bandSwatchByKey.get(band.key) ?? 'rgba(31,90,166,0.45)'
               lines.push(
                 `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;line-height:1.45;color:#4a4a48">` +
-                  `<span><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${swatchColor};margin-right:6px"></span>${escapeHtml(band.label)}</span>` +
+                  `<span><span style="display:inline-block;width:8px;height:8px;border-radius:0;background:${swatchColor};margin-right:6px"></span>${escapeHtml(band.label)}</span>` +
                   `<span style="font-family:'IBM Plex Mono',monospace;font-weight:500">${escapeHtml(rangeText)}</span>` +
                   `</div>`,
               )
@@ -2395,10 +2621,110 @@ function buildCoreChartOption(
   }
 }
 
+export interface CartesianAxis0Extent {
+  min: number
+  max: number
+  includesZeroAnchor: boolean
+}
+
+export function computeCartesianAxis0RawExtent(
+  chart: ChartPayload,
+  activeLayerIds: string[] = [],
+): CartesianAxis0Extent | null {
+  if (isScatterChartPayload(chart) || isHeatmapChartPayload(chart)) {
+    return null
+  }
+  const activeSet = new Set(activeLayerIds.length > 0 ? activeLayerIds : (chart.default_visible_layers ?? []))
+  const visible = chart.series.filter(
+    (s) =>
+      (s.y_axis_index ?? 0) === 0 &&
+      (isPrimarySeries(s) ||
+        (isFanRole(s.role) && (!s.layer_id || activeSet.has(s.layer_id))) ||
+        (Boolean(s.waterfall_role) && (!s.layer_id || activeSet.has(s.layer_id))) ||
+        ((s.role === 'band_lower' || s.role === 'band_upper') &&
+          (!s.layer_id || activeSet.has(s.layer_id))) ||
+        (Boolean(s.layer_id) && activeSet.has(s.layer_id!))),
+  )
+  if (visible.length === 0) return null
+
+  let minVal = Infinity
+  let maxVal = -Infinity
+  let includesZeroAnchor = false
+
+  if (isWaterfallChartPayload(chart)) {
+    const hasRoles = visible.some((s) => Boolean(s.waterfall_role))
+    const wfInputs = hasRoles ? visible.filter((s) => Boolean(s.waterfall_role)) : visible.filter(isPrimarySeries)
+    const wf = computeWaterfallBridgeSteps(chart.categories, wfInputs)
+    if (wf.steps.some((st) => st.valid)) {
+      includesZeroAnchor = true
+      minVal = 0
+      maxVal = 0
+      for (const st of wf.steps) {
+        if (!st.valid) continue
+        if (st.y0 < minVal) minVal = st.y0
+        if (st.y1 < minVal) minVal = st.y1
+        if (st.y0 > maxVal) maxVal = st.y0
+        if (st.y1 > maxVal) maxVal = st.y1
+      }
+      const wfSpan = Math.max(Math.abs(maxVal - minVal), Math.abs(maxVal), 1)
+      if (maxVal > 0) maxVal += wfSpan * 0.08
+      if (minVal < 0) minVal -= wfSpan * 0.08
+      return { min: minVal, max: maxVal, includesZeroAnchor }
+    }
+  }
+
+  const stackedByGroup = new Map<string, ChartSeries[]>()
+  for (const s of visible) {
+    const effType = s.type || chart.chart_type
+    const isBar =
+      effType === 'bar' &&
+      s.role !== 'band_lower' &&
+      s.role !== 'band_upper' &&
+      !isFanRole(s.role)
+    if (isBar) {
+      includesZeroAnchor = true
+      if (0 < minVal) minVal = 0
+      if (0 > maxVal) maxVal = 0
+      if (s.stack_group) {
+        const list = stackedByGroup.get(s.stack_group) ?? []
+        list.push(s)
+        stackedByGroup.set(s.stack_group, list)
+        continue
+      }
+    }
+    for (const v of s.data) {
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        if (v < minVal) minVal = v
+        if (v > maxVal) maxVal = v
+      }
+    }
+  }
+
+  for (const groupSeries of stackedByGroup.values()) {
+    for (let i = 0; i < chart.categories.length; i += 1) {
+      let posSum = 0
+      let negSum = 0
+      for (const s of groupSeries) {
+        const v = s.data[i]
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          if (v >= 0) posSum += v
+          else negSum += v
+        }
+      }
+      if (posSum > maxVal) maxVal = posSum
+      if (negSum < minVal) minVal = negSum
+    }
+  }
+
+  if (!Number.isFinite(minVal) || !Number.isFinite(maxVal)) return null
+  return { min: minVal, max: maxVal, includesZeroAnchor }
+}
+
 export function isTimeSeriesSyncEligible(chart: ChartPayload): boolean {
   return (
     !isScatterChartPayload(chart) &&
     !isHeatmapChartPayload(chart) &&
+    !isWaterfallChartPayload(chart) &&
     (chart.chart_type === 'line' || chart.chart_type === 'bar' || chart.chart_type === 'area') &&
     chart.categories.length >= 2
   )

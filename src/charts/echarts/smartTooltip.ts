@@ -1,5 +1,9 @@
 import type { ChartPayload, ChartSeries } from '@/api/reports'
-import { resolveSpreadPolarityPalette } from '@/charts/echarts/customSeries'
+import {
+  resolveSpreadPolarityPalette,
+  type FanQuantileLevel,
+  type WaterfallBridgeStep,
+} from '@/charts/echarts/customSeries'
 
 function escapeHtml(raw: string): string {
   return raw
@@ -443,4 +447,100 @@ export function buildSmartScatterInsightHtml(
   }
 
   return lines.join('')
+}
+
+export interface FanTooltipQuantilePair {
+  level: FanQuantileLevel
+  lower: ChartSeries
+  upper: ChartSeries
+}
+
+function formatFanBoundNumber(val: number): string {
+  const abs = Math.abs(val)
+  if (abs >= 1000) return val.toFixed(0)
+  if (abs >= 100) return val.toFixed(1)
+  return val.toFixed(2)
+}
+
+export function buildFanConfidenceTooltipHtml(
+  pairs: FanTooltipQuantilePair[],
+  dataIdx: number,
+  compactSuffix = '',
+): string {
+  if (dataIdx < 0 || pairs.length === 0) return ''
+  const ordered = [...pairs].sort((a, b) => a.level - b.level)
+  const segments: string[] = []
+
+  for (const pair of ordered) {
+    const lo = pair.lower.data[dataIdx]
+    const hi = pair.upper.data[dataIdx]
+    if (
+      typeof lo === 'number' &&
+      Number.isFinite(lo) &&
+      typeof hi === 'number' &&
+      Number.isFinite(hi)
+    ) {
+      const loMin = Math.min(lo, hi)
+      const hiMax = Math.max(lo, hi)
+      segments.push(
+        `${pair.level}%: [${formatFanBoundNumber(loMin)}${compactSuffix} .. ${formatFanBoundNumber(hiMax)}${compactSuffix}]`,
+      )
+    }
+  }
+
+  if (segments.length === 0) return ''
+  return (
+    `<div style="font-family:'IBM Plex Mono',monospace;font-size:10.5px;font-variant-numeric:tabular-nums;color:#4a4a48;line-height:1.45;margin-top:4px;padding-top:4px;border-top:1px solid #efefed">` +
+    `${escapeHtml(segments.join(' · '))}` +
+    `</div>`
+  )
+}
+
+export function buildWaterfallStepTooltipHtml(
+  chart: ChartPayload,
+  step: WaterfallBridgeStep,
+  unitTrimmed: string,
+  formatValue: (val: number, unit: string) => string,
+): string {
+  if (!step.valid) return ''
+  const ru = isRussianChart(chart)
+  const roleLabel =
+    step.role === 'start'
+      ? ru
+        ? 'БАЗА'
+        : 'START'
+      : step.role === 'delta'
+        ? ru
+          ? 'ВКЛАД (Δ)'
+          : 'DELTA (Δ)'
+        : step.role === 'subtotal'
+          ? ru
+            ? 'ПРОМЕЖУТОЧНЫЙ'
+            : 'SUBTOTAL'
+          : ru
+            ? 'ИТОГ'
+            : 'TOTAL'
+
+  const raw = step.rawValue ?? step.y1
+  const valSign = step.role === 'delta' && raw > 0 ? '+' : ''
+  const stepText = `${valSign}${formatValue(raw, unitTrimmed)}`
+  const bridgeText =
+    step.role === 'delta'
+      ? `${formatValue(step.prevRunningTotal, unitTrimmed)} → ${formatValue(step.runningTotal, unitTrimmed)}`
+      : formatValue(step.runningTotal, unitTrimmed)
+
+  return (
+    `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-weight:600;margin-bottom:4px;color:#1c1c1c">` +
+    `<span>${escapeHtml(step.category)}</span>` +
+    `<span style="font-family:'IBM Plex Mono',monospace;font-size:9.5px;padding:1px 4px;background:#f2f2f0;color:#52524e">${escapeHtml(roleLabel)}</span>` +
+    `</div>` +
+    `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;line-height:1.5">` +
+    `<span style="color:#6b6b68">${step.role === 'delta' ? (ru ? 'Изменение' : 'Step contribution') : ru ? 'Уровень' : 'Anchored level'}</span>` +
+    `<span style="font-family:'IBM Plex Mono',monospace;font-weight:600;color:${step.role === 'delta' ? (raw >= 0 ? '#156551' : '#9e331c') : '#1c1c1c'}">${escapeHtml(stepText)}</span>` +
+    `</div>` +
+    `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;line-height:1.45;margin-top:2px;padding-top:2px;border-top:1px solid #efefed;font-size:11px">` +
+    `<span style="color:#6b6b68">${ru ? 'Накопленный баланс' : 'Running bridge'}</span>` +
+    `<span style="font-family:'IBM Plex Mono',monospace;color:#4a4a48">${escapeHtml(bridgeText)}</span>` +
+    `</div>`
+  )
 }

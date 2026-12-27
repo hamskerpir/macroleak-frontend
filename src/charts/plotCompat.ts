@@ -1,5 +1,10 @@
 import type { ChartPayload } from '@/api/reports'
-import { isHeatmapChartPayload, isScatterChartPayload } from '@/charts/echarts/buildOption'
+import {
+  isFanChartPayload,
+  isHeatmapChartPayload,
+  isScatterChartPayload,
+  isWaterfallChartPayload,
+} from '@/charts/echarts/buildOption'
 
 export type ChartRenderEngine = 'echarts' | 'plot'
 
@@ -15,7 +20,12 @@ export function isIrfHorizonCategories(categories: string[]): boolean {
 }
 
 export function isObservablePlotCompatible(chart: ChartPayload): boolean {
-  if (isHeatmapChartPayload(chart) || isScatterChartPayload(chart)) {
+  if (
+    isHeatmapChartPayload(chart) ||
+    isScatterChartPayload(chart) ||
+    isFanChartPayload(chart) ||
+    isWaterfallChartPayload(chart)
+  ) {
     return false
   }
   if (chart.series.some((s) => !s.layer_id && (s.y_axis_index ?? 0) === 1)) {
