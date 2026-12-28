@@ -170,6 +170,47 @@ export interface SmartAxisTooltipOptions {
   formatValue: (val: number, unit: string) => string
 }
 
+function isMeaningfulSpreadPair(
+  chart: ChartPayload,
+  primaryAxis0Lines: ChartSeries[],
+  nonBandSeries: ChartSeries[],
+  hasStackedBars: boolean,
+): boolean {
+  if (primaryAxis0Lines.length !== 2 || hasStackedBars) return false
+  const sA = primaryAxis0Lines[0]
+  const sB = primaryAxis0Lines[1]
+  if (!sA || !sB) return false
+  if ((sA.y_axis_index ?? 0) !== (sB.y_axis_index ?? 0)) return false
+
+  // Guard against mixed bar + line charts sharing axis 0 (e.g., M6 Output Gap bar + Real Rate line)
+  const hasAxis0Bar = nonBandSeries.some(
+    (s) => (s.y_axis_index ?? 0) === 0 && (s.type || chart.chart_type) === 'bar',
+  )
+  if (hasAxis0Bar) return false
+
+  // Explicit paired difference charts are always allowed
+  if (chart.renderer_hint === 'plot_difference') return true
+
+  // Guard against incompatible concepts/scales plotted on the same axis
+  const u = (chart.unit || '').trim()
+  if (/\s*\/\s*(?:pp|p\.p\.|%|п\.п\.)/i.test(u) || /(?:pp|p\.p\.|%|п\.п\.)\s*\/\s*/i.test(u)) {
+    return false
+  }
+  const nA = (sA.name || '').toLowerCase()
+  const nB = (sB.name || '').toLowerCase()
+  const incompatiblePairs: Array<[RegExp, RegExp]> = [
+    [/output\s*gap|разрыв\s*выпуска/, /real\s*rate|реальн\S*\s*ставк|fisher|фишер/],
+    [/gini|джини/, /overburden|перегрузк/],
+    [/\birf\b|impulse|импульс/, /\bcum\b|cumulat|накоплен/],
+  ]
+  for (const [re1, re2] of incompatiblePairs) {
+    if ((re1.test(nA) && re2.test(nB)) || (re2.test(nA) && re1.test(nB))) {
+      return false
+    }
+  }
+  return true
+}
+
 export function buildSmartAxisTooltipInsightHtml(opts: SmartAxisTooltipOptions): string {
   const {
     chart,
@@ -190,7 +231,7 @@ export function buildSmartAxisTooltipInsightHtml(opts: SmartAxisTooltipOptions):
   const extraLines: string[] = []
 
   // 1. Automatic 2-line spread readout (even when spread shading is off) + economic meaning
-  if (primaryAxis0Lines.length === 2 && !hasStackedBars) {
+  if (isMeaningfulSpreadPair(chart, primaryAxis0Lines, nonBandSeries, hasStackedBars)) {
     const sA = primaryAxis0Lines[0]
     const sB = primaryAxis0Lines[1]
     const va = sA?.data[dataIdx]

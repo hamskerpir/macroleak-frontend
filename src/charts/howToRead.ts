@@ -163,12 +163,12 @@ export function buildHowToReadLines(
       signal = ru ? 'Выход выше +1.5σ предупреждает о риске коррекции или затяжной стагнации реальных цен на жильё.' : 'Readings above +1.5σ indicate stretched affordability vulnerable to rate shocks.'
     } else if (title.includes('pti') || title.includes('ptr') || title.includes('жиль')) {
       essence = ru
-        ? 'Мультипликаторы доступности жилья: цена к годовому доходу на работника (PTI) и цена к фактической аренде (PTR) на фоне ставок 10Y.'
-        : 'Housing valuation ratios: Price-to-Income (PTI) and Price-to-Rent (PTR) alongside long-term bond yields.'
+        ? 'Мультипликаторы доступности жилья: цена к годовому доходу (PTI), цена к аренде (PTR) и индекс аннуитетной ипотечной нагрузки (Annuity-PTI) с учётом ставок.'
+        : 'Housing valuation ratios: Price-to-Income (PTI), Price-to-Rent (PTR), and Annuity-PTI mortgage service burden index reflecting funding rates.'
       anchor = ru
         ? 'Индекс 100 — структурная база оценки (по умолчанию докризисная норма 2015 = 100 или среднее за выборку = 100, не зависящее от старта окна).'
         : 'Index 100 = structural valuation benchmark (2015 = 100 post-GFC norm or sample mean = 100, invariant to window start).'
-      signal = ru ? 'Одновременный рост PTI/PTR выше 100 и доходности 10Y создаёт двойное сжатие ипотечной доступности.' : 'PTI & PTR rising above 100 while 10Y yields climb signals acute mortgage affordability squeeze.'
+      signal = ru ? 'Расхождение («ножницы») между Annuity-PTI и обычным PTI показывает вклад процентного шока в реальную недоступность ипотеки.' : 'The wedge between Annuity-PTI and plain PTI isolates the interest-rate shock squeezing real mortgage affordability.'
     } else {
       essence = ru
         ? 'Кредитный импульс Майкла Биггса — ускорение потока нового частного кредита (% годового ВВП), опережающее внутренний спрос на 2–3 квартала.'
@@ -191,10 +191,10 @@ export function buildHowToReadLines(
       signal = ru ? 'Устойчивая инверсия (<0) сжимает процентную маржу банков и исторически предшествует охлаждению экономики через 3–6 кварталов.' : 'Sustained inversion (<0) compresses bank intermediation margins and precedes cyclical slowdowns.'
     } else {
       essence = ru
-        ? 'Реальная процентная ставка по точному уравнению Фишера: сколько доходности остаётся после вычета текущей годовой инфляции.'
-        : 'Exact ex-post Fisher real interest rate: purchasing-power return of short-term money after realized inflation.'
+        ? 'Реальная процентная ставка Фишера (Ex-Post): сколько доходности остаётся после вычета фактической годовой инфляции, рядом с разрывом выпуска.'
+        : 'Exact ex-post Fisher real interest rate: purchasing-power return of short-term money after realized inflation, alongside the output gap.'
       anchor = ru ? '0% — граница между сберегательным стимулом (>0%) и инфляционным размыванием ставок (<0%).' : '0% separates real monetary restriction (>0%) from negative real-rate stimulus (<0%).'
-      signal = ru ? 'Положительная реальная ставка охлаждает кредит и потребление; отрицательная — облегчает обслуживание долгов.' : 'Positive real rates restrain leverage; negative real rates subsidize borrowers.'
+      signal = ru ? 'Положительная Ex-Post реальная ставка охлаждает кредит и потребление; отрицательная — облегчает обслуживание долгов.' : 'Positive ex-post real rates restrain leverage; negative real rates subsidize borrowers.'
     }
   } else if (matchesModule(skill, pg, 7)) {
     if (title.includes('markov') || title.includes('марков') || title.includes('probabilit') || title.includes('вероятност')) {
@@ -275,8 +275,8 @@ export function buildHowToReadLines(
   } else if (matchesModule(skill, pg, 12)) {
     if (title.includes('size') || title.includes('размер') || title.includes('масштаб') || title.includes('карлик')) {
       essence = ru
-        ? 'Профиль производительности по размеру предприятий (1–9, 10–49, 50–249 и 250+ сотрудников) и распределение занятости по этим ступеням.'
-        : 'Labor productivity by firm-size class (indexed to 250+ = 100, left axis) paired with workforce employment share (right axis).'
+        ? 'Профиль производительности по размеру предприятий (столбцы, 250+ = 100) и распределение занятости по этим ступеням (линии на правой оси %).'
+        : 'Labor productivity by firm-size class (bars, indexed to 250+ = 100, left axis) paired with workforce employment share (lines, right axis %).'
       anchor = ru ? 'Крупный бизнес (250+ чел.) принят за 100% выработки на одного занятого.' : 'Large enterprises (250+ employees) = 100 productivity benchmark.'
       signal = ru ? 'Низкая выработка у микрофирм (1–9) в сочетании с высокой долей занятых в них диагностирует «ловушку мелкотоварности», тормозящую страновой TFP.' : 'Deep micro-firm productivity discount paired with heavy 1–9 employment share flags a scale cliff dragging TFP.'
     } else if (title.includes('eatr') || title.includes('emtr') || title.includes('корпоратив')) {

@@ -138,11 +138,25 @@ export function resolveOverlaySeriesColor(s: ChartSeries, fallbackIdx: number): 
   return OVERLAY_PALETTE[fallbackIdx % OVERLAY_PALETTE.length] ?? '#7c3aed'
 }
 
+export function isMutedComponentRole(role?: ChartSeriesRole | string | null): boolean {
+  return role === 'component' || role === 'muted'
+}
+
+export function isFacetChartPayload(chart: ChartPayload): boolean {
+  if (chart.renderer_hint !== 'plot_facets') return false
+  if (isScatterChartPayload(chart) || isHeatmapChartPayload(chart) || isWaterfallChartPayload(chart)) {
+    return false
+  }
+  const primaries = chart.series.filter((s) => isPrimarySeries(s) && !isFanRole(s.role))
+  return primaries.length >= 2
+}
+
 export function canSpreadFillChart(chart: ChartPayload): boolean {
   if (
     isScatterChartPayload(chart) ||
     isHeatmapChartPayload(chart) ||
-    isWaterfallChartPayload(chart)
+    isWaterfallChartPayload(chart) ||
+    isFacetChartPayload(chart)
   ) {
     return false
   }
@@ -248,7 +262,8 @@ export function canRebaseChart(
     isScatterChartPayload(chart) ||
     isHeatmapChartPayload(chart) ||
     isFanChartPayload(chart) ||
-    isWaterfallChartPayload(chart)
+    isWaterfallChartPayload(chart) ||
+    isFacetChartPayload(chart)
   ) {
     return false
   }
@@ -830,6 +845,8 @@ function buildCoreChartOption(
   const visibleSeries = chart.series.filter(
     (s) =>
       isPrimarySeries(s) ||
+      (s.role === 'baseline' && (!s.layer_id || activeSet.has(s.layer_id))) ||
+      (isMutedComponentRole(s.role) && (!s.layer_id || activeSet.has(s.layer_id))) ||
       (isFanRole(s.role) && (!s.layer_id || activeSet.has(s.layer_id))) ||
       (Boolean(s.waterfall_role) && (!s.layer_id || activeSet.has(s.layer_id))) ||
       (Boolean(s.layer_id) && activeSet.has(s.layer_id!)),
@@ -848,6 +865,269 @@ function buildCoreChartOption(
   const legendData = legendEligibleSeries.map((s) => s.name)
   const isMultiSeries = legendEligibleSeries.length > 1
   const unitTrimmed = (chart.unit || '').trim()
+
+  // =========================================================================
+  // ARCHETYPE 0B: Multi-Grid Small Multiples (renderer_hint === 'plot_facets')
+  // =========================================================================
+  if (isFacetChartPayload(chart)) {
+    const facetSeries = visibleSeries.filter(
+      (s) => isPrimarySeries(s) && !isFanRole(s.role),
+    )
+    const count = facetSeries.length
+    const cols = count <= 2 ? count : count === 4 ? 2 : 3
+    const rows = Math.ceil(count / cols)
+
+    const outerLeft = isLightbox ? 6 : 7
+    const outerRight = 3
+    const outerTop = isLightbox ? 8 : 9
+    const outerBottom = rows >= 3 ? 8 : 10
+    const colGap = isLightbox ? 4 : 4.5
+    const rowGap = rows >= 3 ? 11 : 13
+
+    const cellW = (100 - outerLeft - outerRight - colGap * (cols - 1)) / cols
+    const cellH = (100 - outerTop - outerBottom - rowGap * (rows - 1)) / rows
+
+    const timeMappingFacet = buildContinuousTimeAxisMapping(chart.categories)
+    const useFacetTimeAxis = timeMappingFacet.enabled
+
+    let globalMin = Infinity
+    let globalMax = -Infinity
+    for (const s of facetSeries) {
+      for (const v of s.data) {
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          if (v < globalMin) globalMin = v
+          if (v > globalMax) globalMax = v
+        }
+      }
+    }
+    const facetBounds = computeSmartYAxisBounds(
+      globalMin,
+      globalMax,
+      globalMin < 0 && globalMax > 0 ? [0] : [],
+    )
+    const yMin = facetBounds?.min ?? undefined
+    const yMax = facetBounds?.max ?? undefined
+    const crossesZero = Number.isFinite(globalMin) && Number.isFinite(globalMax) && globalMin < 0 && globalMax > 0
+
+    const mapFacetData = (arr: Array<number | null>) =>
+      useFacetTimeAxis
+        ? timeMappingFacet.timestamps.map((ts, idx) => [ts, arr[idx] ?? null])
+        : arr
+
+    const grids: echarts.GridComponentOption[] = []
+    const xAxes: echarts.XAXisComponentOption[] = []
+    const yAxes: echarts.YAXisComponentOption[] = []
+    const titles: echarts.TitleComponentOption[] = []
+    const builtFacetSeries: echarts.SeriesOption[] = []
+
+    facetSeries.forEach((s, i) => {
+      const col = i % cols
+      const row = Math.floor(i / cols)
+      const leftPct = outerLeft + col * (cellW + colGap)
+      const topPct = outerTop + row * (cellH + rowGap)
+      const isLeftCol = col === 0
+      const isBottomCell = row === rows - 1 || i + cols >= count
+      const isFocus = i === 0
+      const seriesColor = CHART_PALETTE[i % CHART_PALETTE.length] ?? '#1f5aa6'
+
+      grids.push({
+        left: `${leftPct.toFixed(2)}%`,
+        top: `${topPct.toFixed(2)}%`,
+        width: `${cellW.toFixed(2)}%`,
+        height: `${cellH.toFixed(2)}%`,
+        containLabel: false,
+      })
+
+      titles.push({
+        text: s.name,
+        left: `${leftPct.toFixed(2)}%`,
+        top: `${Math.max(1, topPct - 4.8).toFixed(2)}%`,
+        padding: 0,
+        textStyle: {
+          fontFamily: 'Instrument Sans, IBM Plex Sans, sans-serif',
+          fontSize: isLightbox ? 11.5 : 10.5,
+          fontWeight: isFocus ? 700 : 600,
+          color: isFocus ? '#1c1c1c' : '#52524e',
+          width: Math.max(90, Math.round((isLightbox ? 900 : 560) * (cellW / 100))),
+          overflow: 'truncate',
+        },
+      })
+
+      xAxes.push(
+        useFacetTimeAxis
+          ? {
+              type: 'time',
+              gridIndex: i,
+              axisLine: { lineStyle: { color: '#d9d9d6' } },
+              axisTick: { show: false },
+              splitLine: { show: false },
+              axisLabel: {
+                show: isBottomCell,
+                ...font,
+                fontFamily: 'JetBrains Mono, IBM Plex Mono, monospace',
+                fontSize: isLightbox ? 10 : 9,
+                hideOverlap: true,
+                formatter: (val: number) =>
+                  formatTimeAxisTick(val, timeMappingFacet.frequency, timeMappingFacet.spanYears),
+              },
+            }
+          : {
+              type: 'category',
+              gridIndex: i,
+              data: chart.categories,
+              boundaryGap: false,
+              axisLine: { lineStyle: { color: '#d9d9d6' } },
+              axisTick: { show: false },
+              splitLine: { show: false },
+              axisLabel: {
+                show: isBottomCell,
+                ...font,
+                fontSize: isLightbox ? 10 : 9,
+                hideOverlap: true,
+              },
+            },
+      )
+
+      yAxes.push({
+        type: 'value',
+        gridIndex: i,
+        min: yMin,
+        max: yMax,
+        splitNumber: rows >= 3 ? 2 : 3,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        splitLine: { lineStyle: { color: '#efefed' } },
+        axisLabel: {
+          show: isLeftCol,
+          ...font,
+          fontFamily: 'JetBrains Mono, IBM Plex Mono, monospace',
+          fontSize: isLightbox ? 10 : 9,
+          formatter: (val: number) => formatAxisTickWithUnit(val, unitTrimmed),
+        },
+      })
+
+      // Subtle Tufte peer ghost lines behind the active facet series
+      if (count <= 10) {
+        facetSeries.forEach((peer, peerIdx) => {
+          if (peerIdx === i) return
+          builtFacetSeries.push({
+            name: `__facet_ghost__${i}_${peerIdx}`,
+            type: 'line',
+            xAxisIndex: i,
+            yAxisIndex: i,
+            z: 1,
+            silent: true,
+            tooltip: { show: false },
+            showSymbol: false,
+            smooth: false,
+            connectNulls: true,
+            data: mapFacetData(peer.data),
+            lineStyle: {
+              color: '#9ca3af',
+              width: 1,
+              opacity: 0.16,
+            },
+          })
+        })
+      }
+
+      builtFacetSeries.push({
+        name: s.name,
+        type: 'line',
+        xAxisIndex: i,
+        yAxisIndex: i,
+        z: 3,
+        showSymbol: false,
+        smooth: false,
+        connectNulls: true,
+        data: mapFacetData(s.data),
+        lineStyle: {
+          color: seriesColor,
+          width: isFocus ? (isLightbox ? 2.5 : 2.3) : isLightbox ? 2.0 : 1.8,
+          type: s.line_style ?? 'solid',
+        },
+        itemStyle: { color: seriesColor },
+        markLine: crossesZero
+          ? {
+              silent: true,
+              symbol: ['none', 'none'],
+              lineStyle: { color: '#64748b', width: 1, type: 'dashed' },
+              label: { show: false },
+              data: [{ yAxis: 0 }],
+            }
+          : undefined,
+      })
+    })
+
+    return {
+      color: [...CHART_PALETTE],
+      title: titles,
+      grid: grids,
+      xAxis: xAxes,
+      yAxis: yAxes,
+      axisPointer: {
+        link: [{ xAxisIndex: 'all' }],
+        lineStyle: { color: '#8c8c88', width: 1, type: 'dashed' },
+      },
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        backgroundColor: '#fff',
+        borderColor: '#d9d9d6',
+        textStyle: { ...font, color: '#1c1c1c', fontSize: 12 },
+        formatter: (rawParams: unknown) => {
+          const items = Array.isArray(rawParams) ? rawParams : [rawParams]
+          if (items.length === 0) return ''
+          const first = items[0] as {
+            axisValue?: unknown
+            axisValueLabel?: string
+            name?: string
+            dataIndex?: number
+            value?: unknown
+          }
+          let dataIdx = typeof first.dataIndex === 'number' ? first.dataIndex : -1
+          let headerRaw = String(first.axisValueLabel ?? first.name ?? '')
+          if (useFacetTimeAxis) {
+            const ts = unwrapTooltipXTimestamp(first.value, first.axisValue)
+            if (ts !== null) {
+              headerRaw = formatTooltipTimestamp(ts, timeMappingFacet, chart.categories)
+              const resolvedIdx = resolveNearestTimeIndex(ts, timeMappingFacet)
+              if (resolvedIdx >= 0) dataIdx = resolvedIdx
+            }
+          }
+          const lines: string[] = [
+            `<div style="font-weight:600;margin-bottom:4px;color:#1c1c1c;font-family:'JetBrains Mono',monospace">${escapeHtml(headerRaw)}</div>`,
+          ]
+          const seen = new Set<string>()
+          for (const rawItem of items) {
+            const item = rawItem as { seriesName?: string; marker?: string; value?: unknown }
+            const sName = item.seriesName ?? ''
+            if (!sName || sName.startsWith('__facet_ghost__') || seen.has(sName)) continue
+            seen.add(sName)
+            const yVal = unwrapTooltipYValue(item.value, useFacetTimeAxis)
+            const formatted = yVal !== null ? formatAxisValueWithUnit(yVal, unitTrimmed) : '—'
+            const sObj = facetSeries.find((fs) => fs.name === sName)
+            const deltaHtml =
+              sObj && dataIdx >= 0
+                ? formatSeriesPrevStepDeltaHtml(
+                    sObj,
+                    dataIdx,
+                    extractCompactTickSuffix(unitTrimmed),
+                  )
+                : ''
+            lines.push(
+              `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;line-height:1.45">` +
+                `<span>${item.marker ?? ''}${escapeHtml(sName)}</span>` +
+                `<span style="font-family:'JetBrains Mono',monospace;font-weight:500">${escapeHtml(formatted)}${deltaHtml}</span>` +
+                `</div>`,
+            )
+          }
+          return lines.join('')
+        },
+      },
+      series: builtFacetSeries,
+    }
+  }
 
   // =========================================================================
   // ARCHETYPE 0: Diverging Z-Score Regime Matrix (chart_type === 'heatmap')
@@ -2006,9 +2286,10 @@ function buildCoreChartOption(
       isOverlaidNetLine
         ? effectiveCategories.length <= 48
         : isPrimarySeries(s) && effectiveCategories.length <= 24
+    const isMutedComp = isMutedComponentRole(s.role)
     const lineType =
       s.line_style ??
-      (s.role === 'baseline'
+      (s.role === 'baseline' || isMutedComp
         ? 'dashed'
         : isOverlaidNetLine && netOverlayLineCounter > 1
           ? 'dashed'
@@ -2017,7 +2298,7 @@ function buildCoreChartOption(
       ? isLightbox
         ? 3.1
         : 2.75
-      : s.role === 'baseline'
+      : s.role === 'baseline' || isMutedComp
         ? 1.25
         : isPrimarySeries(s)
           ? isLightbox
@@ -2055,7 +2336,12 @@ function buildCoreChartOption(
       connectNulls: true,
       symbol: showPoints ? 'circle' : 'none',
       symbolSize: isOverlaidNetLine ? (isLightbox ? 7 : 6) : 5,
-      lineStyle: { color, width: lineWidth, type: lineType },
+      lineStyle: {
+        color,
+        width: lineWidth,
+        type: lineType,
+        ...(isMutedComp ? { opacity: 0.45 } : {}),
+      },
       itemStyle: isOverlaidNetLine
         ? { color, borderColor: '#ffffff', borderWidth: 1.5 }
         : { color },
@@ -2898,6 +3184,7 @@ export function isTimeSeriesSyncEligible(chart: ChartPayload): boolean {
     !isScatterChartPayload(chart) &&
     !isHeatmapChartPayload(chart) &&
     !isWaterfallChartPayload(chart) &&
+    !isFacetChartPayload(chart) &&
     (chart.chart_type === 'line' || chart.chart_type === 'bar' || chart.chart_type === 'area') &&
     chart.categories.length >= 2
   )

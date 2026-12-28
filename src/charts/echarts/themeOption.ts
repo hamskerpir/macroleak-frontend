@@ -25,6 +25,11 @@ function isPrimaryChartSeries(s: ChartSeries): boolean {
   return s.role === 'primary' || (!s.role && !s.layer_id)
 }
 
+function isMutedComponentSeries(s: ChartSeries | undefined): boolean {
+  const role = s?.role as string | null | undefined
+  return role === 'component' || role === 'muted'
+}
+
 function isScatterPayload(chart: ChartPayload): boolean {
   return (
     chart.chart_type === 'scatter' ||
@@ -242,6 +247,14 @@ export function applyMacroleakThemeToOption(
     if (isPlainObject(yAx)) {
       styleAxisObject(yAx, palette, isHeatmap ? palette.inkSecondary : palette.inkMuted)
     }
+  }
+
+  // 2a. Facet Titles (Small Multiples)
+  for (const t of asArray(themed.title)) {
+    if (!isPlainObject(t) || !isPlainObject(t.textStyle)) continue
+    const isBold = typeof t.textStyle.fontWeight === 'number' && t.textStyle.fontWeight >= 700
+    t.textStyle.color = isBold ? palette.inkPrimary : palette.inkSecondary
+    t.textStyle.fontFamily = MACROLEAK_TYPOGRAPHY.sans
   }
 
   // 3. Legend
@@ -601,10 +614,23 @@ export function applyMacroleakThemeToOption(
 
     // 7e. Line / Area Series
     if (sType === 'line') {
+      if (sName.startsWith('__facet_ghost__')) {
+        if (isPlainObject(rawSeries.lineStyle)) {
+          rawSeries.lineStyle.color = palette.inkMuted
+          rawSeries.lineStyle.opacity = isDark ? 0.2 : 0.16
+        }
+        continue
+      }
       const meta = metaByName.get(sName)
-      const lineColor = resolveLineSeriesColor(meta, hasStackedBars, lineCounters, palette)
+      const isMutedComp = isMutedComponentSeries(meta)
+      const lineColor = isMutedComp
+        ? palette.overlayColors.baseline
+        : resolveLineSeriesColor(meta, hasStackedBars, lineCounters, palette)
       if (isPlainObject(rawSeries.lineStyle)) {
         rawSeries.lineStyle.color = lineColor
+        if (isMutedComp) {
+          rawSeries.lineStyle.opacity = isDark ? 0.48 : 0.42
+        }
       }
       if (isPlainObject(rawSeries.itemStyle)) {
         rawSeries.itemStyle.color = lineColor

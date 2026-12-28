@@ -216,8 +216,8 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
     }
     if (title.includes('pti') || title.includes('ptr') || title.includes('minsky') || title.includes('жиль')) {
       return {
-        yPoleHigh: ru ? '↑ Выше 100: жильё дорожает быстрее зарплат (PTI) и аренды (PTR)' : '↑ Above 100: Housing outpacing incomes (PTI) & rents (PTR)',
-        yPoleLow: ru ? '↓ Ниже 100: улучшение ценовой доступности жилья' : '↓ Below 100: Improving housing affordability vs base',
+        yPoleHigh: ru ? '↑ Выше 100: рост PTI / аннуитетной ипотечной нагрузки (Annuity-PTI)' : '↑ Above 100: Rising PTI & annuity mortgage burden (Annuity-PTI)',
+        yPoleLow: ru ? '↓ Ниже 100: улучшение ценовой / кредитной доступности жилья' : '↓ Below 100: Improving housing & debt-service affordability',
       }
     }
     return {
@@ -241,8 +241,8 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
       }
     }
     return {
-      yPoleHigh: ru ? '↑ > 0%: положительная реальная ставка Фишера (сдерживание спроса)' : '↑ > 0%: Positive ex-post Fisher real rate (restrictive)',
-      yPoleLow: ru ? '↓ < 0%: отрицательная реальная ставка (эрозия сбережений инфляцией)' : '↓ < 0%: Negative real rate (financial repression / stimulus)',
+      yPoleHigh: ru ? '↑ > 0%: положительная Ex-Post реальная ставка Фишера (сдерживание спроса)' : '↑ > 0%: Positive ex-post Fisher real rate (restrictive)',
+      yPoleLow: ru ? '↓ < 0%: отрицательная Ex-Post реальная ставка (эрозия сбережений инфляцией)' : '↓ < 0%: Negative ex-post real rate (financial repression / stimulus)',
     }
   }
 
