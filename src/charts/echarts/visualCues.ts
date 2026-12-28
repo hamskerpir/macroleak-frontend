@@ -334,46 +334,61 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
 
   // M13: Household Income Inequality, Deciles, Palma Strata & Gini
   if (matchesModule(skill, pg, 13)) {
-    if (pg === 'm13_blindspots') {
+    if (pg === 'm13_redistribution') {
       return {
         yPoleHigh: ru
-          ? '↑ Выше: высокое рыночное неравенство / перегрузка арендаторов жильём (>40% дохода)'
-          : '↑ Higher: steep market inequality / acute tenant housing overburden (>40% inc.)',
+          ? '↑ Верхняя линия: первичное рыночное неравенство до пенсий и пособий'
+          : '↑ Top line: primary market inequality before pensions & transfers',
         yPoleLow: ru
-          ? '↓ Ниже: сжатие Джини трансфертами / низкая нагрузка у собственников'
-          : '↓ Lower: post-transfer Gini compression / low burden for outright owners',
+          ? '↓ Нижний столбец: располагаемый Джини после бюджетного выравнивания'
+          : '↓ Base bar: post-transfer disposable Gini after fiscal compression',
       }
     }
-    const isPalmaStrataChart =
-      title.includes('strata') ||
-      title.includes('страт') ||
-      chart.series.some((s) => s.stack_group === 'palma_strata')
+    if (pg === 'm13_housing_burden' || pg === 'm13_blindspots') {
+      return {
+        yPoleHigh: ru
+          ? '↑ Выше: острая жилищная перегрузка (>40% дохода уходит на жильё)'
+          : '↑ Higher: acute housing overburden (>40% of income spent on housing)',
+        yPoleLow: ru
+          ? '↓ Ниже: защищённость собственников жилья без долговой нагрузки'
+          : '↓ Lower: sheltered housing cost burden for debt-free owners',
+      }
+    }
+    if (pg === 'm13_strata') {
+      return {
+        yPoleHigh: ru
+          ? '↑ Top 10% выше Bottom 40%: поляризация Палмы > 1.0× в пользу верхушки'
+          : '↑ Top 10% above Bottom 40%: Palma > 1.0× top-heavy polarization',
+        yPoleLow: ru
+          ? '↓ Bottom 40% выше Top 10%: Палма < 1.0× (широкая доля нижних 40%)'
+          : '↓ Bottom 40% above Top 10%: Palma < 1.0× (broader lower-tail share)',
+      }
+    }
     if (
-      !isPalmaStrataChart &&
-      (title.includes('decile') ||
-        title.includes('bracket') ||
-        title.includes('децил') ||
-        title.includes('квинтил') ||
-        title.includes('доходным групп') ||
-        title.includes('доли доходов') ||
-        chart.chart_type === 'bar')
+      pg === 'm13_deciles' ||
+      title.includes('decile') ||
+      title.includes('bracket') ||
+      title.includes('децил') ||
+      title.includes('квинтил') ||
+      title.includes('доходным групп') ||
+      title.includes('доли доходов')
     ) {
       return {
         yPoleHigh: ru
-          ? '↑ Выше равной доли: доход концентрируется в верхней группе'
-          : '↑ Above equal share: bracket captures outsized income share',
+          ? '↑ Выше 10%: группа концентрирует непропорционально высокую долю дохода'
+          : '↑ Above 10%: bracket captures outsized share of aggregate income',
         yPoleLow: ru
-          ? '↓ Ниже равной доли: сжатая доля нижних групп населения'
-          : '↓ Below equal share: compressed income share in lower brackets',
+          ? '↓ Ниже 10%: сжатая доля дохода нижних групп домохозяйств'
+          : '↓ Below 10%: compressed income share in lower household brackets',
       }
     }
     return {
       yPoleHigh: ru
-        ? '↑ Выше Палма / Джини: рост концентрации у верхних 10%'
-        : '↑ Higher Palma / Gini: steeper top-decile concentration',
+        ? '↑ Выше Джини: сильнее концентрация располагаемых доходов'
+        : '↑ Higher Gini: steeper disposable income concentration',
       yPoleLow: ru
-        ? '↓ Ниже коэффициент: шире доля нижних 40%'
-        : '↓ Lower ratio: broader income share in bottom 40%',
+        ? '↓ Ниже Джини: более равномерное распределение располагаемых доходов'
+        : '↓ Lower Gini: more even post-transfer income distribution',
     }
   }
 

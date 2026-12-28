@@ -293,24 +293,34 @@ export function buildHowToReadLines(
       signal = ru ? 'Клин выше 42–45% при мягком режиме ИП вызывает массовый уход специалистов в B2B-контракты; при жёстком запрете — давит на фонд зарплат.' : 'Wedge >42–45% fuels B2B contractor arbitrage where permitted, or inflates domestic ULC where blocked.'
     }
   } else if (matchesModule(skill, pg, 13) || chart.renderer_hint === 'lorenz_curve') {
-    if (pg === 'm13_blindspots' || title.includes('скрытое расслоение') || title.includes('hidden stratification')) {
+    if (pg === 'm13_redistribution') {
       essence = ru
-        ? 'Контроль слепых пятен опроса EU-SILC: рыночный Джини ДО пенсий и соцтрансфертов против располагаемого Джини (левая ось) и доля домохозяйств, тратящих >40% дохода на жильё среди арендаторов и собственников (правая ось).'
-        : 'EU-SILC blind-spot check: pre-transfer market Gini vs. post-transfer disposable Gini (left axis) alongside housing cost overburden (>40% of income) for market-rent tenants vs. outright owners (right axis).'
+        ? 'Декомпозиция перераспределения (одна ось Джини 0–100): верхняя линия — рыночный Джини ДО пенсий и пособий (ilc_di12b), нижний столбец — располагаемый Джини после трансфертов (ilc_di12), между ними — вклад пенсий и соцпособий.'
+        : 'Single-axis Gini redistribution waterfall (0–100): top line = pre-transfer market Gini (ilc_di12b), bottom bar = post-transfer disposable Gini (ilc_di12), stacked segments = pension & social transfer compression.'
       anchor = ru
-        ? 'Разрыв между рыночным и располагаемым Джини показывает масштаб бюджетно-пенсионного выравнивания; разрыв RENT_MKT vs OWN_NL — имущественный раскол по жилью.'
-        : 'Market minus disposable Gini measures fiscal/pension compression; RENT_MKT minus OWN_NL exposes housing-tenure stratification.'
+        ? 'Пенсионное сжатие (di12b → di12c) отражает замещение зарплат госпенсиями у пожилых, а сжатие соцпособиями (di12c → di12) — адресную социальную политику.'
+        : 'Pension compression (di12b → di12c) reflects PAYG retirement replacement, while social transfer compression (di12c → di12) measures targeted welfare.'
       signal = ru
-        ? 'Низкий Джини после трансфертов при высокой жилищной перегрузке арендаторов означает, что расслоение ушло в стоимость жилья и капитал (не видимый в анкетах SILC).'
-        : 'Low post-transfer Gini paired with elevated tenant housing overburden signals stratification shifting into property wealth and capital.'
+        ? 'Широкий пенсионно-бюджетный клин при низком итоговом Джини показывает, что равенство держится на трансфертах, а не на равенстве первичных рыночных доходов.'
+        : 'A wide fiscal/pension wedge paired with low post-transfer Gini shows equality driven by state transfers rather than primary market wages.'
+    } else if (pg === 'm13_housing_burden' || pg === 'm13_blindspots' || title.includes('жилищный раскол') || title.includes('housing stratification')) {
+      essence = ru
+        ? 'Имущественный раскол по жилью (ilc_lvho07c): доля домохозяйств каждой группы (рыночные арендаторы RENT_MKT, ипотечники OWN_L, собственники без долга OWN_NL), отдающих за жильё свыше 40% располагаемого дохода.'
+        : 'Housing-tenure stratification (ilc_lvho07c): share of households in each tenure group (market tenants RENT_MKT, mortgaged owners OWN_L, outright owners OWN_NL) spending >40% of disposable income on housing.'
+      anchor = ru
+        ? 'Методология EU-SILC учитывает аренду, ЖКХ и проценты по ипотеке, но НЕ включает погашение основного долга (тела ипотеки) и вменённую ренту.'
+        : 'EU-SILC housing costs include rent, utilities, and mortgage interest, but exclude mortgage principal amortization and imputed rent.'
+      signal = ru
+        ? 'Многократный отрыв перегрузки арендаторов (и скачок у ипотечников при росте ставок ЦБ) разоблачает скрытое имущественное расслоение при «плоском» анкетном Джини.'
+        : 'A steep tenant overburden gap (and rising mortgaged-owner stress under high policy rates) exposes wealth/housing stratification hidden by flat survey Gini.'
     } else if (
       chart.renderer_hint === 'lorenz_curve' ||
       title.includes('lorenz') ||
       title.includes('лоренц')
     ) {
       essence = ru
-        ? 'Кривая Лоренца показывает, какую накопленную долю всех доходов (ось Y) получают беднейшие X% домохозяйств (ось X), и сравнивает базовый год t₀ с последним t₁ и пирами.'
-        : 'Lorenz curve maps cumulative household income share (Y) earned by the poorest X% of the population (X), comparing baseline t₀ against latest t₁ and peers.'
+        ? 'Кривая Лоренца показывает, какую накопленную долю всех доходов (ось Y) получают беднейшие X% домохозяйств (ось X), сравнивая базовый год t₀ с текущим t₁ и ориентирами (в EU-SILC волна T измеряет доходы за год T−1).'
+        : 'Lorenz curve maps cumulative household income share (Y) earned by the poorest X% of households (X), comparing baseline t₀ against latest t₁ and peers (EU-SILC wave T reflects T−1 calendar incomes).'
       anchor = ru
         ? 'Пунктирная диагональ 45° — абсолютное равенство (X% людей = X% дохода). Пунктирные отметки фиксируют выбранный порог X% населения и его долю дохода.'
         : 'Dashed 45° diagonal = perfect equality (X% of people earn X% of income). Reference lines pin the chosen X% threshold and its income share.'
@@ -318,50 +328,49 @@ export function buildHowToReadLines(
         ? 'Чем глубже кривая прогибается вниз от диагонали 45°, тем сильнее расслоение доходов; сдвиг от t₀ к t₁ вниз означает рост концентрации у верхушки.'
         : 'A deeper bow below the 45° diagonal signals steeper inequality; a downward shift from t₀ to t₁ indicates rising top-end concentration.'
     } else if (
-      !chart.series.some((s) => s.stack_group === 'palma_strata') &&
-      !title.includes('strata') &&
-      !title.includes('страт') &&
-      (title.includes('decile') ||
-        title.includes('bracket') ||
-        title.includes('децил') ||
-        title.includes('квинтил') ||
-        title.includes('доходным групп') ||
-        title.includes('доли доходов') ||
-        chart.chart_type === 'bar')
+      pg === 'm13_deciles' ||
+      title.includes('decile') ||
+      title.includes('bracket') ||
+      title.includes('децил') ||
+      title.includes('квинтил') ||
+      title.includes('доходным групп') ||
+      title.includes('доли доходов')
     ) {
       essence = ru
-        ? 'Доля национального располагаемого дохода по доходным группам (децилям D1–D10 или квинтильно-децильной сетке WDI) в базовом году t₀ и последнем t₁.'
-        : 'Share of aggregate household income captured by each income bracket (D1–D10 deciles or WDI intervals) in baseline t₀ vs. latest t₁.'
+        ? 'Доля национального располагаемого дохода по доходным группам (децилям D1–D10 или квинтильно-децильной сетке WDI): приглушённый столбец — базовый год t₀, акцентный — текущий год t₁.'
+        : 'Share of aggregate household income captured by each income bracket (D1–D10 deciles or WDI intervals): muted baseline bar = t₀, primary bar = latest t₁.'
       anchor = ru
-        ? 'В равном распределении каждый дециль получал бы ровно 10% дохода (ориентир 10%); разрыв между D10 и D1–D4 задаёт перекос.'
-        : 'Under equal distribution each decile would capture 10% of income (10% benchmark); the gap between D10 and D1–D4 sets overall skew.'
+        ? 'В равном распределении каждый дециль получал бы ровно 10% дохода (ориентир 10%); при наведении виден точный сдвиг каждого дециля в п.п. к t₀.'
+        : 'Under equal distribution each decile would capture 10% of income (10% benchmark); hover any bar for the exact pp shift vs. t₀.'
       signal = ru
         ? 'Рост столбика D10 при сжатии D1–D4 подтверждает перераспределение доходов в пользу верхних 10% домохозяйств.'
         : 'A rising D10 bar paired with shrinking D1–D4 bars confirms income shifting toward the top 10%.'
     } else if (
+      pg === 'm13_strata' ||
+      title.includes('полярные хвосты') ||
+      title.includes('polar income tails') ||
       title.includes('strata') ||
-      title.includes('страт') ||
-      chart.series.some((s) => s.stack_group === 'palma_strata')
+      title.includes('страт')
     ) {
       essence = ru
-        ? 'Трёхслойная стратификация по Палме (Bottom 40% + Middle 50% + Top 10% = 100% доходов) с опциональной линией сверхверхушки Top 1% (P100) на правой оси.'
-        : 'Palma 3-strata income breakdown (Bottom 40% + Middle 50% + Top 10% = 100% of income) with optional Top 1% (P100) overlay on the right axis.'
+        ? 'Полярные хвосты Палмы на единой шкале (% всех доходов): доля верхних 10% (Top 10%) против нижних 40% (Bottom 40%) плюс анкетная доля топ-1% (P100) при стабильном среднем классе P40–P90 (~50–54%).'
+        : 'Single-axis Palma polar tails (% of total income): Top 10% share vs. Bottom 40% share alongside survey Top 1% (P100), while Middle 50% (P40–P90) holds steady (~50–54%).'
       anchor = ru
-        ? 'По эмпирическому закону Палмы средний класс (P40–P90) стабильно забирает ~50% дохода, поэтому динамику неравенства определяет борьба между Top 10% и Bottom 40%.'
-        : 'By Palma’s empirical regularity the Middle 50% (P40–P90) hovers near ~50%, so distributional shifts occur mainly between Top 10% and Bottom 40%.'
+        ? 'Пересечение линий Top 10% и Bottom 40% — точный порог коэффициента Палмы = 1.0× (равенство суммарных доходов богатейших 10% и беднейших 40%).'
+        : 'Crossover between Top 10% and Bottom 40% marks Palma = 1.0× parity (richest 10% capturing as much income as poorest 40% combined).'
       signal = ru
-        ? 'Расширение верхнего слоя (Top 10%) и/или подъём Top 1% за счёт сжатия нижнего слоя (Bottom 40%) сигнализирует рост поляризации.'
-        : 'An expanding Top 10% layer (or climbing Top 1%) alongside a shrinking Bottom 40% layer signals growing polarization.'
+        ? 'Когда Top 10% уходит выше Bottom 40% (Палма > 1.0×), поляризация усиливается за счёт верхушки; обратный зазор (Bottom 40% > Top 10%) типичен для уравнительного распределения.'
+        : 'Top 10% climbing above Bottom 40% (Palma > 1.0×) signals top-heavy polarization; Bottom 40% > Top 10% reflects compressed disposable income dispersion.'
     } else {
       essence = ru
-        ? 'Долгосрочная динамика коэффициента Джини (0–100, левая ось) и крайних хвостовых мультипликаторов — коэффициента Палмы (Top 10% / Bottom 40%) и S80/S20 (правая ось).'
-        : 'Multi-year evolution of the Gini coefficient (0–100, left axis) alongside tail ratios — Palma (Top 10% / Bottom 40%) and S80/S20 (right axis).'
+        ? 'Траектория индекса Джини располагаемого дохода (единая шкала 0–100) в сравнении со странами-ориентирами.'
+        : 'Disposable income Gini coefficient trajectory (single 0–100 scale) benchmarked against peer economies.'
       anchor = ru
-        ? 'Палма > 1.0 означает, что верхние 10% получают больше дохода, чем нижние 40% вместе взятые; Джини ~24–27 характерен для CEE/Скандинавии, >38–41 — для США/высокой поляризации.'
-        : 'Palma > 1.0 means the richest 10% earn more than the poorest 40% combined; Gini ~24–27 reflects low-inequality EU/Nordics vs. >38–41 in high-dispersion economies.'
+        ? 'Джини ~23–26 характерен для Чехии/Словакии/Скандинавии, ~29–33 — для Германии/Еврозоны, >38–41 — для США и экономик с высокой поляризацией.'
+        : 'Gini ~23–26 reflects low-dispersion CEE/Nordics, ~29–33 core Euro Area, and >38–41 high-dispersion economies such as the US.'
       signal = ru
-        ? 'Когда Палма и S80/S20 растут быстрее Джини, неравенство усиливается именно за счёт крайних хвостов, что обычный Джини сглаживает.'
-        : 'When Palma and S80/S20 climb faster than Gini, divergence is concentrated at the extremes where middle-sensitive Gini understates tail shifts.'
+        ? 'Снижение располагаемого Джини требует перекрёстной проверки с двумя следующими панелями — рыночным Джини до трансфертов и жилищной перегрузкой арендаторов.'
+        : 'A falling disposable Gini should always be cross-checked against pre-transfer market Gini and tenant housing overburden in the panels below.'
     }
   } else {
     // Generic deterministic fallback for custom / ad-hoc charts

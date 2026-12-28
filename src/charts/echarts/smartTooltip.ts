@@ -243,7 +243,9 @@ export function buildSmartAxisTooltipInsightHtml(opts: SmartAxisTooltipOptions):
         }
       }
     }
-    if (absSum > 1e-9 && topName) {
+    const isTautological100Stack =
+      unitTrimmed.includes('%') && Math.abs(netSum - 100) < 0.2 && Math.abs(absSum - 100) < 0.2
+    if (absSum > 1e-9 && topName && !isTautological100Stack) {
       const sharePct = Math.round((Math.abs(topVal) / absSum) * 100)
       const shortDriver = topName.length > 28 ? `${topName.slice(0, 27).trimEnd()}…` : topName
       const netSign = netSum > 0 ? '+' : ''

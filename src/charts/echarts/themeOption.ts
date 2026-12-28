@@ -576,8 +576,13 @@ export function applyMacroleakThemeToOption(
             }
           }
         } else {
-          const barColor = pickChartColor(palette.chartPalette, unstackedBarIdx)
-          unstackedBarIdx += 1
+          const isBaselineBar = meta?.role === 'baseline'
+          const barColor = isBaselineBar
+            ? rgba(palette.overlayColors.baseline, 0.45)
+            : pickChartColor(palette.chartPalette, unstackedBarIdx)
+          if (!isBaselineBar) {
+            unstackedBarIdx += 1
+          }
           if (isPlainObject(rawSeries.itemStyle)) {
             rawSeries.itemStyle.color = barColor
           }

@@ -1150,27 +1150,28 @@ function buildCoreChartOption(
 
       // 1. Reference / OLS Fit / Lorenz Curve XY Line Overlay
       if (isReferenceLineSeries) {
-        const showLorenzKnots = isLorenzChart && s.role !== 'baseline'
+        const isFocusLatestLorenz =
+          isLorenzChart && s.role !== 'baseline' && (!s.line_style || s.line_style === 'solid')
         builtScatterSeries.push({
           name: s.name,
           type: 'line',
-          z: s.role === 'baseline' ? 2 : 3,
-          showSymbol: showLorenzKnots,
-          ...(showLorenzKnots
+          z: s.role === 'baseline' ? 2 : isFocusLatestLorenz ? 4 : 3,
+          showSymbol: isFocusLatestLorenz,
+          ...(isFocusLatestLorenz
             ? {
                 symbol: 'circle',
-                symbolSize: isLightbox ? 7 : 5.5,
+                symbolSize: isLightbox ? 6.5 : 5,
               }
             : {}),
           smooth: false,
           data: pts.map((p) => [p.x, p.y, p.displayLabel, 'line']),
           lineStyle: {
             color,
-            width: isLightbox ? 1.9 : 1.6,
+            width: isFocusLatestLorenz ? (isLightbox ? 2.6 : 2.3) : isLightbox ? 1.7 : 1.45,
             type: s.line_style || (s.role === 'baseline' ? 'dashed' : 'solid'),
-            opacity: 0.9,
+            opacity: s.role === 'baseline' ? 0.72 : isFocusLatestLorenz ? 0.98 : 0.85,
           },
-          itemStyle: showLorenzKnots
+          itemStyle: isFocusLatestLorenz
             ? {
                 color,
                 borderColor: '#ffffff',
@@ -2359,11 +2360,18 @@ function buildCoreChartOption(
 
   const ext0 = collectAxisExtent(0)
   const ext1 = hasRightAxis ? collectAxisExtent(1) : { min: Infinity, max: -Infinity, hasBar: false }
-  const smartBounds0 = computeSmartYAxisBounds(
-    ext0.min,
-    ext0.max,
-    ext0.hasBar ? [...explicitY0RefValues, 0] : explicitY0RefValues,
-  )
+  const isCompositional100Stack =
+    hasStackedBars &&
+    ext0.min >= 0 &&
+    Math.abs(ext0.max - 100) < 0.25 &&
+    unitTrimmed.includes('%')
+  const smartBounds0 = isCompositional100Stack
+    ? { min: 0, max: 100 }
+    : computeSmartYAxisBounds(
+        ext0.min,
+        ext0.max,
+        ext0.hasBar ? [...explicitY0RefValues, 0] : explicitY0RefValues,
+      )
   const smartBounds1 = hasRightAxis
     ? computeSmartYAxisBounds(
         ext1.min,
@@ -2518,9 +2526,16 @@ function buildCoreChartOption(
       }
 
   const formatSeriesAxisLabel = (name: string): string => {
-    if (!hasRightAxis || fanLegendNameSet.has(name) || /\([LR]\)\s*$/i.test(name)) return name
+    if (
+      !hasRightAxis ||
+      fanLegendNameSet.has(name) ||
+      /\([LR]\)\s*$/i.test(name) ||
+      /^\[[LR]\]\s/i.test(name)
+    ) {
+      return name
+    }
     const axisSide = (seriesYAxisByName.get(name) ?? 0) === 1 ? 'R' : 'L'
-    return `${name} (${axisSide})`
+    return `[${axisSide}] ${name}`
   }
 
   return {
@@ -2547,7 +2562,7 @@ function buildCoreChartOption(
           textStyle: {
             ...font,
             color: '#4a4a48',
-            width: isLightbox ? 240 : 175,
+            width: isLightbox ? 280 : 215,
             overflow: 'truncate',
           },
           tooltip: { show: true },
