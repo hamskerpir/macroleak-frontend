@@ -44,7 +44,7 @@ import {
   type ScatterStepPoint,
 } from '@/charts/echarts/smartTooltip'
 
-export type ChartHorizonPreset = '5Y' | '10Y' | 'MAX'
+export type ChartHorizonPreset = '5Y' | '10Y' | '15Y' | 'MAX'
 
 // High-contrast, colorblind-aware editorial data palette (FT / Economist / OWID / CZ inspired)
 export const CHART_PALETTE = [
@@ -163,8 +163,12 @@ function resolveHorizonSliceBounds(
   let startIdx = 0
   let endIdx = totalLen
 
+  if (isScatterChartPayload(rawChart) && !isCalendarCategoryAxis(rawChart.categories)) {
+    return { startIdx, endIdx }
+  }
+
   if (horizon !== 'MAX' && totalLen >= 3) {
-    const yearsSpan = horizon === '5Y' ? 5 : 10
+    const yearsSpan = horizon === '5Y' ? 5 : horizon === '10Y' ? 10 : 15
     const parsedYears = rawChart.categories.map(parsePeriodYearFloat)
     let maxYear: number | null = null
     for (let i = parsedYears.length - 1; i >= 0; i -= 1) {
@@ -211,7 +215,7 @@ function resolveHorizonSliceBounds(
         }
       }
     } else {
-      const fallbackCount = horizon === '5Y' ? 20 : 40
+      const fallbackCount = horizon === '5Y' ? 20 : horizon === '10Y' ? 40 : 60
       startIdx = Math.max(0, totalLen - fallbackCount)
     }
   }
@@ -1075,8 +1079,9 @@ function buildCoreChartOption(
   // ARCHETYPE A: XY Scatter Quadrant (Temporal Trajectory OR Cross-Sectional / Q-Q)
   // =========================================================================
   if (isScatterChart) {
+    const isLorenzChart = chart.renderer_hint === 'lorenz_curve'
     const xUnitTrimmed = (chart.secondary_unit || '').trim()
-    const isTemporalTrajectory = isCalendarCategoryAxis(chart.categories)
+    const isTemporalTrajectory = !isLorenzChart && isCalendarCategoryAxis(chart.categories)
     const scatterSeriesList = visibleSeries.filter(
       (s) =>
         (isPrimarySeries(s) || s.role === 'baseline' || s.type === 'line') &&
@@ -1108,7 +1113,11 @@ function buildCoreChartOption(
         origIdx: number
       }
       const pts: ScatterNode[] = []
-      for (let i = 0; i < chart.categories.length; i += 1) {
+      const ptCount =
+        isLorenzChart || isReferenceLineSeries
+          ? Math.min(xArr.length, s.data.length)
+          : chart.categories.length
+      for (let i = 0; i < ptCount; i += 1) {
         const xv = xArr[i]
         const yv = s.data[i]
         if (
@@ -1117,7 +1126,11 @@ function buildCoreChartOption(
           typeof yv === 'number' &&
           Number.isFinite(yv)
         ) {
-          const catLabel = chart.categories[i] ?? `${i + 1}`
+          const catLabel = isLorenzChart
+            ? chart.categories.length === ptCount
+              ? (chart.categories[i] ?? `${xv}%`)
+              : `${xv}%`
+            : (chart.categories[i] ?? `${i + 1}`)
           const cellLbl = s.cell_labels?.[i]?.trim()
           pts.push({
             x: xv,
@@ -1135,13 +1148,20 @@ function buildCoreChartOption(
 
       if (pts.length === 0) return
 
-      // 1. Reference / OLS Fit XY Line Overlay (e.g., 45° Normal Q-Q line, Barro OLS line)
+      // 1. Reference / OLS Fit / Lorenz Curve XY Line Overlay
       if (isReferenceLineSeries) {
+        const showLorenzKnots = isLorenzChart && s.role !== 'baseline'
         builtScatterSeries.push({
           name: s.name,
           type: 'line',
-          z: 3,
-          showSymbol: false,
+          z: s.role === 'baseline' ? 2 : 3,
+          showSymbol: showLorenzKnots,
+          ...(showLorenzKnots
+            ? {
+                symbol: 'circle',
+                symbolSize: isLightbox ? 7 : 5.5,
+              }
+            : {}),
           smooth: false,
           data: pts.map((p) => [p.x, p.y, p.displayLabel, 'line']),
           lineStyle: {
@@ -1150,7 +1170,13 @@ function buildCoreChartOption(
             type: s.line_style || (s.role === 'baseline' ? 'dashed' : 'solid'),
             opacity: 0.9,
           },
-          itemStyle: { color },
+          itemStyle: showLorenzKnots
+            ? {
+                color,
+                borderColor: '#ffffff',
+                borderWidth: 1.2,
+              }
+            : { color },
         })
         return
       }
@@ -1386,7 +1412,22 @@ function buildCoreChartOption(
       })
     })
 
-    const firstHostIdx = builtScatterSeries.findIndex((bs) => bs.type === 'scatter')
+    const scatterHostIdx = builtScatterSeries.findIndex((bs) => bs.type === 'scatter')
+    const lorenzLineHostIdx = isLorenzChart
+      ? builtScatterSeries.findIndex((bs) => {
+          if (bs.type !== 'line') return false
+          const meta = scatterSeriesList.find((ss) => ss.name === bs.name)
+          return meta ? meta.role !== 'baseline' : false
+        })
+      : -1
+    const firstHostIdx =
+      scatterHostIdx !== -1
+        ? scatterHostIdx
+        : isLorenzChart && builtScatterSeries.length > 0
+          ? lorenzLineHostIdx !== -1
+            ? lorenzLineHostIdx
+            : 0
+          : -1
     if (firstHostIdx !== -1) {
       type MarkLineItem = Record<string, unknown>
       const crosshairLines: MarkLineItem[] = []
@@ -1397,14 +1438,14 @@ function buildCoreChartOption(
         (a) => a.kind === 'mark_line' && a.axis === 'y' && Number(a.value) === 0,
       )
 
-      if (!hasExplicitX0 && Number.isFinite(minX) && minX <= 0 && maxX >= 0) {
+      if (!isLorenzChart && !hasExplicitX0 && Number.isFinite(minX) && minX <= 0 && maxX >= 0) {
         crosshairLines.push({
           xAxis: 0,
           lineStyle: { color: '#64748b', width: 1.2, type: 'dashed' },
           label: { show: false },
         })
       }
-      if (!hasExplicitY0 && Number.isFinite(minY) && minY <= 0 && maxY >= 0) {
+      if (!isLorenzChart && !hasExplicitY0 && Number.isFinite(minY) && minY <= 0 && maxY >= 0) {
         crosshairLines.push({
           yAxis: 0,
           lineStyle: { color: '#64748b', width: 1.2, type: 'dashed' },
@@ -1440,7 +1481,9 @@ function buildCoreChartOption(
       }
 
       if (crosshairLines.length > 0) {
-        const target = builtScatterSeries[firstHostIdx] as echarts.ScatterSeriesOption
+        const target = builtScatterSeries[firstHostIdx] as
+          | echarts.ScatterSeriesOption
+          | echarts.LineSeriesOption
         target.markLine = {
           silent: true,
           symbol: ['none', 'none'],
@@ -1498,6 +1541,32 @@ function buildCoreChartOption(
           const roleTag =
             role === 'latest' ? ' (Latest)' : role === 'start' ? ' (Start)' : ''
 
+          if (isLorenzChart) {
+            const isRu = /[А-Яа-яЁё]/.test(`${chart.title || ''} ${chart.subtitle || ''}`)
+            const fmtPop = (v: number): string =>
+              Math.abs(v - Math.round(v)) < 0.05 ? `${Math.round(v)}` : v.toFixed(1)
+            const topPop = Math.max(0, 100 - xv)
+            const topInc = Math.max(0, 100 - yv)
+            const botText =
+              Number.isFinite(xv) && Number.isFinite(yv)
+                ? isRu
+                  ? `Нижние ${fmtPop(xv)}% населения → ${yv.toFixed(1)}% дохода`
+                  : `Bottom ${fmtPop(xv)}% of population → ${yv.toFixed(1)}% of income`
+                : '—'
+            const topText =
+              Number.isFinite(xv) && Number.isFinite(yv)
+                ? isRu
+                  ? `Верхние ${fmtPop(topPop)}% населения → ${topInc.toFixed(1)}% дохода`
+                  : `Top ${fmtPop(topPop)}% → ${topInc.toFixed(1)}% of income`
+                : '—'
+            return (
+              `<div style="font-weight:600;margin-bottom:4px;color:#1c1c1c;font-family:'IBM Plex Mono',monospace">${escapeHtml(period)}</div>` +
+              `<div style="font-size:11px;color:#4a4a48;margin-bottom:4px">${item.marker ?? ''}${escapeHtml(sName)}</div>` +
+              `<div style="font-family:'IBM Plex Mono',monospace;font-size:11.5px;font-weight:500;color:#1c1c1c;line-height:1.45">${escapeHtml(botText)}</div>` +
+              `<div style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:#6b6b68;line-height:1.45;margin-top:2px;padding-top:3px;border-top:1px solid #efefed">${escapeHtml(topText)}</div>`
+            )
+          }
+
           const xText = Number.isFinite(xv) ? formatAxisValueWithUnit(xv, xUnitTrimmed) : '—'
           const yText = Number.isFinite(yv) ? formatAxisValueWithUnit(yv, unitTrimmed) : '—'
           const ptsForSeries = scatterPtsBySeriesName.get(sName) ?? []
@@ -1530,7 +1599,7 @@ function buildCoreChartOption(
       },
       xAxis: {
         type: 'value',
-        scale: true,
+        ...(isLorenzChart ? { min: 0, max: 100 } : { scale: true }),
         name: xAxisName || undefined,
         nameLocation: 'middle',
         nameGap: 25,
@@ -1551,7 +1620,7 @@ function buildCoreChartOption(
       yAxis: [
         {
           type: 'value',
-          scale: true,
+          ...(isLorenzChart ? { min: 0, max: 100 } : { scale: true }),
           name: yAxisName || undefined,
           nameLocation: 'end',
           nameGap: 7,

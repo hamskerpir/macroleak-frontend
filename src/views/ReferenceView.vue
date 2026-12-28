@@ -199,7 +199,7 @@ const filteredPlaybooks = computed(() => {
 })
 
 // =========================================================================
-// Live 25 Sovereigns × 12 Categories Coverage Matrix
+// Live 26 Sovereigns × 12 Categories Coverage Matrix
 // =========================================================================
 interface CoverageRow {
   region: string
@@ -616,7 +616,7 @@ onBeforeUnmount(() => {
       </AppCard>
 
       <!-- ================================================================= -->
-      <!-- TAB 3: Live 25 Sovereigns × 12 Categories Coverage Matrix         -->
+      <!-- TAB 3: Live 26 Sovereigns × 12 Categories Coverage Matrix         -->
       <!-- ================================================================= -->
       <AppCard v-else-if="activeTab === 'coverage'" class="p-4 flex flex-col gap-3">
         <div class="flex flex-wrap items-center justify-between gap-3">

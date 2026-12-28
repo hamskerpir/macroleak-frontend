@@ -98,6 +98,7 @@ let previousBodyOverflow = ''
 const horizonGroupOptions = [
   { value: '5Y', label: '5Y' },
   { value: '10Y', label: '10Y' },
+  { value: '15Y', label: '15Y' },
   { value: 'MAX', label: 'Max' },
 ] as const
 

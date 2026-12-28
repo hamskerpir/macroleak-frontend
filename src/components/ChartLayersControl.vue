@@ -42,7 +42,7 @@ const props = withDefaults(
     renderEngine: 'echarts',
     canHorizonZoom: false,
     horizon: 'MAX',
-    horizonPresets: () => ['5Y', '10Y', 'MAX'],
+    horizonPresets: () => ['5Y', '10Y', '15Y', 'MAX'],
     canCues: false,
     cuesActive: false,
     layout: 'horizontal',

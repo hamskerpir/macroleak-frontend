@@ -913,7 +913,7 @@ const lightboxChartIndex = ref<number | null>(null)
 const highlightedChartKey = ref<string | null>(null)
 let highlightTimer: ReturnType<typeof setTimeout> | null = null
 
-const HORIZON_PRESETS: ChartHorizonPreset[] = ['5Y', '10Y', 'MAX']
+const HORIZON_PRESETS: ChartHorizonPreset[] = ['5Y', '10Y', '15Y', 'MAX']
 
 const chartDomKey = (chart: ChartPayload, origIdx: number) =>
   `${props.columnId}-${chart.id || 'chart'}-${origIdx}`
@@ -2254,7 +2254,7 @@ onBeforeUnmount(() => {
           </div>
         </AppCard>
 
-        <!-- Unified 5-Domain Sovereign Playbook Menu (M0–M12) -->
+        <!-- Unified 5-Domain Sovereign Playbook Menu (M0–M13) -->
         <AppCard class="p-4">
           <nav aria-label="Playbooks by macro domain" class="flex flex-col gap-4">
             <div

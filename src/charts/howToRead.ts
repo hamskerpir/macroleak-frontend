@@ -10,6 +10,11 @@ function isRussianChart(chart: ChartPayload): boolean {
   return /[А-Яа-яЁё]/.test(`${chart.title || ''} ${chart.subtitle || ''}`)
 }
 
+function matchesModule(skill: string, pg: string, modNum: number): boolean {
+  const re = new RegExp(`(?:^|[^a-z0-9])m${modNum}(?:$|[^0-9])`, 'i')
+  return re.test(skill) || re.test(pg)
+}
+
 function buildStationarityMemoryHint(
   matchedDiagnostics: SeriesDiagnosticSummary[],
   ru: boolean,
@@ -97,7 +102,7 @@ export function buildHowToReadLines(
     signal = ru
       ? 'Тёплый терракотовый (>0σ) — повышенный уровень/перегрев; холодный кобальт (<0σ) — ниже исторической нормы.'
       : 'Warm terracotta (>0σ) = above trailing median; cool cobalt (<0σ) = below trailing norm.'
-  } else if (skill.includes('m1_') || skill === 'rgdi' || pg.includes('m1')) {
+  } else if (matchesModule(skill, pg, 1) || skill === 'rgdi') {
     if (title.includes('rgdi') || chart.renderer_hint === 'plot_difference') {
       essence = ru
         ? 'Сравнивает физический объём производства (реальный ВВП) с реальной покупательной способностью экономики с учётом цен внешней торговли (RGDI).'
@@ -115,7 +120,7 @@ export function buildHowToReadLines(
       anchor = ru ? 'Линия 100 — паритет экспортных и импортных цен базового периода.' : '100 = base-period export-to-import price parity.'
       signal = ru ? 'Рост выше 100 — внешний ценовой бонус; уход ниже 100 — внешний ценовой шок издержек.' : 'Above 100 = external price tailwind; below 100 = external cost headwind.'
     }
-  } else if (skill.includes('m2_') || pg.includes('m2')) {
+  } else if (matchesModule(skill, pg, 2)) {
     if (title.includes('irf') || title.includes('импульс') || title.includes('pass-through') || title.includes('перенос')) {
       essence = ru
         ? 'Импульсный отклик (VAR IRF): как скачок цен производителей (PPI) в момент h=0 передаётся в потребительскую инфляцию через h периодов.'
@@ -129,13 +134,13 @@ export function buildHowToReadLines(
       anchor = ru ? 'Чёрная линия — итоговый дефлятор ВВП; сумма цветных столбиков равна ей в каждом квартале.' : 'Solid line = headline GDP deflator YoY%; stacked bars sum algebraically to it.'
       signal = ru ? 'Доминирование прибыли на взлёте цен — маржинальная инфляция (sellers’ inflation); доминирование труда — догоняющая индексация зарплат.' : 'Profit bars leading = margin-led inflation; labor bars leading = wage-catchup phase.'
     }
-  } else if (skill.includes('m3_') || pg.includes('m3')) {
+  } else if (matchesModule(skill, pg, 3)) {
     essence = ru
       ? 'Доля национального дохода, достающаяся труду: зарплатная доля штатных работников (NWS) против полной доли с учётом самозанятых (ALS).'
       : 'Share of national value added accruing to labor: payroll-only (NWS) vs self-employment-adjusted (ALS).'
     anchor = ru ? 'Зазор ALS − NWS показывает масштаб вменённого трудового дохода ИП и самозанятых.' : 'The ALS − NWS gap measures imputed labor income of self-employed workers.'
     signal = ru ? 'Снижение ALS означает переток добавленной стоимости от труда к капиталу; рост — давление зарплат на корпоративную маржу.' : 'Falling ALS = income shifting toward capital; rising ALS = wage share compressing margins.'
-  } else if (skill.includes('m4_') || pg.includes('m4')) {
+  } else if (matchesModule(skill, pg, 4)) {
     if (title.includes('snowball') || title.includes('снежн') || title.includes('долг') || title.includes('debt')) {
       essence = ru
         ? 'Бухгалтерия прироста госдолга к ВВП (Δd): первичный дефицит бюджета, эффект «снежного кома» (ставка по долгу минус рост ВВП) и прочие корректировки SFA.'
@@ -149,7 +154,7 @@ export function buildHowToReadLines(
       anchor = ru ? 'Линия 0% ВВП: выше 0 — сектор сберегает (чистый кредитор), ниже 0 — занимает (чистый заёмщик).' : '0% GDP: above 0 = net saver/lender; below 0 = net borrower (External S2 ≈ −Current Account).'
       signal = ru ? 'Бюджетный дефицит госсектора (<0) зеркально финансируется либо чистыми сбережениями бизнеса/домохозяйств, либо притоком внешнего капитала.' : 'A public deficit (<0) must be mirrored by private domestic net saving (>0) or foreign capital inflow (RoW > 0).'
     }
-  } else if (skill.includes('m5_') || pg.includes('m5')) {
+  } else if (matchesModule(skill, pg, 5)) {
     if (unit === 'σ') {
       essence = ru
         ? 'Отклонение цен на жильё от долгосрочного равновесия с зарплатами (остаток регрессии Энгла–Грейнджера в стандартных отклонениях σ).'
@@ -158,9 +163,11 @@ export function buildHowToReadLines(
       signal = ru ? 'Выход выше +1.5σ предупреждает о риске коррекции или затяжной стагнации реальных цен на жильё.' : 'Readings above +1.5σ indicate stretched affordability vulnerable to rate shocks.'
     } else if (title.includes('pti') || title.includes('ptr') || title.includes('жиль')) {
       essence = ru
-        ? 'Мультипликаторы доступности жилья: цена к доходу на работника (PTI) и цена к фактической аренде (PTR) на фоне стоимости ипотечного фондирования (10Y).'
+        ? 'Мультипликаторы доступности жилья: цена к годовому доходу на работника (PTI) и цена к фактической аренде (PTR) на фоне ставок 10Y.'
         : 'Housing valuation ratios: Price-to-Income (PTI) and Price-to-Rent (PTR) alongside long-term bond yields.'
-      anchor = ru ? 'Индекс 100 — соотношение цен, зарплат и аренды на старте выбранного окна.' : 'Index 100 = base-quarter affordability & rental-yield parity.'
+      anchor = ru
+        ? 'Индекс 100 — структурная база оценки (по умолчанию докризисная норма 2015 = 100 или среднее за выборку = 100, не зависящее от старта окна).'
+        : 'Index 100 = structural valuation benchmark (2015 = 100 post-GFC norm or sample mean = 100, invariant to window start).'
       signal = ru ? 'Одновременный рост PTI/PTR выше 100 и доходности 10Y создаёт двойное сжатие ипотечной доступности.' : 'PTI & PTR rising above 100 while 10Y yields climb signals acute mortgage affordability squeeze.'
     } else {
       essence = ru
@@ -169,7 +176,7 @@ export function buildHowToReadLines(
       anchor = ru ? '0% ВВП — кредит растёт прежним темпом (нейтральный вклад в темп роста ВВП).' : '0% of GDP = steady credit flow (neutral impulse to GDP growth).'
       signal = ru ? 'Зелёные столбики (>0) дают кредитный толчок росту ВВП; красные (<0) — кредитное торможение даже при растущем остатке долга.' : 'Positive bars (>0) fuel domestic demand acceleration; negative bars (<0) exert credit drag.'
     }
-  } else if (skill.includes('m6_') || skill === 'yield_curve_spread' || skill === 'real_rates_fisher' || pg.includes('m6')) {
+  } else if (matchesModule(skill, pg, 6) || skill === 'yield_curve_spread' || skill === 'real_rates_fisher') {
     if (title.includes('taylor') || title.includes('тейлор')) {
       essence = ru
         ? 'Сопоставление фактической короткой ставки денежного рынка с расчётным ориентиром правила Тейлора (по инфляции и разрыву выпуска Гамильтона).'
@@ -189,7 +196,7 @@ export function buildHowToReadLines(
       anchor = ru ? '0% — граница между сберегательным стимулом (>0%) и инфляционным размыванием ставок (<0%).' : '0% separates real monetary restriction (>0%) from negative real-rate stimulus (<0%).'
       signal = ru ? 'Положительная реальная ставка охлаждает кредит и потребление; отрицательная — облегчает обслуживание долгов.' : 'Positive real rates restrain leverage; negative real rates subsidize borrowers.'
     }
-  } else if (skill.includes('m7_') || pg.includes('m7')) {
+  } else if (matchesModule(skill, pg, 7)) {
     if (title.includes('markov') || title.includes('марков') || title.includes('probabilit') || title.includes('вероятност')) {
       essence = ru
         ? 'Сглаженная вероятность фазы макроэкономического сжатия из двухрежимной модели переключения Маркова.'
@@ -203,7 +210,7 @@ export function buildHowToReadLines(
       anchor = ru ? '0.0σ — исторический трендовый темп роста; розовые полосы — выявленные фазы сжатия Маркова.' : '0.0σ = trend growth pace; shaded vertical bands = Markov contraction episodes.'
       signal = ru ? 'Уход ниже −1.0σ сигнализирует широкое охлаждение конъюнктуры раньше публикации квартального ВВП.' : 'Drops below −1.0σ signal broad real-economy cooling ahead of quarterly GDP releases.'
     }
-  } else if (skill.includes('m8_') || skill.includes('competitiveness') || pg.includes('m8')) {
+  } else if (matchesModule(skill, pg, 8) || skill.includes('competitiveness')) {
     if (chart.spread_polarity === 'lower_good' || title.includes('ulc') || title.includes('reer')) {
       essence = ru
         ? 'Динамика удельных трудовых издержек / реального эффективного курса (REER-ULC) страны относительно ключевого торгового партнёра.'
@@ -217,7 +224,7 @@ export function buildHowToReadLines(
       anchor = ru ? '0% ВВП / 0 млн: выше нуля — приток доходов в страну, ниже нуля — чистый инвестиционный отток.' : '0 baseline: positive = income inflow to residents; negative = primary income debit to non-residents.'
       signal = ru ? 'Реинвестированная прибыль остаётся работать внутри экономики, тогда как репатриированные дивиденды создают прямой валютный отток.' : 'Reinvested earnings stay deployed in domestic capital, whereas repatriated dividends represent cash outflow.'
     }
-  } else if (skill.includes('m9_') || skill.includes('cofog') || pg.includes('m9')) {
+  } else if (matchesModule(skill, pg, 9) || skill.includes('cofog')) {
     if (chart.chart_type === 'scatter') {
       essence = ru
         ? 'Фазовый квадрант фискальной политики: сопоставляет фазу делового цикла (ось X: разрыв выпуска) с фискальным импульсом бюджета (ось Y).'
@@ -231,7 +238,7 @@ export function buildHowToReadLines(
       anchor = ru ? 'Чёрная линия — суммарный охват трёх корзин (% ВВП); столбики показывают пропорцию между будущим ростом и прошлыми обязательствами.' : 'Top line = tracked general government spending (% GDP) across the three functional baskets.'
       signal = ru ? 'Вытеснение «Инвестиций в потенциал» растущими процентами по долгу и пенсиями снижает долгосрочный потолок роста ВВП.' : 'Rising debt-service & pension shares crowding out Investment in Potential constrain long-run TFP growth.'
     }
-  } else if (skill.includes('m10_') || skill.includes('solow') || pg.includes('m10')) {
+  } else if (matchesModule(skill, pg, 10) || skill.includes('solow')) {
     if (chart.forecast_start || title.includes('dependenc') || title.includes('демограф') || title.includes('нагрузк')) {
       essence = ru
         ? 'Демографическая нагрузка пожилыми (число людей 65+ на 100 человек трудоспособного возраста 15–64): исторический факт и долгосрочный прогноз.'
@@ -245,7 +252,7 @@ export function buildHowToReadLines(
       anchor = ru ? '0 п.п. — нулевой вклад фактора; линия поверх столбиков — фактический темп роста реального ВВП.' : '0 pp = neutral factor contribution; overlaid line = realized real GDP growth.'
       signal = ru ? 'При старении населения вклад труда уходит в минус (<0), поэтому устойчивый рост возможен только за счёт TFP и инвестиций в капитал.' : 'As demographics turn labor contribution negative, sustained growth relies on TFP and capital deepening.'
     }
-  } else if (skill.includes('m11_') || pg.includes('m11')) {
+  } else if (matchesModule(skill, pg, 11)) {
     if (chart.chart_type === 'scatter') {
       essence = ru
         ? 'Кривая Бевериджа (ось X — безработица, ось Y — уровень открытых вакансий): главный радар центробанков для разделения спада спроса и структурного дефицита кадров.'
@@ -265,7 +272,7 @@ export function buildHowToReadLines(
       anchor = ru ? 'Нижний слой — заголовочная безработица; верхние слои — скрытый резерв людей, готовых работать больше.' : 'Bottom layer = headline ILO unemployment; upper layers = hidden underutilization reserve.'
       signal = ru ? 'Широкий верхний слой при низкой официальной безработице объясняет, почему зарплатная инфляция остаётся сдержанной.' : 'Wide upper layers explain muted wage pressure despite seemingly low headline unemployment.'
     }
-  } else if (skill.includes('m12_') || pg.includes('m12')) {
+  } else if (matchesModule(skill, pg, 12)) {
     if (title.includes('size') || title.includes('размер') || title.includes('масштаб') || title.includes('карлик')) {
       essence = ru
         ? 'Профиль производительности по размеру предприятий (1–9, 10–49, 50–249 и 250+ сотрудников) и распределение занятости по этим ступеням.'
@@ -284,6 +291,77 @@ export function buildHowToReadLines(
         : 'Total labor tax wedge (% of employer labor cost absorbed by income tax & social contributions) alongside self-employment share.'
       anchor = ru ? 'Левая ось — налоговый клин (%); правая ось — доля самозанятых в общей занятости (%).' : 'Left axis = labor tax wedge (%); right axis = self-employment share (% of total employment).'
       signal = ru ? 'Клин выше 42–45% при мягком режиме ИП вызывает массовый уход специалистов в B2B-контракты; при жёстком запрете — давит на фонд зарплат.' : 'Wedge >42–45% fuels B2B contractor arbitrage where permitted, or inflates domestic ULC where blocked.'
+    }
+  } else if (matchesModule(skill, pg, 13) || chart.renderer_hint === 'lorenz_curve') {
+    if (pg === 'm13_blindspots' || title.includes('скрытое расслоение') || title.includes('hidden stratification')) {
+      essence = ru
+        ? 'Контроль слепых пятен опроса EU-SILC: рыночный Джини ДО пенсий и соцтрансфертов против располагаемого Джини (левая ось) и доля домохозяйств, тратящих >40% дохода на жильё среди арендаторов и собственников (правая ось).'
+        : 'EU-SILC blind-spot check: pre-transfer market Gini vs. post-transfer disposable Gini (left axis) alongside housing cost overburden (>40% of income) for market-rent tenants vs. outright owners (right axis).'
+      anchor = ru
+        ? 'Разрыв между рыночным и располагаемым Джини показывает масштаб бюджетно-пенсионного выравнивания; разрыв RENT_MKT vs OWN_NL — имущественный раскол по жилью.'
+        : 'Market minus disposable Gini measures fiscal/pension compression; RENT_MKT minus OWN_NL exposes housing-tenure stratification.'
+      signal = ru
+        ? 'Низкий Джини после трансфертов при высокой жилищной перегрузке арендаторов означает, что расслоение ушло в стоимость жилья и капитал (не видимый в анкетах SILC).'
+        : 'Low post-transfer Gini paired with elevated tenant housing overburden signals stratification shifting into property wealth and capital.'
+    } else if (
+      chart.renderer_hint === 'lorenz_curve' ||
+      title.includes('lorenz') ||
+      title.includes('лоренц')
+    ) {
+      essence = ru
+        ? 'Кривая Лоренца показывает, какую накопленную долю всех доходов (ось Y) получают беднейшие X% домохозяйств (ось X), и сравнивает базовый год t₀ с последним t₁ и пирами.'
+        : 'Lorenz curve maps cumulative household income share (Y) earned by the poorest X% of the population (X), comparing baseline t₀ against latest t₁ and peers.'
+      anchor = ru
+        ? 'Пунктирная диагональ 45° — абсолютное равенство (X% людей = X% дохода). Пунктирные отметки фиксируют выбранный порог X% населения и его долю дохода.'
+        : 'Dashed 45° diagonal = perfect equality (X% of people earn X% of income). Reference lines pin the chosen X% threshold and its income share.'
+      signal = ru
+        ? 'Чем глубже кривая прогибается вниз от диагонали 45°, тем сильнее расслоение доходов; сдвиг от t₀ к t₁ вниз означает рост концентрации у верхушки.'
+        : 'A deeper bow below the 45° diagonal signals steeper inequality; a downward shift from t₀ to t₁ indicates rising top-end concentration.'
+    } else if (
+      !chart.series.some((s) => s.stack_group === 'palma_strata') &&
+      !title.includes('strata') &&
+      !title.includes('страт') &&
+      (title.includes('decile') ||
+        title.includes('bracket') ||
+        title.includes('децил') ||
+        title.includes('квинтил') ||
+        title.includes('доходным групп') ||
+        title.includes('доли доходов') ||
+        chart.chart_type === 'bar')
+    ) {
+      essence = ru
+        ? 'Доля национального располагаемого дохода по доходным группам (децилям D1–D10 или квинтильно-децильной сетке WDI) в базовом году t₀ и последнем t₁.'
+        : 'Share of aggregate household income captured by each income bracket (D1–D10 deciles or WDI intervals) in baseline t₀ vs. latest t₁.'
+      anchor = ru
+        ? 'В равном распределении каждый дециль получал бы ровно 10% дохода (ориентир 10%); разрыв между D10 и D1–D4 задаёт перекос.'
+        : 'Under equal distribution each decile would capture 10% of income (10% benchmark); the gap between D10 and D1–D4 sets overall skew.'
+      signal = ru
+        ? 'Рост столбика D10 при сжатии D1–D4 подтверждает перераспределение доходов в пользу верхних 10% домохозяйств.'
+        : 'A rising D10 bar paired with shrinking D1–D4 bars confirms income shifting toward the top 10%.'
+    } else if (
+      title.includes('strata') ||
+      title.includes('страт') ||
+      chart.series.some((s) => s.stack_group === 'palma_strata')
+    ) {
+      essence = ru
+        ? 'Трёхслойная стратификация по Палме (Bottom 40% + Middle 50% + Top 10% = 100% доходов) с опциональной линией сверхверхушки Top 1% (P100) на правой оси.'
+        : 'Palma 3-strata income breakdown (Bottom 40% + Middle 50% + Top 10% = 100% of income) with optional Top 1% (P100) overlay on the right axis.'
+      anchor = ru
+        ? 'По эмпирическому закону Палмы средний класс (P40–P90) стабильно забирает ~50% дохода, поэтому динамику неравенства определяет борьба между Top 10% и Bottom 40%.'
+        : 'By Palma’s empirical regularity the Middle 50% (P40–P90) hovers near ~50%, so distributional shifts occur mainly between Top 10% and Bottom 40%.'
+      signal = ru
+        ? 'Расширение верхнего слоя (Top 10%) и/или подъём Top 1% за счёт сжатия нижнего слоя (Bottom 40%) сигнализирует рост поляризации.'
+        : 'An expanding Top 10% layer (or climbing Top 1%) alongside a shrinking Bottom 40% layer signals growing polarization.'
+    } else {
+      essence = ru
+        ? 'Долгосрочная динамика коэффициента Джини (0–100, левая ось) и крайних хвостовых мультипликаторов — коэффициента Палмы (Top 10% / Bottom 40%) и S80/S20 (правая ось).'
+        : 'Multi-year evolution of the Gini coefficient (0–100, left axis) alongside tail ratios — Palma (Top 10% / Bottom 40%) and S80/S20 (right axis).'
+      anchor = ru
+        ? 'Палма > 1.0 означает, что верхние 10% получают больше дохода, чем нижние 40% вместе взятые; Джини ~24–27 характерен для CEE/Скандинавии, >38–41 — для США/высокой поляризации.'
+        : 'Palma > 1.0 means the richest 10% earn more than the poorest 40% combined; Gini ~24–27 reflects low-inequality EU/Nordics vs. >38–41 in high-dispersion economies.'
+      signal = ru
+        ? 'Когда Палма и S80/S20 растут быстрее Джини, неравенство усиливается именно за счёт крайних хвостов, что обычный Джини сглаживает.'
+        : 'When Palma and S80/S20 climb faster than Gini, divergence is concentrated at the extremes where middle-sensitive Gini understates tail shifts.'
     }
   } else {
     // Generic deterministic fallback for custom / ad-hoc charts

@@ -702,7 +702,7 @@ onBeforeUnmount(() => {
             </table>
           </div>
           <p v-else class="m-0 font-mono text-[11.5px] text-ink-muted">
-            No skill executions recorded in the active telemetry window yet. Run any M0–M12
+            No skill executions recorded in the active telemetry window yet. Run any M0–M13
             playbook in Workbench to populate live skill latency &amp; skip/fail counters.
           </p>
         </div>
@@ -720,7 +720,7 @@ onBeforeUnmount(() => {
             3. Secondary AI Audit &amp; Feed Translation Budget
           </h2>
           <span class="font-mono text-[11px] text-ink-muted">
-            Core M0–M12 playbooks run 0-LLM; tokens apply only to optional editorial synthesis &amp;
+            Core M0–M13 playbooks run 0-LLM; tokens apply only to optional editorial synthesis &amp;
             RSS RU translation
           </span>
         </div>

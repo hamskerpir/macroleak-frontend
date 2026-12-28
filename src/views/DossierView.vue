@@ -56,6 +56,7 @@ let confirmClearTimer: ReturnType<typeof setTimeout> | null = null
 const horizonOptions = [
   { value: '5Y', label: '5Y' },
   { value: '10Y', label: '10Y' },
+  { value: '15Y', label: '15Y' },
   { value: 'MAX', label: 'Max' },
 ] as const
 
@@ -524,7 +525,7 @@ onBeforeUnmount(() => {
             No econometric figures or central bank releases pinned yet
           </h2>
           <p class="m-0 text-[13px] leading-relaxed text-ink-secondary">
-            Pin diagnostic figures from any <strong class="font-semibold">M0–M12</strong> sovereign
+            Pin diagnostic figures from any <strong class="font-semibold">M0–M13</strong> sovereign
             playbook in the Workbench or central bank policy communications from the Feed to assemble
             a reproducible broadsheet brief with stitched <code class="font-mono text-[11.5px]">MacroClient</code> Python code.
           </p>

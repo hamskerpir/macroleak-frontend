@@ -209,7 +209,7 @@ const catalogLoaded = ref(false)
 const catalogLoading = ref(false)
 
 const selectedPresetId = ref<string>(WORKBENCH_FORMULA_PRESETS[0]?.id ?? 'custom')
-const horizon = ref<PlaybookHorizonCode>('10y')
+const horizon = ref<PlaybookHorizonCode>('15y')
 const chartType = ref<WorkbenchChartType>('area')
 const includeInputs = ref<boolean>(false)
 const customTitle = ref<string>('')

@@ -138,6 +138,10 @@ const PLAYBOOK_KEYWORD_RULES: ReadonlyArray<{
     playbookId: 'm12_tax_scale_tfp',
     pattern: /\b(tax\s+wedge|corporate\s+tax|eatr|sme|firm\s+size|micro[-\s]firm|productivity\s+cliff|taxation)\b/i,
   },
+  {
+    playbookId: 'm13_income_inequality',
+    pattern: /\b(inequality|gini|lorenz|palma|income\s+distribution|income\s+share|quintile|decile|income\s+gap|wealth\s+gap)\b/i,
+  },
 ]
 
 const CATEGORY_DEFAULT_PLAYBOOKS: Record<FeedCategory, string[]> = {

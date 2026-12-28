@@ -4,12 +4,12 @@
 
 | Путь | Имя | Компонент | Назначение |
 | :--- | :--- | :--- | :--- |
-| `/` (`/desk` redirect) | `desk` | `MacroDeskView.vue` | Мультиколоночный рабочий стол `0-LLM` плейбуков `M0`–`M12` (`?s=...` с сохранением `peers`/`params`, `Sync Crosshair`, `Sync Horizon & Rebase`, `Lock Y`, мульти-пиры, `Model Parameters` + `Spec Diff A/B`). |
+| `/` (`/desk` redirect) | `desk` | `MacroDeskView.vue` | Мультиколоночный рабочий стол `0-LLM` плейбуков `M0`–`M13` (`?s=...` с сохранением `peers`/`params`, `Sync Crosshair`, `Sync Horizon & Rebase`, `Lock Y`, мульти-пиры, `Model Parameters` + `Spec Diff A/B`). |
 | `/countries` | `countries` | `CountryDossierView.vue` | 360° суверенный профиль по 26 странам (`Scorecard & Corridors`, `Macro Phase Quadrants`, `Bilateral Trade & GVC`, `Cross-Country Panel Compare` + $\sigma/\beta$-конвергенция). |
 | `/models` | `models` | `ModelLabView.vue` | `0-LLM` лаборатория эконометрических моделей (`SVAR`, `Jordà LP-IRF`, `State-Dependent LP`, `GLP Minnesota BVAR`, `Panel FE/RE/CRE/DiD`, `DFM Nowcast`, `Structural Counterfactual`) с синхронным `Compare Spec A vs B` и 4-панельной диагностикой остатков `ResidualDiagnosticsQuad.vue`. |
 | `/lab` | `lab` | `HypothesisLabView.vue` | Конструктор формальных статистических тестов $H_0/H_1$ с pre-flight гардом, сессионным леджером множественного тестирования (`Holm FWER`, `BH FDR`, `Romano-Wolf`) и анализатором винтажных ревизий (`News vs. Noise` + треугольники ревизий). |
 | `/dossier` | `dossier` | `DossierView.vue` | Broadsheet-сборка закреплённых графиков и цитат ЦБ (`useDossier.ts`), экспорт в Print / Markdown / единый `.py`-скрипт `MacroClient`. |
-| `/feed` | `feed` | `FeedView.vue` | Лента 8 институциональных источников ЦБ (`ECB`, `Fed`, `BIS`, `CNB`, `OECD`, `BoE`, `SNB`, `NBP`) с бейджами стран, 1-click переходом в `M0`–`M12` и иконкой закрепления `AppPinButton`. |
+| `/feed` | `feed` | `FeedView.vue` | Лента 8 институциональных источников ЦБ (`ECB`, `Fed`, `BIS`, `CNB`, `OECD`, `BoE`, `SNB`, `NBP`) с бейджами стран, 1-click переходом в `M0`–`M13` и иконкой закрепления `AppPinButton`. |
 | `/reference` | `reference` | `ReferenceView.vue` | 4-вкладочный справочник (`Concepts` с `Copy Python`, `Playbooks`, `Coverage Matrix 26×12`, `Models & Tests` с 20 паспортами моделей/тестов включая Wave 2–3 `SVAR`, `LP-IRF`, `GLP BVAR`, `Panel FE/RE/DiD`, `Pesaran CD/CIPS`, `DFM Nowcast`, `Vintages News-vs-Noise` + 8 анти-паттернов). |
 | `/usage` | `usage` | `UsageView.vue` | Панель `Ops`: свежесть и лимиты 18 коннекторов (включая `nbp`), `FREQUENCY_TTLS`, S3-кэш + винтажи + надёжность навыков (`/api/ops/freshness`, `/api/cache/stats`) и вторичный бюджет токенов (`/api/usage`). |
 | `/:pathMatch(.*)*` | `not-found` | `NotFoundView.vue` | Карточка 404. |
@@ -22,7 +22,7 @@
 
 ### 2.1 `MacroDeskView.vue` + `WorkbenchSidebar.vue` + `ReportColumn.vue` + `ReportLineagePanel.vue`
 - **Slide-deck:** горизонтальный ряд до 4 колонок `ReportColumn.vue`, разделённых `5px` штриховкой `.ml-column-hatch`, с drag-and-drop переупорядочиванием, кнопкой `+` справа, LRU-кэшем отчётов (`MAX_CACHED_REPORTS = 24`) и синхронизацией слайдов в `?s=`.
-- **3 состояния `ReportColumn.vue`:** (1) Навигатор плейбуков `M0`–`M12` + 1-кликовая карточка сравнения; (2) Загрузка/ретрай сохранённого отчёта; (3) Chart-first стек (`FIG. 01..NN`, inline `AppBadge` диагностики `I(0)`/`I(1)`/`I(2)`/`N breaks`, поповер `[i]`, экспорт `[↓]`, лайтбокс `[⤢]`) + `<ReportLineagePanel>` внизу.
+- **3 состояния `ReportColumn.vue`:** (1) Навигатор плейбуков `M0`–`M13` + 1-кликовая карточка сравнения; (2) Загрузка/ретрай сохранённого отчёта; (3) Chart-first стек (`FIG. 01..NN`, inline `AppBadge` диагностики `I(0)`/`I(1)`/`I(2)`/`N breaks`, поповер `[i]`, экспорт `[↓]`, лайтбокс `[⤢]`) + `<ReportLineagePanel>` внизу.
 - **`M0` Drilldown (`handleDrilldownPlaybook`):** клик по ячейке теплокарты `M0` открывает целевой плейбук в соседней колонке.
 - **`ReportLineagePanel.vue`:** сворачиваемые секции `Notes`, `Datasets` (`<QueryArgsTable>`, кнопка `Download CSV`), `Methodology & Lineage`, `Analytical Skills`, `Series Diagnostics`.
 
@@ -35,7 +35,7 @@
 
 ## 3. Графический стек и экспорт
 
-- **ECharts 6 (`src/charts/echarts/`):** `buildOption.ts` (`prepareChartForView`, `buildChartOption`, `computeCartesianAxis0RawExtent`, `yAxisDomainOverride`), кастомные серии `customSeries.ts` (`macroBandRibbon`, концентрические веера `fan_chart` `50/80/95%`, `macroDifferenceRibbon`, бухгалтерский мост `macroWaterfallBridge` со ступенчатыми коннекторами), календарный `timeAxis.ts` + кросс-частотная синхронизация курсора (`matchCalendarCategoryIndex`, `GLOBAL_TIME_SYNC_GROUP`), `smartTooltip.ts` (`FACT`/`FORECAST`, интервалы веера `50/80/95%`, `▲`/`▼`, спред), `visualCues.ts` (опциональный слой `Cues`), `howToRead.ts`.
+- **ECharts 6 (`src/charts/echarts/`):** `buildOption.ts` (`prepareChartForView`, `buildChartOption`, `computeCartesianAxis0RawExtent`, `yAxisDomainOverride`, а также режим `renderer_hint === 'lorenz_curve'` внутри XY-архетипа с точными осями `0..100%`, узлами квантилей, `markLine`-аннотациями на первой не-baseline кривой и тултипом `Bottom X% → Y% / Top (100−X)% → (100−Y)%`), кастомные серии `customSeries.ts` (`macroBandRibbon`, концентрические веера `fan_chart` `50/80/95%`, `macroDifferenceRibbon`, бухгалтерский мост `macroWaterfallBridge` со ступенчатыми коннекторами), календарный `timeAxis.ts` + кросс-частотная синхронизация курсора (`matchCalendarCategoryIndex`, `GLOBAL_TIME_SYNC_GROUP`), `smartTooltip.ts` (`FACT`/`FORECAST`, интервалы веера `50/80/95%`, `▲`/`▼`, спред), `visualCues.ts` (опциональный слой `Cues`, включая подсказки для `lorenz_curve`, децилей, страт Палмы и Джини в `M13`), `howToRead.ts` (включая `[i]`-гиды для 4 графиков `M13`).
 - **Observable Plot SVG (`ObservablePlotChart.vue`):** режимы `plot_standard`, `plot_difference`, `plot_facets`, `plot_irf` (блокируется через `plotCompat.ts` для heatmap/scatter/незаслоённой правой оси).
 - **`ChartLayersControl.vue`:** вертикальная `28px` рельса (`layout="rail"`) или горизонтальная панель в `ChartLightboxModal.vue`; пресеты (`Clean`, `Dispersion`, `Stationarity Dual-View`, `Vol & Drawdown`, `Full Diagnostics`), `Rebase to 100`, `2-Line Spread Shading`, взаимное исключение правой оси (`y_axis_index === 1`), `EC`/`SVG`, `5Y/10Y/Max`.
 - **Экспорт:** `PNG 2×`, `SVG Vector` (с заголовком и источником), `CSV` (UTF-8 BOM `\uFEFF`, уважает zoom/rebase/видимые слои) — скачивание и копирование в буфер.

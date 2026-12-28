@@ -44,7 +44,7 @@ const parseQueryCountry = (): SovereignCountryCode => {
 
 const parseQueryHorizon = (): PlaybookHorizonCode => {
   const raw = typeof route.query.horizon === 'string' ? route.query.horizon.trim().toLowerCase() : ''
-  return isPlaybookHorizonCode(raw) ? raw : '10y'
+  return isPlaybookHorizonCode(raw) ? raw : '15y'
 }
 
 const focusCountry = ref<SovereignCountryCode>(parseQueryCountry())

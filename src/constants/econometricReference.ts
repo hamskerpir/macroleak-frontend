@@ -32,7 +32,7 @@ export const ECONOMETRIC_MODEL_PASSPORTS: readonly EconometricModelPassport[] = 
       'Inverted H₀ pair; KPSS table interpolation strictly bounded to [0.01, 0.10] (reported as ≤0.01 or ≥0.10 at boundary)',
     interpretationRule:
       'ADF p < 0.05 & KPSS p ≥ 0.05 ⇒ I(0); ADF p ≥ 0.05 & KPSS p < 0.05 ⇒ I(1); both reject ⇒ Trend I(0) or break; neither rejects ⇒ low-power / inconclusive.',
-    playbooks: ['M0–M12'],
+    playbooks: ['M0–M13'],
   },
   {
     id: 'zivot_andrews',
@@ -46,7 +46,7 @@ export const ECONOMETRIC_MODEL_PASSPORTS: readonly EconometricModelPassport[] = 
       'regression="c" (endogenous level intercept shift); 15% endpoint trimming; sequential inf-t_α search across candidate break dates (N_MIN_UNIT = 20)',
     interpretationRule:
       'When ZA p < 0.05 on an apparent I(1) series, classifies as regime-break stationary rather than pure random walk and records break date τ̂.',
-    playbooks: ['M0–M12'],
+    playbooks: ['M0–M13'],
   },
   {
     id: 'stl_levene',
@@ -60,7 +60,7 @@ export const ECONOMETRIC_MODEL_PASSPORTS: readonly EconometricModelPassport[] = 
       'STL seasonal strength F_S = max(0, 1 − Var(R_t) / Var(S_t + R_t)) ∈ [0, 1]; Brown-Forsythe / median Levene test on Δy_t split into k = 2 halves',
     interpretationRule:
       'F_S > 0.40 triggers STL seasonal adjustment / flags material seasonality; Levene p < 0.05 on Δy_t halves warns against constant-variance Gaussian bands and recommends log/EWMA scaling.',
-    playbooks: ['M0–M12'],
+    playbooks: ['M0–M13'],
   },
   {
     id: 'cusum_pelt_l2',
@@ -74,7 +74,7 @@ export const ECONOMETRIC_MODEL_PASSPORTS: readonly EconometricModelPassport[] = 
       'PELT L2 penalty 2.5 · ln(T) after regime-exact pre-transformation: I(0) level, TSP linearly detrended residual, I(1) Δy_t, I(2) Δ²y_t',
     interpretationRule:
       'CUSUM p < 0.05 confirms parameter instability; PELT L2 locates exact break periods on stationary series/increments without random-walk false positives.',
-    playbooks: ['M0–M12'],
+    playbooks: ['M0–M13'],
   },
   {
     id: 'hamilton_filter',
@@ -158,7 +158,7 @@ export const ECONOMETRIC_MODEL_PASSPORTS: readonly EconometricModelPassport[] = 
       'Giannone-Lenza-Primiceri (2015) closed-form marginal likelihood grid optimization λ₁ ∈ [0.02, 2.0] with auto-assessed δ_i ∈ {0, 1}, optional sum-of-coefficients (μ) and co-persistence (θ) dummies; conjugate IW–Matrix-Normal posterior draws filtered for companion stability (< 1.005) emitting 50% / 80% / 95% fan quantiles',
     interpretationRule:
       'Shrinks high-dimensional VAR variance without ad-hoc hyperparameter tuning and produces calibrated out-of-sample 50/80/95% predictive density fan charts and Bayesian Cholesky IRFs.',
-    playbooks: ['BVAR', 'M0–M12'],
+    playbooks: ['BVAR', 'M0–M13'],
   },
   {
     id: 'engle_granger_ecm',
@@ -228,7 +228,7 @@ export const ECONOMETRIC_MODEL_PASSPORTS: readonly EconometricModelPassport[] = 
       'Bai & Perron (1998, 2003) dynamic-programming global SSR minimization with BIC/LWZ break-count selection and 15% trimming; Brown-Durbin-Evans (1975) recursive CUSUMSQ Kolmogorov bands; Gregory & Hansen (1996) inf-ADF* cointegration under level (C), trend (C/T), and full regime-slope shift (C/S)',
     interpretationRule:
       'Separates mean/slope regime breaks (Bai-Perron & HAC Chow) from volatility breaks (CUSUMSQ) and rescues long-run cointegrating equilibria across policy/crisis shifts where static Engle-Granger fails.',
-    playbooks: ['M5', 'M6', 'M9', 'M0–M12'],
+    playbooks: ['M5', 'M6', 'M9', 'M0–M13'],
   },
   {
     id: 'toda_yamamoto_romano_wolf',

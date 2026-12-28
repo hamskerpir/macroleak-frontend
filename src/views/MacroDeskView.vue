@@ -85,7 +85,7 @@ const makeColumn = (
   peers: init?.peers ? [...init.peers] : null,
   params: init?.params ? { ...init.params } : {},
   initialParamsOpen: init?.initialParamsOpen ?? false,
-  horizon: init?.horizon ?? '10y',
+  horizon: init?.horizon ?? '15y',
   horizonCustomized: init?.horizonCustomized ?? false,
   lastPlaybookId: init?.lastPlaybookId ?? null,
   detailLoading: false,
@@ -93,7 +93,7 @@ const makeColumn = (
   executingPlaybookId: null,
 })
 
-const columns = ref<WorkspaceColumn[]>([makeColumn({ country: 'CZ', horizon: '10y' })])
+const columns = ref<WorkspaceColumn[]>([makeColumn({ country: 'CZ', horizon: '15y' })])
 const activeColumnId = ref<string>(columns.value[0]!.id)
 
 const syncCrosshair = ref<boolean>(true)
@@ -395,7 +395,7 @@ const onColumnDragEnd = () => {
 }
 
 // =========================================================================
-// Sovereign Playbook Context (`M0` + `M1`..`M12`)
+// Sovereign Playbook Context (`M0` + `M1`..`M13`)
 // =========================================================================
 const M0_CEE_CODES = new Set<string>(['CZ', 'PL', 'HU', 'SK'])
 const M0_NORDIC_CODES = new Set<string>(['SE', 'DK', 'NO'])
@@ -416,7 +416,7 @@ const M0_EA_CODES = new Set<string>([
 
 const playbooks = ref<PlaybookInfo[]>(FALLBACK_PLAYBOOKS)
 const selectedCountry = ref<SovereignCountryCode>('CZ')
-const selectedPlaybookHorizon = ref<PlaybookHorizonCode>('10y')
+const selectedPlaybookHorizon = ref<PlaybookHorizonCode>('15y')
 const playbookLang = ref<PlaybookLanguage>('en')
 
 watch(
@@ -512,6 +512,9 @@ const effectivePeersForPlaybook = (
   }
   if (pb.module_code === 'M12' || pb.id === 'm12_tax_scale_tfp') {
     return [country === 'DE' ? 'EA' : 'DE']
+  }
+  if (pb.module_code === 'M13' || pb.id === 'm13_income_inequality') {
+    return [country === 'EA' ? 'DE' : 'EA']
   }
   return [country === 'EA' ? 'DE' : 'EA']
 }
@@ -652,6 +655,7 @@ const normalizeUnitForLockY = (rawUnit: string | undefined): string =>
 const mapPlaybookHorizonToChartPreset = (horizon: PlaybookHorizonCode): ChartHorizonPreset => {
   if (horizon === '5y') return '5Y'
   if (horizon === '10y') return '10Y'
+  if (horizon === '15y') return '15Y'
   return 'MAX'
 }
 
@@ -783,7 +787,7 @@ const launchPlaybookForColumn = async (
     col.horizon = opts.horizon
     col.horizonCustomized = true
   } else if (!col.horizonCustomized && opts?.overrideCacheMode !== 'refresh') {
-    col.horizon = resolvePlaybookDefaultHorizon(playbook, '10y')
+    col.horizon = resolvePlaybookDefaultHorizon(playbook, '15y')
   }
   if (col.id === activeColumnId.value) {
     selectedCountry.value = col.country
@@ -1270,7 +1274,7 @@ const restoreSlidesFromUrl = async (): Promise<boolean> => {
       const hasExplicitHorizon = Boolean(horizonRaw && isPlaybookHorizonCode(horizonRaw))
       const effHorizon: PlaybookHorizonCode = hasExplicitHorizon
         ? (horizonRaw!.trim().toLowerCase() as PlaybookHorizonCode)
-        : resolvePlaybookDefaultHorizon(pb, '10y')
+        : resolvePlaybookDefaultHorizon(pb, '15y')
 
       let parsedPeers: SovereignCountryCode[] = []
       let parsedParams: Record<string, PlaybookParamValue> = {}

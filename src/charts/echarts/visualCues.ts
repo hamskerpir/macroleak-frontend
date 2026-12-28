@@ -15,6 +15,11 @@ function isRussianChart(chart: ChartPayload): boolean {
   return /[А-Яа-яЁё]/.test(`${chart.title || ''} ${chart.subtitle || ''}`)
 }
 
+function matchesModule(skill: string, pg: string, modNum: number): boolean {
+  const re = new RegExp(`(?:^|[^a-z0-9])m${modNum}(?:$|[^0-9])`, 'i')
+  return re.test(skill) || re.test(pg)
+}
+
 function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue | null {
   const explicit: ChartReadingCue | null | undefined = chart.reading_cue
   if (explicit) {
@@ -61,12 +66,21 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
     return null
   }
 
-  // Scatter XY Phase-Space Quadrants (M9.2 Fiscal Cyclicality & M11.2 Beveridge Curve)
+  // Scatter XY Phase-Space Quadrants (M9.2 Fiscal Cyclicality, M11.2 Beveridge Curve & M13.1 Lorenz Curve)
   if (isScatter) {
+    if (chart.renderer_hint === 'lorenz_curve') {
+      return {
+        yPoleHigh: ru
+          ? '↗ Ближе к линии 45° = более равное распределение'
+          : '↗ Closer to 45° line = more equal income distribution',
+        yPoleLow: ru
+          ? '↘ Глубже прогиб вниз = сильнее расслоение доходов'
+          : '↘ Deeper bow below 45° = higher income concentration',
+      }
+    }
     if (
-      skill.includes('m9_') ||
+      matchesModule(skill, pg, 9) ||
       skill.includes('cofog') ||
-      pg.includes('m9') ||
       title.includes('cyclicality') ||
       title.includes('цикличн') ||
       title.includes('impulse') ||
@@ -90,8 +104,7 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
     }
 
     if (
-      skill.includes('m11_') ||
-      pg.includes('m11') ||
+      matchesModule(skill, pg, 11) ||
       title.includes('beveridge') ||
       title.includes('беверидж') ||
       title.includes('vacanc') ||
@@ -127,7 +140,7 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
     : undefined
 
   // M1: RGDI vs Real GDP & Terms of Trade
-  if (skill.includes('m1_') || skill === 'rgdi' || pg.includes('m1')) {
+  if (matchesModule(skill, pg, 1) || skill === 'rgdi') {
     if (title.includes('rgdi') || title.includes('ввд') || chart.renderer_hint === 'plot_difference') {
       return {
         yPoleHigh: ru
@@ -149,7 +162,7 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
   }
 
   // M2: Conflict Inflation & Pass-Through IRF
-  if (skill.includes('m2_') || pg.includes('m2')) {
+  if (matchesModule(skill, pg, 2)) {
     if (title.includes('irf') || title.includes('импульс') || title.includes('pass-through') || title.includes('перенос')) {
       return {
         yPoleHigh: ru ? '↑ > 0: инфляционный перенос шока PPI в потребительские цены' : '↑ > 0: Positive PPI cost pass-through into CPI',
@@ -164,7 +177,7 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
   }
 
   // M3: Adjusted Labor Share (ALS vs NWS)
-  if (skill.includes('m3_') || pg.includes('m3')) {
+  if (matchesModule(skill, pg, 3)) {
     if (title.includes('wedge') || title.includes('клин') || title.includes('самозанят')) {
       return {
         yPoleHigh: ru ? '↑ Высокая доля самозанятых расширяет разрыв ALS − NWS' : '↑ Larger self-employment widens ALS − NWS wedge',
@@ -178,7 +191,7 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
   }
 
   // M4: Wynn Godley Sectoral Balances & Debt Snowball
-  if (skill.includes('m4_') || pg.includes('m4')) {
+  if (matchesModule(skill, pg, 4)) {
     if (title.includes('snowball') || title.includes('снежн') || title.includes('долг') || title.includes('debt')) {
       return {
         yPoleHigh: ru ? '↑ > 0: рост долговой нагрузки к ВВП (дефицит или r > g)' : '↑ > 0: Rising debt-to-GDP ratio (deficit or r > g)',
@@ -194,7 +207,7 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
   }
 
   // M5: Biggs Credit Impulse & Minsky Housing Valuation
-  if (skill.includes('m5_') || pg.includes('m5')) {
+  if (matchesModule(skill, pg, 5)) {
     if (unit === 'σ' || title.includes('engle') || title.includes('энгл') || title.includes('коинтегр')) {
       return {
         yPoleHigh: ru ? '↑ > +1.5σ: перегрев цен на жильё относительно фундаментальных зарплат' : '↑ > +1.5σ: Housing overvaluation stretch vs wages',
@@ -214,7 +227,7 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
   }
 
   // M6: Yield Curve Slope, Taylor Rule & Fisher Real Rate
-  if (skill.includes('m6_') || skill === 'yield_curve_spread' || skill === 'real_rates_fisher' || pg.includes('m6')) {
+  if (matchesModule(skill, pg, 6) || skill === 'yield_curve_spread' || skill === 'real_rates_fisher') {
     if (title.includes('10y') || title.includes('slope') || title.includes('наклон') || skill === 'yield_curve_spread') {
       return {
         yPoleHigh: ru ? '↑ > 0: нормальный наклон кривой (премия за срок, стимул кредитования)' : '↑ > 0: Normal upward-sloping curve (positive term premium)',
@@ -234,7 +247,7 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
   }
 
   // M7: Cycle Activity Index (CAI) & Markov Contraction Probability
-  if (skill.includes('m7_') || pg.includes('m7')) {
+  if (matchesModule(skill, pg, 7)) {
     if (title.includes('markov') || title.includes('марков') || title.includes('probabilit') || title.includes('вероятност')) {
       return {
         yPoleHigh: ru ? '↑ ≥ 0.50: режим макроэкономического сжатия / рецессии' : '↑ ≥ 0.50: Markov contraction / recession regime active',
@@ -248,7 +261,7 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
   }
 
   // M8: REER-ULC Competitiveness & BoP Primary Income
-  if (skill.includes('m8_') || skill.includes('competitiveness') || pg.includes('m8')) {
+  if (matchesModule(skill, pg, 8) || skill.includes('competitiveness')) {
     if (chart.spread_polarity === 'lower_good' || title.includes('ulc') || title.includes('reer')) {
       return {
         yPoleHigh: ru ? '↑ Выше ориентира: удорожание издержек труда (потеря ценовой конкуренции)' : '↑ Above peer: Domestic unit labor costs rising faster (erosion)',
@@ -262,7 +275,7 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
   }
 
   // M9: 3-Basket COFOG Fiscal Structure
-  if (skill.includes('m9_') || skill.includes('cofog') || pg.includes('m9')) {
+  if (matchesModule(skill, pg, 9) || skill.includes('cofog')) {
     return {
       yPoleHigh: ru ? '↑ Рост доли госрасходов в ВВП (проверьте долю потенциала vs трансфертов)' : '↑ Higher public spending share of GDP (check growth vs overhead)',
       yPoleLow: ru ? '↓ Более компактный бюджет относительно ВВП' : '↓ Smaller general government footprint (% GDP)',
@@ -270,7 +283,7 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
   }
 
   // M10: Solow Growth Accounting & Old-Age Dependency Ceiling
-  if (skill.includes('m10_') || skill.includes('solow') || pg.includes('m10')) {
+  if (matchesModule(skill, pg, 10) || skill.includes('solow')) {
     if (chart.forecast_start || title.includes('dependenc') || title.includes('демограф') || title.includes('нагрузк')) {
       return {
         yPoleHigh: ru ? '↑ Выше коэффициент: больше пенсионеров на 100 трудоспособных (демограф. тормоз)' : '↑ Higher ratio: More retirees per 100 workers (fiscal & labor drag)',
@@ -286,7 +299,7 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
   }
 
   // M11: Hidden Labor Slack (Hours vs Headcount & Extended Slack)
-  if (skill.includes('m11_') || pg.includes('m11')) {
+  if (matchesModule(skill, pg, 11)) {
     if (chart.renderer_hint === 'plot_difference' || title.includes('hours') || title.includes('часы')) {
       return {
         yPoleHigh: ru ? '↑ Часы > Занятость: сверхурочная загрузка (предвестник найма)' : '↑ Hours > Headcount: Overtime utilization (hiring lead signal)',
@@ -300,7 +313,7 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
   }
 
   // M12: Tax Wedge, Firm-Size Productivity Cliff & Corporate EATR
-  if (skill.includes('m12_') || pg.includes('m12')) {
+  if (matchesModule(skill, pg, 12)) {
     if (title.includes('size') || title.includes('размер') || title.includes('масштаб') || title.includes('карлик')) {
       return {
         yPoleHigh: ru ? '↑ Выше 250+=100: высокая выработка / концентрация штата в крупных фирмах' : '↑ Closer to 250+=100: Strong scale productivity & large-firm share',
@@ -316,6 +329,51 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
     return {
       yPoleHigh: ru ? '↑ Высокий налоговый клин (>42–45% стимулирует уход в B2B / ИП)' : '↑ Heavy labor tax wedge (>42–45% incentivizes B2B contractor shift)',
       yPoleLow: ru ? '↓ Умеренная нагрузка на фонд оплаты штатного труда' : '↓ Moderate payroll tax wedge on salaried employment',
+    }
+  }
+
+  // M13: Household Income Inequality, Deciles, Palma Strata & Gini
+  if (matchesModule(skill, pg, 13)) {
+    if (pg === 'm13_blindspots') {
+      return {
+        yPoleHigh: ru
+          ? '↑ Выше: высокое рыночное неравенство / перегрузка арендаторов жильём (>40% дохода)'
+          : '↑ Higher: steep market inequality / acute tenant housing overburden (>40% inc.)',
+        yPoleLow: ru
+          ? '↓ Ниже: сжатие Джини трансфертами / низкая нагрузка у собственников'
+          : '↓ Lower: post-transfer Gini compression / low burden for outright owners',
+      }
+    }
+    const isPalmaStrataChart =
+      title.includes('strata') ||
+      title.includes('страт') ||
+      chart.series.some((s) => s.stack_group === 'palma_strata')
+    if (
+      !isPalmaStrataChart &&
+      (title.includes('decile') ||
+        title.includes('bracket') ||
+        title.includes('децил') ||
+        title.includes('квинтил') ||
+        title.includes('доходным групп') ||
+        title.includes('доли доходов') ||
+        chart.chart_type === 'bar')
+    ) {
+      return {
+        yPoleHigh: ru
+          ? '↑ Выше равной доли: доход концентрируется в верхней группе'
+          : '↑ Above equal share: bracket captures outsized income share',
+        yPoleLow: ru
+          ? '↓ Ниже равной доли: сжатая доля нижних групп населения'
+          : '↓ Below equal share: compressed income share in lower brackets',
+      }
+    }
+    return {
+      yPoleHigh: ru
+        ? '↑ Выше Палма / Джини: рост концентрации у верхних 10%'
+        : '↑ Higher Palma / Gini: steeper top-decile concentration',
+      yPoleLow: ru
+        ? '↓ Ниже коэффициент: шире доля нижних 40%'
+        : '↓ Lower ratio: broader income share in bottom 40%',
     }
   }
 

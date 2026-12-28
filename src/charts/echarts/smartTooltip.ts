@@ -18,6 +18,11 @@ function isRussianChart(chart: ChartPayload): boolean {
   return /[А-Яа-яЁё]/.test(`${chart.title || ''} ${chart.subtitle || ''}`)
 }
 
+function matchesModule(skill: string, pg: string, modNum: number): boolean {
+  const re = new RegExp(`(?:^|[^a-z0-9])m${modNum}(?:$|[^0-9])`, 'i')
+  return re.test(skill) || re.test(pg)
+}
+
 export function isForecastObservation(
   categories: string[],
   dataIdx: number,
@@ -87,7 +92,7 @@ function describeSpreadMeaning(
     return ru ? 'паритет серий' : 'near parity'
   }
 
-  if (skill.includes('m1_') || skill === 'rgdi' || pg.includes('m1') || title.includes('rgdi')) {
+  if (matchesModule(skill, pg, 1) || skill === 'rgdi' || title.includes('rgdi')) {
     return diff > 0
       ? ru
         ? 'выигрыш реального дохода от условий торговли'
@@ -97,11 +102,11 @@ function describeSpreadMeaning(
         : 'ToT real income drain'
   }
 
-  if (skill.includes('m3_') || pg.includes('m3') || title.includes('als')) {
+  if (matchesModule(skill, pg, 3) || title.includes('als')) {
     return ru ? 'поправка на трудовой доход самозанятых' : 'self-employment labor income wedge'
   }
 
-  if (skill.includes('m6_') || pg.includes('m6') || title.includes('taylor') || title.includes('тейлор')) {
+  if (matchesModule(skill, pg, 6) || title.includes('taylor') || title.includes('тейлор')) {
     return diff > 0
       ? ru
         ? 'жёстче правила Тейлора (рестрикция ЦБ)'
@@ -111,7 +116,7 @@ function describeSpreadMeaning(
         : 'looser than Taylor benchmark'
   }
 
-  if (skill.includes('m8_') || skill.includes('competitiveness') || pg.includes('m8')) {
+  if (matchesModule(skill, pg, 8) || skill.includes('competitiveness')) {
     return diff > 0
       ? ru
         ? 'удорожание издержек к ориентиру'
@@ -121,7 +126,7 @@ function describeSpreadMeaning(
         : 'cost-competitiveness advantage'
   }
 
-  if (skill.includes('m11_') || pg.includes('m11')) {
+  if (matchesModule(skill, pg, 11)) {
     return diff > 0
       ? ru
         ? 'сверхурочная загрузка персонала'
@@ -254,7 +259,7 @@ export function buildSmartAxisTooltipInsightHtml(opts: SmartAxisTooltipOptions):
 
   // 3. M10.2 Demographic Old-Age Dependency Ratio -> Workers per 1 Retiree translation
   const isDemographicRatio =
-    (skill.includes('m10_') || skill.includes('solow') || pg.includes('m10')) &&
+    (matchesModule(skill, pg, 10) || skill.includes('solow')) &&
     (Boolean(chart.forecast_start) ||
       title.includes('dependenc') ||
       title.includes('коэффициент демограф') ||
@@ -278,7 +283,7 @@ export function buildSmartAxisTooltipInsightHtml(opts: SmartAxisTooltipOptions):
     if (typeof v === 'number' && Number.isFinite(v)) {
       if (
         skill === 'yield_curve_spread' ||
-        ((skill.includes('m6_') || pg.includes('m6')) &&
+        (matchesModule(skill, pg, 6) &&
           (title.includes('10y') || title.includes('slope') || title.includes('наклон')))
       ) {
         const inv = v < 0
@@ -293,7 +298,7 @@ export function buildSmartAxisTooltipInsightHtml(opts: SmartAxisTooltipOptions):
           `<div style="font-size:10.5px;color:${inv ? '#9e331c' : '#156551'};margin-top:3px;padding-top:3px;border-top:1px solid #efefed">${escapeHtml(msg)}</div>`,
         )
       } else if (
-        (skill.includes('m7_') || pg.includes('m7')) &&
+        matchesModule(skill, pg, 7) &&
         (title.includes('markov') || title.includes('марков') || title.includes('probabilit') || title.includes('вероятност'))
       ) {
         const isRec = v >= 0.5
@@ -308,7 +313,7 @@ export function buildSmartAxisTooltipInsightHtml(opts: SmartAxisTooltipOptions):
           `<div style="font-size:10.5px;color:${isRec ? '#9e331c' : '#156551'};margin-top:3px;padding-top:3px;border-top:1px solid #efefed">${escapeHtml(msg)}</div>`,
         )
       } else if (
-        (skill.includes('m5_') || pg.includes('m5')) &&
+        matchesModule(skill, pg, 5) &&
         unitTrimmed === 'σ'
       ) {
         if (Math.abs(v) >= 1.5) {
@@ -367,8 +372,7 @@ export function buildSmartScatterInsightHtml(
   }
 
   const isBeveridge =
-    skill.includes('m11_') ||
-    pg.includes('m11') ||
+    matchesModule(skill, pg, 11) ||
     title.includes('beveridge') ||
     title.includes('беверидж') ||
     title.includes('vacanc') ||
@@ -411,9 +415,8 @@ export function buildSmartScatterInsightHtml(
   }
 
   const isFiscalQuadrant =
-    skill.includes('m9_') ||
+    matchesModule(skill, pg, 9) ||
     skill.includes('cofog') ||
-    pg.includes('m9') ||
     title.includes('cyclicality') ||
     title.includes('цикличн')
 

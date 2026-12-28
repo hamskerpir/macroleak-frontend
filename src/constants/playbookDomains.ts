@@ -128,8 +128,8 @@ export const PLAYBOOK_DOMAINS: readonly PlaybookDomainGroup[] = [
   },
   {
     id: 'labor-tax-structure',
-    labelEn: 'Labor & Tax Structure',
-    labelRu: 'Рынок труда и налоги',
+    labelEn: 'Labor, Tax & Distribution',
+    labelRu: 'Рынок труда, налоги и доходы',
     items: [
       {
         playbookId: 'm11_hidden_labor_slack',
@@ -142,6 +142,12 @@ export const PLAYBOOK_DOMAINS: readonly PlaybookDomainGroup[] = [
         code: 'M12',
         shortEn: 'Tax Wedge & Firm Scale',
         shortRu: 'Налоги, ИП и масштаб фирм',
+      },
+      {
+        playbookId: 'm13_income_inequality',
+        code: 'M13',
+        shortEn: 'Income Inequality',
+        shortRu: 'Расслоение доходов',
       },
     ],
   },
