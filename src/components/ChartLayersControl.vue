@@ -7,6 +7,9 @@ import AppOptionGroup from '@/components/ui/AppOptionGroup.vue'
 import type { ChartLayerMeta } from '@/api/reports'
 import type { ChartHorizonPreset } from '@/charts/echarts/buildOption'
 import type { ChartRenderEngine } from '@/charts/plotCompat'
+import { useLanguage } from '@/composables/useLanguage'
+
+const { isRu } = useLanguage()
 
 const props = withDefaults(
   defineProps<{
@@ -17,6 +20,8 @@ const props = withDefaults(
     canSpreadFill?: boolean
     spreadFillActive?: boolean
     spreadFillLabel?: string
+    canTrendRegime?: boolean
+    trendRegimeActive?: boolean
     canRebase?: boolean
     rebased?: boolean
     rebaseBasePeriod?: string | null
@@ -35,6 +40,8 @@ const props = withDefaults(
     canSpreadFill: false,
     spreadFillActive: false,
     spreadFillLabel: '2-Line Spread Shading',
+    canTrendRegime: false,
+    trendRegimeActive: false,
     canRebase: false,
     rebased: false,
     rebaseBasePeriod: null,
@@ -52,6 +59,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'update:activeLayerIds', next: string[]): void
   (e: 'update:spreadFillActive', next: boolean): void
+  (e: 'update:trendRegimeActive', next: boolean): void
   (e: 'update:rebased', next: boolean): void
   (e: 'update:renderEngine', next: ChartRenderEngine): void
   (e: 'update:horizon', next: ChartHorizonPreset): void
@@ -103,11 +111,16 @@ const activeCount = computed(
   () =>
     activeDiagnosticCount.value +
     (props.canSpreadFill && props.spreadFillActive ? 1 : 0) +
+    (props.canTrendRegime && props.renderEngine === 'echarts' && props.trendRegimeActive ? 1 : 0) +
     (props.canRebase && props.rebased ? 1 : 0),
 )
 
 const hasAnyLayerToggle = computed(
-  () => props.availableLayers.length > 0 || props.canSpreadFill || props.canRebase,
+  () =>
+    props.availableLayers.length > 0 ||
+    props.canSpreadFill ||
+    (props.canTrendRegime && props.renderEngine === 'echarts') ||
+    props.canRebase,
 )
 
 const engineOptions = [
@@ -182,6 +195,11 @@ const toggleLayer = (layer: ChartLayerMeta) => {
 const toggleSpreadFill = () => {
   if (!props.canSpreadFill) return
   emit('update:spreadFillActive', !props.spreadFillActive)
+}
+
+const toggleTrendRegime = () => {
+  if (!props.canTrendRegime || props.renderEngine !== 'echarts') return
+  emit('update:trendRegimeActive', !props.trendRegimeActive)
 }
 
 const toggleRebase = () => {
@@ -267,6 +285,7 @@ const activePreset = computed<
   if (
     cur.length === 0 &&
     !(props.canSpreadFill && props.spreadFillActive) &&
+    !(props.canTrendRegime && props.trendRegimeActive) &&
     !(props.canRebase && props.rebased)
   ) {
     return 'clean'
@@ -294,6 +313,9 @@ const applyClean = () => {
   emit('update:activeLayerIds', [])
   if (props.canSpreadFill && props.spreadFillActive) {
     emit('update:spreadFillActive', false)
+  }
+  if (props.canTrendRegime && props.trendRegimeActive) {
+    emit('update:trendRegimeActive', false)
   }
   if (props.canRebase && props.rebased) {
     emit('update:rebased', false)
@@ -376,6 +398,47 @@ const applyFullDiagnostics = () => {
         >
           {{ activeCount }}
         </span>
+      </button>
+
+      <!-- 1-Click Ensemble Trend & Background Regimes Button (LOWESS + Theil–Sen) -->
+      <button
+        v-if="canTrendRegime && renderEngine === 'echarts'"
+        type="button"
+        :aria-pressed="trendRegimeActive"
+        :aria-label="
+          isRu
+            ? 'Ансамбль тренда и фоновых режимов (LOWESS + Theil–Sen)'
+            : 'Ensemble trend & regime shading (LOWESS + Theil–Sen)'
+        "
+        :title="
+          isRu
+            ? trendRegimeActive
+              ? 'Скрыть тренд и фоновые режимы (LOWESS + Theil–Sen)'
+              : 'Показать тренд и смену режимов на фоне (LOWESS + Theil–Sen)'
+            : trendRegimeActive
+              ? 'Hide ensemble trend & regime shading (LOWESS + Theil–Sen)'
+              : 'Show ensemble trend & regime shading (LOWESS + Theil–Sen)'
+        "
+        @click.stop="toggleTrendRegime"
+        :class="[
+          'ml-icon-btn w-7 h-7',
+          trendRegimeActive ? 'ml-icon-btn--active' : '',
+        ]"
+      >
+        <svg
+          aria-hidden="true"
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M2 3v10M8 3v10M14 3v10" stroke-opacity="0.28" stroke-width="1.1" />
+          <path d="M2 11.25C5 11 6.4 6.2 9.4 6c2-.15 3.1-1.6 4.6-2.75" />
+        </svg>
       </button>
 
       <!-- Optional Visual Reading Cues Icon Button (OFF by default) -->
@@ -612,6 +675,35 @@ const applyFullDiagnostics = () => {
           </AppLayerToggleRow>
 
           <AppLayerToggleRow
+            v-if="canTrendRegime && renderEngine === 'echarts'"
+            :checked="trendRegimeActive"
+            :label="
+              isRu
+                ? 'Тренд и режимы (LOWESS + Theil–Sen)'
+                : 'Trend & Regimes (LOWESS + Theil–Sen)'
+            "
+            :title="
+              isRu
+                ? 'Устойчивый к всплескам тренд LOWESS + проверка наклона Theil–Sen (мятный = улучшение, карминный = ухудшение, штриховка = сомнение)'
+                : 'Outlier-resistant LOWESS trend + Theil–Sen slope check (mint = improvement, crimson = deterioration, hatched = contested)'
+            "
+            @update:checked="toggleTrendRegime"
+          >
+            <template #trailing>
+              <span
+                class="shrink-0 inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 border border-hairline bg-elevated text-ink-secondary"
+              >
+                <span class="inline-block w-2 h-2 bg-positive/75"></span>
+                <span
+                  class="inline-block w-2 h-2 border border-strong/70"
+                  style="background: repeating-linear-gradient(-45deg, transparent, transparent 1.5px, currentColor 1.5px, currentColor 2.5px)"
+                ></span>
+                <span class="inline-block w-2 h-2 bg-negative/75"></span>
+              </span>
+            </template>
+          </AppLayerToggleRow>
+
+          <AppLayerToggleRow
             v-if="canSpreadFill"
             :checked="spreadFillActive"
             :label="spreadFillLabel"
@@ -680,6 +772,17 @@ const applyFullDiagnostics = () => {
           <span class="font-mono text-[10px] text-ink-muted" aria-hidden="true">
             {{ isOpen ? '▴' : '▾' }}
           </span>
+        </AppButton>
+
+        <AppButton
+          v-if="canTrendRegime && renderEngine === 'echarts'"
+          variant="compact"
+          :active="trendRegimeActive"
+          :aria-pressed="trendRegimeActive"
+          @click="toggleTrendRegime"
+          class="!px-2.5 !py-1 !text-[11px] font-mono"
+        >
+          {{ isRu ? 'Тренд' : 'Trend' }} {{ trendRegimeActive ? 'ON' : 'OFF' }}
         </AppButton>
 
         <AppButton
@@ -833,6 +936,35 @@ const applyFullDiagnostics = () => {
                 ]"
               >
                 {{ rebased && rebaseBasePeriod ? `${rebaseBasePeriod} = 100` : '100' }}
+              </span>
+            </template>
+          </AppLayerToggleRow>
+
+          <AppLayerToggleRow
+            v-if="canTrendRegime && renderEngine === 'echarts'"
+            :checked="trendRegimeActive"
+            :label="
+              isRu
+                ? 'Тренд и режимы (LOWESS + Theil–Sen)'
+                : 'Trend & Regimes (LOWESS + Theil–Sen)'
+            "
+            :title="
+              isRu
+                ? 'Устойчивый к всплескам тренд LOWESS + проверка наклона Theil–Sen (мятный = улучшение, карминный = ухудшение, штриховка = сомнение)'
+                : 'Outlier-resistant LOWESS trend + Theil–Sen slope check (mint = improvement, crimson = deterioration, hatched = contested)'
+            "
+            @update:checked="toggleTrendRegime"
+          >
+            <template #trailing>
+              <span
+                class="shrink-0 inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 border border-hairline bg-elevated text-ink-secondary"
+              >
+                <span class="inline-block w-2 h-2 bg-positive/75"></span>
+                <span
+                  class="inline-block w-2 h-2 border border-strong/70"
+                  style="background: repeating-linear-gradient(-45deg, transparent, transparent 1.5px, currentColor 1.5px, currentColor 2.5px)"
+                ></span>
+                <span class="inline-block w-2 h-2 bg-negative/75"></span>
               </span>
             </template>
           </AppLayerToggleRow>

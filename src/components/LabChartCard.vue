@@ -9,12 +9,14 @@ import type { ChartPayload, DatasetInfo, SeriesDiagnosticSummary } from '@/api/r
 import {
   buildChartOption,
   canSpreadFillChart,
+  canTrendRegimeChart,
   isHeatmapChartPayload,
   isPrimarySeries,
   isScatterChartPayload,
   prepareChartForView,
 } from '@/charts/echarts/buildOption'
 import { useDossier } from '@/composables/useDossier'
+import { useLanguage } from '@/composables/useLanguage'
 import { useTheme } from '@/composables/useTheme'
 
 const props = withDefaults(
@@ -58,6 +60,9 @@ let pythonTimer: ReturnType<typeof setTimeout> | null = null
 
 const csvFeedback = ref(false)
 let csvTimer: ReturnType<typeof setTimeout> | null = null
+const trendRegimeActive = ref(false)
+const { isRu } = useLanguage()
+const canTrendRegime = computed(() => canTrendRegimeChart(props.chart))
 
 const figureTag = computed<string>(() => {
   if (typeof props.figureIndex === 'string') {
@@ -122,6 +127,7 @@ const renderChart = () => {
 
   const option = buildChartOption(prepared.chart, visibleLayers, {
     spreadFill,
+    trendRegime: canTrendRegime.value && trendRegimeActive.value,
     showCues: false,
     isLightbox: false,
     themeMode: theme.value,
@@ -254,7 +260,7 @@ const handleDownloadCsv = async () => {
 }
 
 watch(
-  () => [props.chart, theme.value] as const,
+  () => [props.chart, theme.value, trendRegimeActive.value] as const,
   () => {
     void nextTick(() => {
       renderChart()
@@ -317,8 +323,39 @@ onBeforeUnmount(() => {
         </p>
       </div>
 
-      <!-- Figure Actions: Pin Icon | Copy Python | CSV -->
+      <!-- Figure Actions: Trend | Pin Icon | Copy Python | CSV -->
       <div class="flex flex-wrap items-center gap-1 shrink-0">
+        <button
+          v-if="canTrendRegime"
+          type="button"
+          :aria-pressed="trendRegimeActive"
+          :title="
+            isRu
+              ? 'Тренд и фоновые режимы (LOWESS + Theil–Sen)'
+              : 'Trend & regime shading (LOWESS + Theil–Sen)'
+          "
+          :class="[
+            'ml-icon-btn w-6 h-6 border border-hairline',
+            trendRegimeActive ? 'ml-icon-btn--active' : '',
+          ]"
+          @click="trendRegimeActive = !trendRegimeActive"
+        >
+          <svg
+            aria-hidden="true"
+            width="13"
+            height="13"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M2 3v10M8 3v10M14 3v10" stroke-opacity="0.28" stroke-width="1.1" />
+            <path d="M2 11.25C5 11 6.4 6.2 9.4 6c2-.15 3.1-1.6 4.6-2.75" />
+          </svg>
+        </button>
+
         <AppPinButton
           :pinned="pinned"
           size="sm"

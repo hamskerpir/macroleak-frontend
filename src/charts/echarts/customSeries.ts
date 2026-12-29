@@ -1,5 +1,6 @@
 import type { ChartSeries, SpreadPolarity, WaterfallRole } from '@/api/reports'
 import * as echarts from '@/charts/echarts/echarts'
+import type { TrendRegimeSpan, TrendSemanticPolarity } from '@/charts/trendRegimes'
 
 export interface SpreadPolarityPalette {
   positiveHex: string
@@ -54,6 +55,66 @@ export function resolveSpreadPolarityPalette(
 export const CUSTOM_SERIES_BAND_RIBBON = 'macroBandRibbon'
 export const CUSTOM_SERIES_DIFFERENCE_RIBBON = 'macroDifferenceRibbon'
 export const CUSTOM_SERIES_WATERFALL = 'macroWaterfallBridge'
+export const CUSTOM_SERIES_TREND_REGIME_BANDS = 'macroTrendRegimeBands'
+
+export interface TrendRegimeStylePalette {
+  favorableFill: string
+  favorableTopBar: string
+  adverseFill: string
+  adverseTopBar: string
+  contestedFill: string
+  contestedHatchStroke: string
+  contestedTopBar: string
+}
+
+export function resolveTrendRegimeStylePalette(
+  polarity: TrendSemanticPolarity = 'higher_good',
+  isDark = false,
+): TrendRegimeStylePalette {
+  if (polarity === 'neutral') {
+    return isDark
+      ? {
+          favorableFill: 'rgba(110, 158, 207, 0.095)',
+          favorableTopBar: 'rgba(110, 158, 207, 0.52)',
+          adverseFill: 'rgba(218, 161, 65, 0.095)',
+          adverseTopBar: 'rgba(218, 161, 65, 0.52)',
+          contestedFill: 'rgba(148, 163, 184, 0.038)',
+          contestedHatchStroke: 'rgba(148, 163, 184, 0.17)',
+          contestedTopBar: 'rgba(148, 163, 184, 0.42)',
+        }
+      : {
+          favorableFill: 'rgba(51, 80, 107, 0.072)',
+          favorableTopBar: 'rgba(51, 80, 107, 0.44)',
+          adverseFill: 'rgba(180, 105, 14, 0.072)',
+          adverseTopBar: 'rgba(180, 105, 14, 0.44)',
+          contestedFill: 'rgba(100, 116, 139, 0.035)',
+          contestedHatchStroke: 'rgba(100, 116, 139, 0.17)',
+          contestedTopBar: 'rgba(100, 116, 139, 0.38)',
+        }
+  }
+
+  // Mint-sage for macroeconomic improvement, terracotta-crimson for deterioration,
+  // and 45-deg architectural diagonal hatch for model disagreement / transition.
+  return isDark
+    ? {
+        favorableFill: 'rgba(78, 184, 131, 0.11)',
+        favorableTopBar: 'rgba(78, 184, 131, 0.56)',
+        adverseFill: 'rgba(226, 108, 100, 0.105)',
+        adverseTopBar: 'rgba(226, 108, 100, 0.54)',
+        contestedFill: 'rgba(148, 163, 184, 0.038)',
+        contestedHatchStroke: 'rgba(148, 163, 184, 0.17)',
+        contestedTopBar: 'rgba(148, 163, 184, 0.42)',
+      }
+    : {
+        favorableFill: 'rgba(18, 158, 122, 0.086)',
+        favorableTopBar: 'rgba(13, 105, 95, 0.46)',
+        adverseFill: 'rgba(185, 38, 62, 0.076)',
+        adverseTopBar: 'rgba(173, 21, 56, 0.44)',
+        contestedFill: 'rgba(100, 116, 139, 0.035)',
+        contestedHatchStroke: 'rgba(100, 116, 139, 0.17)',
+        contestedTopBar: 'rgba(100, 116, 139, 0.38)',
+      }
+}
 
 export type FanQuantileLevel = 95 | 80 | 50
 
@@ -855,6 +916,123 @@ const renderWaterfallBridgeItem: echarts.CustomSeriesRenderItem = (params, api) 
   }
 }
 
+interface TrendRegimeBandsPayload {
+  regimeSpans?: TrendRegimeSpan[]
+  polarity?: TrendSemanticPolarity
+  regimeStylePalette?: TrendRegimeStylePalette
+}
+
+const renderTrendRegimeBandsItem: echarts.CustomSeriesRenderItem = (params, api) => {
+  if (params.context.drawn) return null
+  params.context.drawn = true
+
+  const payload = (params.itemPayload ?? {}) as TrendRegimeBandsPayload
+  const spans = payload.regimeSpans ?? []
+  if (spans.length === 0) return null
+
+  const pal =
+    payload.regimeStylePalette ??
+    resolveTrendRegimeStylePalette(payload.polarity ?? 'higher_good', false)
+  const coordSys = params.coordSys as unknown as CartesianCoordRect
+  if (!coordSys || coordSys.width <= 1 || coordSys.height <= 1) return null
+
+  const gridLeft = coordSys.x
+  const gridRight = coordSys.x + coordSys.width
+  const gridTop = coordSys.y
+  const gridBottom = coordSys.y + coordSys.height
+
+  const children: Array<Record<string, unknown>> = []
+  const hatchStep = 8.5
+  const globalPhaseAnchor = gridLeft + gridTop
+
+  for (const sp of spans) {
+    const px0 = api.coord([sp.xStart, 0])[0] ?? gridLeft
+    const px1 = api.coord([sp.xEnd, 0])[0] ?? gridRight
+    const x0 = Math.max(gridLeft, Math.min(px0, px1))
+    const x1 = Math.min(gridRight, Math.max(px0, px1))
+    const w = x1 - x0
+    if (w < 0.75) continue
+
+    const bgFill =
+      sp.kind === 'favorable'
+        ? pal.favorableFill
+        : sp.kind === 'adverse'
+          ? pal.adverseFill
+          : pal.contestedFill
+    const topBarFill =
+      sp.kind === 'favorable'
+        ? pal.favorableTopBar
+        : sp.kind === 'adverse'
+          ? pal.adverseTopBar
+          : pal.contestedTopBar
+
+    children.push({
+      type: 'rect',
+      shape: {
+        x: x0,
+        y: gridTop,
+        width: w,
+        height: coordSys.height,
+      },
+      style: { fill: bgFill },
+      silent: true,
+      z2: 0,
+    })
+
+    if (sp.kind === 'contested') {
+      // Exact vector +45-deg diagonal hatch (x + y = c) clipped analytically to [x0, x1] x [gridTop, gridBottom]
+      const cMin = x0 + gridTop
+      const cMax = x1 + gridBottom
+      const firstK = Math.ceil((cMin - globalPhaseAnchor) / hatchStep)
+      for (let c = globalPhaseAnchor + firstK * hatchStep; c <= cMax; c += hatchStep) {
+        const segX0 = Math.max(x0, c - gridBottom)
+        const segX1 = Math.min(x1, c - gridTop)
+        if (segX1 > segX0 + 0.5) {
+          children.push({
+            type: 'line',
+            shape: {
+              x1: segX0,
+              y1: c - segX0,
+              x2: segX1,
+              y2: c - segX1,
+            },
+            style: {
+              stroke: pal.contestedHatchStroke,
+              lineWidth: 1,
+            },
+            silent: true,
+            z2: 1,
+          })
+        }
+      }
+    }
+
+    // Crisp 2px top regime rule along upper plot border
+    children.push({
+      type: 'rect',
+      shape: {
+        x: x0,
+        y: gridTop,
+        width: w,
+        height: 2,
+      },
+      style: { fill: topBarFill },
+      silent: true,
+      z2: 2,
+    })
+  }
+
+  if (children.length === 0) return null
+  return {
+    type: 'group',
+    children: children as unknown as echarts.CustomSeriesRenderItemReturn extends {
+      children?: infer C
+    }
+      ? C
+      : never,
+  }
+}
+
 let customSeriesRegistered = false
 
 export function registerMacroCustomSeries(): void {
@@ -862,6 +1040,7 @@ export function registerMacroCustomSeries(): void {
   echarts.registerCustomSeries(CUSTOM_SERIES_BAND_RIBBON, renderBandRibbonItem)
   echarts.registerCustomSeries(CUSTOM_SERIES_DIFFERENCE_RIBBON, renderDifferenceRibbonItem)
   echarts.registerCustomSeries(CUSTOM_SERIES_WATERFALL, renderWaterfallBridgeItem)
+  echarts.registerCustomSeries(CUSTOM_SERIES_TREND_REGIME_BANDS, renderTrendRegimeBandsItem)
   customSeriesRegistered = true
 }
 
@@ -997,6 +1176,38 @@ export function buildWaterfallCustomSeries(
       stylePalette,
       isLightbox: Boolean(opts.isLightbox),
       compactSuffix: opts.compactSuffix ?? '',
+    },
+  }
+}
+
+export interface BuildTrendRegimeCustomSeriesOptions {
+  xCoords: number[]
+  spans: TrendRegimeSpan[]
+  polarity: TrendSemanticPolarity
+  isDark?: boolean
+}
+
+export function buildTrendRegimeCustomSeries(
+  opts: BuildTrendRegimeCustomSeriesOptions,
+): echarts.CustomSeriesOption {
+  registerMacroCustomSeries()
+  const regimeStylePalette = resolveTrendRegimeStylePalette(opts.polarity, Boolean(opts.isDark))
+
+  return {
+    name: '__trend_regime_bg__',
+    type: 'custom',
+    yAxisIndex: 0,
+    coordinateSystem: 'cartesian2d',
+    silent: true,
+    z: 0.4,
+    tooltip: { show: false },
+    encode: { x: 0, y: [] },
+    data: opts.xCoords.map((xv) => [xv]),
+    renderItem: CUSTOM_SERIES_TREND_REGIME_BANDS as unknown as echarts.CustomSeriesRenderItem,
+    itemPayload: {
+      regimeSpans: opts.spans,
+      polarity: opts.polarity,
+      regimeStylePalette,
     },
   }
 }

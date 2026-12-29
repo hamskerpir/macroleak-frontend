@@ -1,8 +1,15 @@
 import * as echarts from '@/charts/echarts/echarts'
 import { applyMacroleakThemeToOption } from '@/charts/echarts/themeOption'
 import { applyVisualCuesToOption, canShowVisualCues } from '@/charts/echarts/visualCues'
+import {
+  canTrendRegimeChart,
+  computeEnsembleTrendRegimes,
+  type EnsembleTrendRegimeResult,
+  type SlopeVote,
+} from '@/charts/trendRegimes'
+import { getActiveLanguage } from '@/composables/useLanguage'
 import type { MacroleakThemeMode } from '@/composables/useTheme'
-export { canShowVisualCues }
+export { canShowVisualCues, canTrendRegimeChart }
 import type {
   ChartAnnotation,
   ChartLayerMeta,
@@ -14,6 +21,7 @@ import type {
 import {
   buildBandRibbonCustomSeries,
   buildDifferenceRibbonCustomSeries,
+  buildTrendRegimeCustomSeries,
   buildWaterfallCustomSeries,
   computeWaterfallBridgeSteps,
   resolveBandStyle,
@@ -774,6 +782,7 @@ export interface YAxisDomainOverride {
 
 export interface BuildChartOptionParams {
   spreadFill?: boolean
+  trendRegime?: boolean
   isLightbox?: boolean
   showCues?: boolean
   themeMode?: MacroleakThemeMode
@@ -2137,6 +2146,21 @@ function buildCoreChartOption(
     )
   }
 
+  // 1c. Dual-Model Ensemble Trend & Background Regimes (Robust LOWESS + Rolling Theil-Sen)
+  const ensembleTrend: EnsembleTrendRegimeResult | null =
+    opts.trendRegime && !waterfallPlan ? computeEnsembleTrendRegimes(chart, xCoords) : null
+
+  if (ensembleTrend && ensembleTrend.spans.length > 0) {
+    builtSeries.push(
+      buildTrendRegimeCustomSeries({
+        xCoords,
+        spans: ensembleTrend.spans,
+        polarity: ensembleTrend.polarity,
+        isDark: isDarkTheme,
+      }),
+    )
+  }
+
   // 2. Build primary & overlay line/bar/area/waterfall series
   let overlayColorCounter = 0
   let stackedBarColorCounter = 0
@@ -2176,6 +2200,29 @@ function buildCoreChartOption(
     useTimeAxis
       ? timeMapping.timestamps.map((ts, i) => [ts, arr[i] ?? null])
       : arr
+
+  if (ensembleTrend) {
+    seriesYAxisByName.set('__lowess_trend__', 0)
+    builtSeries.push({
+      name: '__lowess_trend__',
+      type: 'line',
+      yAxisIndex: 0,
+      data: mapSeriesScalarData(ensembleTrend.trendValues),
+      showSymbol: false,
+      smooth: false,
+      silent: true,
+      z: 7,
+      lineStyle: {
+        color: '#1c1c1c',
+        width: isLightbox ? 1.85 : 1.55,
+        type: [5, 4],
+        opacity: 0.76,
+      },
+      itemStyle: {
+        color: '#1c1c1c',
+      },
+    })
+  }
 
   nonBandSeries.forEach((s) => {
     const effectiveType = s.type || chart.chart_type
@@ -2617,6 +2664,15 @@ function buildCoreChartOption(
       }
     }
 
+    if (axisIdx === 0 && ensembleTrend) {
+      for (const tv of ensembleTrend.trendValues) {
+        if (typeof tv === 'number' && Number.isFinite(tv)) {
+          if (tv < minVal) minVal = tv
+          if (tv > maxVal) maxVal = tv
+        }
+      }
+    }
+
     return { min: minVal, max: maxVal, hasBar: axisHasBar }
   }
 
@@ -2968,6 +3024,8 @@ function buildCoreChartOption(
             !sName ||
             sName.startsWith('__band__') ||
             sName === '__spread_fill__' ||
+            sName === '__trend_regime_bg__' ||
+            sName === '__lowess_trend__' ||
             sName === WATERFALL_SERIES_NAME ||
             fanLegendNameSet.has(sName)
           ) {
@@ -3006,6 +3064,93 @@ function buildCoreChartOption(
           )
           if (fanSummaryHtml) {
             lines.push(fanSummaryHtml)
+          }
+        }
+
+        if (dataIdx >= 0 && ensembleTrend) {
+          const pt = ensembleTrend.points[dataIdx]
+          if (pt && pt.trendValue !== null) {
+            const ru = getActiveLanguage() === 'ru'
+            const voteArrow = (v: SlopeVote) => (v > 0 ? '↑' : v < 0 ? '↓' : '→')
+            const slopeVal = pt.lowessSlopePerYear ?? 0
+            const absSlope = Math.abs(slopeVal)
+            const compactUnit = extractCompactTickSuffix(unitTrimmed)
+            let formattedMag: string
+            if (absSlope < 1e-6) {
+              formattedMag = '0'
+            } else if (absSlope < 0.01) {
+              formattedMag = absSlope.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
+            } else if (absSlope < 0.1) {
+              formattedMag = absSlope.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
+            } else {
+              formattedMag = absSlope.toFixed(2).replace(/\.?0+$/, '')
+            }
+            const slopeSign = absSlope < 1e-6 ? '' : slopeVal > 0 ? '+' : '−'
+            const slopeUnitSuffix = compactUnit
+              ? compactUnit.startsWith(' ')
+                ? compactUnit
+                : `${compactUnit === '%' || compactUnit === 'pp' ? '' : ' '}${compactUnit}`
+              : ''
+            const slopeText = `${slopeSign}${formattedMag}${slopeUnitSuffix}/${ru ? 'год' : 'yr'}`
+            const trendFormatted = formatAxisValueWithUnit(pt.trendValue, unitTrimmed)
+
+            let regimeLabel: string
+            let regimeHex: string
+            let swatchHtml: string
+            if (pt.regime === 'favorable') {
+              regimeHex = ensembleTrend.polarity === 'neutral' ? '#1b4f94' : '#156551'
+              swatchHtml = `<span style="display:inline-block;width:8px;height:8px;background:${regimeHex};margin-right:6px"></span>`
+              regimeLabel =
+                ensembleTrend.polarity === 'neutral'
+                  ? ru
+                    ? 'Рост подтверждён'
+                    : 'Confirmed uptrend'
+                  : ru
+                    ? 'Улучшение'
+                    : 'Improvement'
+            } else if (pt.regime === 'adverse') {
+              regimeHex = ensembleTrend.polarity === 'neutral' ? '#945412' : '#9e331c'
+              swatchHtml = `<span style="display:inline-block;width:8px;height:8px;background:${regimeHex};margin-right:6px"></span>`
+              regimeLabel =
+                ensembleTrend.polarity === 'neutral'
+                  ? ru
+                    ? 'Снижение подтверждено'
+                    : 'Confirmed downtrend'
+                  : ru
+                    ? 'Ухудшение'
+                    : 'Deterioration'
+            } else if (pt.regime === 'contested') {
+              regimeHex = '#6b6b68'
+              swatchHtml = `<span style="display:inline-block;width:8px;height:8px;border:1px solid #6b6b68;background:repeating-linear-gradient(-45deg,transparent,transparent 2px,#8c8c88 2px,#8c8c88 3px);margin-right:6px"></span>`
+              regimeLabel = ru ? 'Сомнение / разворот' : 'Contested / turning'
+            } else {
+              regimeHex = '#6b6b68'
+              swatchHtml = `<span style="display:inline-block;width:8px;height:2px;background:#8c8c88;vertical-align:middle;margin-right:6px"></span>`
+              regimeLabel = ru ? 'Плато' : 'Plateau'
+            }
+
+            if (pt.censored) {
+              regimeLabel += ru ? ' (сглаж.)' : ' (smoothed)'
+            } else if (pt.interpolated) {
+              regimeLabel += ru ? ' (интерп.)' : ' (interp.)'
+            }
+
+            const shortTarget =
+              primaryAxis0Lines.length > 1
+                ? ` (${escapeHtml(formatSeriesAxisLabel(ensembleTrend.targetSeriesName))})`
+                : ''
+            lines.push(
+              `<div style="margin-top:3px;padding-top:3px;border-top:1px solid #efefed;display:flex;flex-direction:column;gap:1px">` +
+                `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;line-height:1.4;color:#4a4a48">` +
+                `<span>LOWESS${shortTarget}</span>` +
+                `<span style="font-family:'IBM Plex Mono',monospace;font-weight:500">${escapeHtml(trendFormatted)} <span style="color:#6b6b68;font-size:11px">(${escapeHtml(slopeText)})</span></span>` +
+                `</div>` +
+                `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;line-height:1.4;color:${regimeHex}">` +
+                `<span>${swatchHtml}${regimeLabel}${shortTarget}</span>` +
+                `<span style="font-family:'IBM Plex Mono',monospace;font-size:11px">LOWESS ${voteArrow(pt.lowessVote)} / TS ${voteArrow(pt.theilSenVote)}</span>` +
+                `</div>` +
+                `</div>`,
+            )
           }
         }
 

@@ -1,9 +1,11 @@
 import type { ChartPayload, ChartSeries, SpreadPolarity } from '@/api/reports'
 import {
   resolveFanBandStyle,
+  resolveTrendRegimeStylePalette,
   resolveWaterfallStylePalette,
   type FanQuantileLevel,
 } from '@/charts/echarts/customSeries'
+import type { TrendSemanticPolarity } from '@/charts/trendRegimes'
 import * as echarts from '@/charts/echarts/echarts'
 import {
   DARK_THEME_PALETTE,
@@ -429,6 +431,9 @@ export function applyMacroleakThemeToOption(
         } else {
           rawSeries.itemStyle = { color: fanStyle.swatch }
         }
+      } else if (sName === '__trend_regime_bg__' || 'regimeSpans' in payload) {
+        const pol = (payload.polarity as TrendSemanticPolarity | undefined) ?? 'higher_good'
+        payload.regimeStylePalette = resolveTrendRegimeStylePalette(pol, isDark)
       } else if ('waterfallSteps' in payload) {
         const wfPalette = resolveWaterfallStylePalette(chart.spread_polarity, isDark)
         payload.stylePalette = wfPalette
@@ -614,6 +619,16 @@ export function applyMacroleakThemeToOption(
 
     // 7e. Line / Area Series
     if (sType === 'line') {
+      if (sName === '__lowess_trend__') {
+        if (isPlainObject(rawSeries.lineStyle)) {
+          rawSeries.lineStyle.color = palette.inkPrimary
+          rawSeries.lineStyle.opacity = isDark ? 0.82 : 0.76
+        }
+        if (isPlainObject(rawSeries.itemStyle)) {
+          rawSeries.itemStyle.color = palette.inkPrimary
+        }
+        continue
+      }
       if (sName.startsWith('__facet_ghost__')) {
         if (isPlainObject(rawSeries.lineStyle)) {
           rawSeries.lineStyle.color = palette.inkMuted

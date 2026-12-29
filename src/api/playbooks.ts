@@ -733,9 +733,9 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
       },
     ],
     theory_note:
-      'Combines ECB DWA (EA/HU/SK deciles), Fed DFA (US wealth tiers), OECD WDD/HFCS liquid- vs. net-wealth poverty (lower bound on Wealthy Hand-to-Mouth), Eurostat EU-SILC debt burden & arrears, and quarterly nasq_10_f_bs household Loans/Deposits.',
+      'Combines ECB DWA (EA/HU/SK deciles), Fed DFA (US wealth tiers), OECD WDD/HFCS liquid- vs. net-wealth poverty (lower bound on Wealthy Hand-to-Mouth), Eurostat EU-SILC debt burden & arrears, and quarterly nasq_10_f_bs household Deposits/Loans (F2/F4, S14_S15).',
     theory_note_ru:
-      'Объединяет ECB DWA (децили еврозоны/HU/SK), Fed DFA (группы богатства США), OECD WDD/HFCS (нижняя граница Wealthy Hand-to-Mouth), EU-SILC (нагрузка выплат и просрочки) и квартальный nasq_10_f_bs (депозиты/кредиты S14_S15).',
+      'Объединяет ECB DWA (децили еврозоны/HU/SK), Fed DFA (группы богатства США), OECD WDD/HFCS (нижняя граница Wealthy Hand-to-Mouth), EU-SILC (нагрузка выплат и просрочки) и квартальный nasq_10_f_bs (депозиты/кредиты, F2/F4, S14_S15).',
   },
 ]
 

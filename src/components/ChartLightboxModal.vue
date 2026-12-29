@@ -45,6 +45,8 @@ const props = withDefaults(
     rebaseBasePeriod: string | null
     canSpreadFill: boolean
     spreadFill: boolean
+    canTrendRegime?: boolean
+    trendRegime?: boolean
     canCues?: boolean
     cues?: boolean
     activeLayerIds: string[]
@@ -80,6 +82,7 @@ const emit = defineEmits<{
   (e: 'update:horizon', next: ChartHorizonPreset): void
   (e: 'update:rebased', next: boolean): void
   (e: 'update:spreadFill', next: boolean): void
+  (e: 'update:trendRegime', next: boolean): void
   (e: 'update:cues', next: boolean): void
   (e: 'update:activeLayerIds', next: string[]): void
   (e: 'export-csv'): void
@@ -753,6 +756,7 @@ onBeforeUnmount(() => {
             canHorizonZoom ||
             canRebase ||
             canSpreadFill ||
+            canTrendRegime ||
             canCues ||
             (chart.available_layers && chart.available_layers.length > 0)
           "
@@ -784,6 +788,7 @@ onBeforeUnmount(() => {
             v-if="
               (chart.available_layers && chart.available_layers.length > 0) ||
               canSpreadFill ||
+              canTrendRegime ||
               canCues
             "
             :key="chart?.id ?? chartIndex"
@@ -793,11 +798,14 @@ onBeforeUnmount(() => {
             :panel-group="chart.panel_group"
             :can-spread-fill="canSpreadFill"
             :spread-fill-active="spreadFill"
+            :can-trend-regime="canTrendRegime"
+            :trend-regime-active="trendRegime"
             :render-engine="activeEngine"
             :can-cues="canCues"
             :cues-active="cues"
             @update:active-layer-ids="(next) => emit('update:activeLayerIds', next)"
             @update:spread-fill-active="(next) => emit('update:spreadFill', next)"
+            @update:trend-regime-active="(next) => emit('update:trendRegime', next)"
             @update:cues-active="(next) => emit('update:cues', next)"
             @focus-panel-group="(pg) => emit('focus-panel-group', pg)"
           />

@@ -62,6 +62,7 @@ import {
   canRebaseChart as checkCanRebaseChart,
   canShowVisualCues,
   canSpreadFillChart,
+  canTrendRegimeChart,
   isFanRole,
   isHeatmapChartPayload,
   isPrimarySeries,
@@ -923,6 +924,7 @@ const activeLayersByChart = ref<Record<string, string[]>>({})
 const horizonByChart = ref<Record<string, ChartHorizonPreset>>({})
 const rebasedByChart = ref<Record<string, boolean>>({})
 const spreadFillByChart = ref<Record<string, boolean>>({})
+const trendRegimeByChart = ref<Record<string, boolean>>({})
 const cuesByChart = ref<Record<string, boolean>>({})
 const engineByChart = ref<Record<string, ChartRenderEngine>>({})
 const lightboxChartIndex = ref<number | null>(null)
@@ -1175,6 +1177,10 @@ const isChartRebased = (chart: ChartPayload, idx: number): boolean =>
 const isChartSpreadFill = (chart: ChartPayload, idx: number): boolean =>
   canSpreadFillChart(chart) && Boolean(spreadFillByChart.value[chartDomKey(chart, idx)])
 
+const isChartTrendRegime = (chart: ChartPayload, idx: number): boolean =>
+  canTrendRegimeChart(getPreparedChart(chart, idx)) &&
+  Boolean(trendRegimeByChart.value[chartDomKey(chart, idx)])
+
 const isChartCuesActive = (chart: ChartPayload, idx: number): boolean =>
   canShowVisualCues(chart) && Boolean(cuesByChart.value[chartDomKey(chart, idx)])
 
@@ -1193,6 +1199,7 @@ const shouldShowLayerControls = (chart: ChartPayload, idx: number): boolean => {
   return (
     hasLayers ||
     canSpreadFillChart(chart) ||
+    canTrendRegimeChart(getPreparedChart(chart, idx)) ||
     canRebaseChart(chart, idx) ||
     canShowVisualCues(chart) ||
     isObservablePlotCompatible(chart) ||
@@ -1245,6 +1252,7 @@ const initActiveLayersForReport = (report: ReportDetail | null) => {
   const nextHorizons: Record<string, ChartHorizonPreset> = {}
   const nextRebased: Record<string, boolean> = {}
   const nextSpread: Record<string, boolean> = {}
+  const nextTrendRegime: Record<string, boolean> = {}
   const nextCues: Record<string, boolean> = {}
   const nextEngines: Record<string, ChartRenderEngine> = {}
 
@@ -1270,6 +1278,7 @@ const initActiveLayersForReport = (report: ReportDetail | null) => {
       nextHorizons[key] = 'MAX'
       nextRebased[key] = false
       nextSpread[key] = chart.renderer_hint === 'plot_difference' && canSpreadFillChart(chart)
+      nextTrendRegime[key] = false
       nextCues[key] = false
       nextEngines[key] = resolveDefaultRenderEngine(chart)
     })
@@ -1279,6 +1288,7 @@ const initActiveLayersForReport = (report: ReportDetail | null) => {
   horizonByChart.value = nextHorizons
   rebasedByChart.value = nextRebased
   spreadFillByChart.value = nextSpread
+  trendRegimeByChart.value = nextTrendRegime
   cuesByChart.value = nextCues
   engineByChart.value = nextEngines
 }
@@ -1357,6 +1367,7 @@ const buildChartOptionForIndex = (
       : null
   return buildChartOption(preparedChart, getActiveLayerIds(rawChart, idx), {
     spreadFill: isChartSpreadFill(rawChart, idx),
+    trendRegime: isChartTrendRegime(rawChart, idx),
     showCues: isChartCuesActive(rawChart, idx),
     isLightbox,
     themeMode: theme.value,
@@ -1631,6 +1642,16 @@ const updateChartSpreadFill = (chart: ChartPayload, idx: number, next: boolean) 
   const key = chartDomKey(chart, idx)
   spreadFillByChart.value = {
     ...spreadFillByChart.value,
+    [key]: next,
+  }
+  renderSingleChart(chart, idx)
+}
+
+const updateChartTrendRegime = (chart: ChartPayload, idx: number, next: boolean) => {
+  if (!canTrendRegimeChart(getPreparedChart(chart, idx))) return
+  const key = chartDomKey(chart, idx)
+  trendRegimeByChart.value = {
+    ...trendRegimeByChart.value,
     [key]: next,
   }
   renderSingleChart(chart, idx)
@@ -3629,6 +3650,8 @@ onBeforeUnmount(() => {
                   :panel-group="chart.panel_group"
                   :can-spread-fill="canSpreadFillChart(chart)"
                   :spread-fill-active="isChartSpreadFill(chart, origIdx)"
+                  :can-trend-regime="canTrendRegimeChart(getPreparedChart(chart, origIdx))"
+                  :trend-regime-active="isChartTrendRegime(chart, origIdx)"
                   :can-rebase="canRebaseChart(chart, origIdx)"
                   :rebased="isChartRebased(chart, origIdx)"
                   :rebase-base-period="getRebaseBasePeriod(chart, origIdx)"
@@ -3641,6 +3664,7 @@ onBeforeUnmount(() => {
                   :cues-active="isChartCuesActive(chart, origIdx)"
                   @update:active-layer-ids="(next) => updateChartLayers(chart, origIdx, next)"
                   @update:spread-fill-active="(next) => updateChartSpreadFill(chart, origIdx, next)"
+                  @update:trend-regime-active="(next) => updateChartTrendRegime(chart, origIdx, next)"
                   @update:rebased="(next) => updateChartRebased(chart, origIdx, next)"
                   @update:render-engine="(next) => updateChartEngine(chart, origIdx, next)"
                   @update:horizon="(next) => updateChartHorizon(chart, origIdx, next)"
@@ -3720,6 +3744,14 @@ onBeforeUnmount(() => {
           ? isChartSpreadFill(lightboxChart, lightboxChartIndex)
           : false
       "
+      :can-trend-regime="
+        lightboxPreparedChart ? canTrendRegimeChart(lightboxPreparedChart) : false
+      "
+      :trend-regime="
+        lightboxChart && lightboxChartIndex !== null
+          ? isChartTrendRegime(lightboxChart, lightboxChartIndex)
+          : false
+      "
       :can-cues="lightboxChart ? canShowVisualCues(lightboxChart) : false"
       :cues="
         lightboxChart && lightboxChartIndex !== null
@@ -3784,6 +3816,12 @@ onBeforeUnmount(() => {
           lightboxChart &&
           lightboxChartIndex !== null &&
           updateChartSpreadFill(lightboxChart, lightboxChartIndex, next)
+      "
+      @update:trend-regime="
+        (next) =>
+          lightboxChart &&
+          lightboxChartIndex !== null &&
+          updateChartTrendRegime(lightboxChart, lightboxChartIndex, next)
       "
       @update:cues="
         (next) =>
