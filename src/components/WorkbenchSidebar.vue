@@ -40,7 +40,6 @@ const emit = defineEmits<{
   (e: 'update:open', value: boolean): void
   (e: 'update:selectedCountry', value: SovereignCountryCode): void
   (e: 'update:selectedHorizon', value: PlaybookHorizonCode): void
-  (e: 'update:lang', value: PlaybookLanguage): void
   (e: 'launch-playbook', playbook: PlaybookInfo): void
   (e: 'select-report', id: string): void
   (e: 'delete-report', id: string): void
@@ -100,11 +99,6 @@ const countrySelectGroups = computed<AppSelectGroup[]>(() =>
     })),
   })),
 )
-
-const langOptions = [
-  { value: 'en', label: 'EN' },
-  { value: 'ru', label: 'RU' },
-] as const
 
 const horizonOptions = computed(() =>
   PLAYBOOK_HORIZONS.map((h) => ({
@@ -190,31 +184,21 @@ const playbookTooltip = (id: string): string => {
 
     <!-- Scrollable Navigator Body -->
     <div class="flex-1 min-h-0 overflow-y-auto flex flex-col">
-      <!-- 1. Global Context Switcher: Country | Horizon | Lang -->
+      <!-- 1. Global Context Switcher: Country | Horizon -->
       <section
         aria-label="Global macro context"
         class="px-3 py-2.5 border-b border-strong/60 bg-elevated flex flex-col gap-2.5 shrink-0"
       >
-        <!-- Country + Language Row -->
+        <!-- Country Row -->
         <div class="flex flex-col gap-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <span
-              :class="[
-                'font-mono text-[9.5px] uppercase text-ink-muted',
-                lang === 'ru' ? 'tracking-[0.04em]' : 'tracking-[0.08em]',
-              ]"
-            >
-              {{ lang === 'ru' ? 'Страна' : 'Country' }}
-            </span>
-
-            <AppOptionGroup
-              :model-value="lang"
-              :options="langOptions"
-              size="xs"
-              aria-label="Briefing language"
-              @update:model-value="(val) => emit('update:lang', val as PlaybookLanguage)"
-            />
-          </div>
+          <span
+            :class="[
+              'font-mono text-[9.5px] uppercase text-ink-muted',
+              lang === 'ru' ? 'tracking-[0.04em]' : 'tracking-[0.08em]',
+            ]"
+          >
+            {{ lang === 'ru' ? 'Страна' : 'Country' }}
+          </span>
 
           <AppSelect
             :model-value="selectedCountry"

@@ -15,9 +15,9 @@ import {
   isPlaybookHorizonCode,
   isSovereignCountryCode,
   type PlaybookHorizonCode,
-  type PlaybookLanguage,
   type SovereignCountryCode,
 } from '@/api/playbooks'
+import { useLanguage } from '@/composables/useLanguage'
 import { fetchReferenceCatalog, type ReferenceConceptInfo } from '@/api/reference'
 import {
   PEER_BASKET_PRESETS,
@@ -53,7 +53,7 @@ const peers = ref<SovereignCountryCode[]>(
   ['PL', 'HU', 'SK', 'DE', 'EA'].filter((c): c is SovereignCountryCode => c !== focusCountry.value),
 )
 const horizon = ref<PlaybookHorizonCode>(parseQueryHorizon())
-const lang = ref<PlaybookLanguage>('en')
+const { lang, isRu } = useLanguage()
 const activeTab = ref<CountrySubTab>('scorecard')
 
 const peerPopoverOpen = ref(false)
@@ -79,18 +79,11 @@ let compareAbortController: AbortController | null = null
 const comparePythonCopied = ref(false)
 let comparePythonTimer: ReturnType<typeof setTimeout> | null = null
 
-const isRu = computed(() => lang.value === 'ru')
-
 const horizonOptions: ReadonlyArray<AppOptionItem> = [
   { value: '5y', label: '5Y' },
   { value: '10y', label: '10Y' },
   { value: '15y', label: '15Y' },
   { value: 'max', label: 'Max' },
-]
-
-const langOptions: ReadonlyArray<AppOptionItem> = [
-  { value: 'en', label: 'EN' },
-  { value: 'ru', label: 'RU' },
 ]
 
 const compareTransformOptions: ReadonlyArray<AppOptionItem> = [
@@ -232,11 +225,9 @@ const handleHorizonChange = (val: string) => {
   void loadDossier()
 }
 
-const handleLangChange = (val: string) => {
-  if (val !== 'en' && val !== 'ru') return
-  lang.value = val
+watch(lang, () => {
   void loadDossier()
-}
+})
 
 const applyPeerPreset = (preset: PeerBasketPreset) => {
   activePresetId.value = preset.id
@@ -537,7 +528,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- Horizon & Language Option Groups -->
+          <!-- Horizon & Refresh Controls -->
           <div class="flex flex-wrap items-center gap-3">
             <AppOptionGroup
               :model-value="horizon"
@@ -545,13 +536,6 @@ onBeforeUnmount(() => {
               aria-label="Sample horizon"
               size="sm"
               @update:model-value="handleHorizonChange"
-            />
-            <AppOptionGroup
-              :model-value="lang"
-              :options="langOptions"
-              aria-label="Report language"
-              size="sm"
-              @update:model-value="handleLangChange"
             />
             <AppButton
               variant="secondary"

@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
+import { ref, computed, defineAsyncComponent, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAlgebraModal } from '@/composables/useAlgebraModal'
+import { useLanguage } from '@/composables/useLanguage'
 import ReportColumn from '@/components/ReportColumn.vue'
+
+const GossamerVeilBackground = defineAsyncComponent(
+  () => import('@/components/background/GossamerVeilBackground.vue'),
+)
 import WorkbenchSidebar, {
   type SovereignCountryCode,
   type PlaybookHorizonCode,
@@ -25,7 +30,6 @@ import {
   resolvePlaybookDefaultHorizon,
   type ParameterSpec,
   type PlaybookInfo,
-  type PlaybookLanguage,
   type PlaybookParamValue,
 } from '@/api/playbooks'
 import {
@@ -429,7 +433,7 @@ const M0_EA_CODES = new Set<string>([
 const playbooks = ref<PlaybookInfo[]>(FALLBACK_PLAYBOOKS)
 const selectedCountry = ref<SovereignCountryCode>(initialLastCountry)
 const selectedPlaybookHorizon = ref<PlaybookHorizonCode>('15y')
-const playbookLang = ref<PlaybookLanguage>('en')
+const { lang: playbookLang, setLang: setGlobalLang } = useLanguage()
 
 watch(
   [selectedCountry, playbookLang],
@@ -616,6 +620,10 @@ const getColumnReport = (col: WorkspaceColumn): ReportDetail | null => {
   if (!col.reportId) return null
   return reportCache.value[col.reportId] ?? null
 }
+
+const hasEmptyColumn = computed(() =>
+  columns.value.some((col) => !getColumnReport(col) && !getColumnSummary(col)),
+)
 
 const getColumnMatchedPlaybook = (col: WorkspaceColumn): PlaybookInfo | null => {
   const r = getColumnReport(col)
@@ -1081,7 +1089,7 @@ const handleRoutePlaybookOrReportQuery = () => {
   }
   const qLang = readQueryString(route.query.lang)?.toLowerCase()
   if (qLang === 'en' || qLang === 'ru') {
-    playbookLang.value = qLang
+    setGlobalLang(qLang)
   }
 
   const targetLower = qPlaybook.toLowerCase()
@@ -1436,7 +1444,6 @@ onBeforeUnmount(() => {
       :active-report-id="activeColumn.reportId"
       @update:selected-country="selectPlaybookCountry"
       @update:selected-horizon="selectPlaybookHorizon"
-      @update:lang="(l) => (playbookLang = l)"
       @launch-playbook="launchPlaybook"
       @select-report="selectReport"
       @delete-report="handleDeleteReport"
@@ -1582,10 +1589,13 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Horizontal Slide-View Deck: Vertical Report Columns + 28px `+` Add Slide Rail -->
-      <div
-        ref="slideTrackEl"
-        class="flex-1 min-h-0 flex overflow-x-auto overflow-y-hidden scroll-smooth bg-canvas"
-      >
+      <div class="relative flex-1 min-h-0 flex overflow-hidden bg-canvas">
+        <GossamerVeilBackground v-if="hasEmptyColumn" />
+
+        <div
+          ref="slideTrackEl"
+          class="relative z-10 flex-1 min-h-0 flex overflow-x-auto overflow-y-hidden scroll-smooth bg-transparent"
+        >
         <template v-for="(col, idx) in columns" :key="col.id">
           <!-- 5px Theme-Aware Diagonal-Hatched Divider Between Columns -->
           <div
@@ -1653,7 +1663,6 @@ onBeforeUnmount(() => {
                 }
               "
               @update:column-horizon="(h: PlaybookHorizonCode) => applyColumnHorizonUpdate(col, h)"
-              @update:lang="(l: PlaybookLanguage) => (playbookLang = l)"
               @launch-playbook="
                 ({
                   playbook,
@@ -1718,6 +1727,7 @@ onBeforeUnmount(() => {
             <path d="M8 3.5v9M3.5 8h9" />
           </svg>
         </button>
+        </div>
       </div>
     </main>
   </div>

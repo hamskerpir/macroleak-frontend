@@ -11,7 +11,7 @@ import { useTheme } from '@/composables/useTheme'
 import type { ChartPayload, DatasetInfo, SeriesDiagnosticSummary } from '@/api/reports'
 import type { PlaybookLanguage } from '@/api/playbooks'
 import type { ChartHorizonPreset } from '@/charts/echarts/buildOption'
-import { buildChartGuide, type ChartGuideLang } from '@/charts/chartGuide'
+import { buildChartGuide } from '@/charts/chartGuide'
 import type { HowToReadLine } from '@/charts/howToRead'
 import type { ChartRenderEngine } from '@/charts/plotCompat'
 
@@ -125,7 +125,6 @@ const sourceHeading = computed(() => (isRu.value ? 'Источник' : 'Source'
 const diagnosticsHeading = computed(() => (isRu.value ? 'Диагностика' : 'Diagnostics'))
 
 const GUIDE_OPEN_STORAGE_KEY = 'macroleak:lightbox-guide-open'
-const GUIDE_LANG_STORAGE_KEY = 'macroleak:lightbox-guide-lang'
 
 const readStoredGuideOpen = (): boolean => {
   if (typeof window === 'undefined') return true
@@ -138,27 +137,7 @@ const readStoredGuideOpen = (): boolean => {
   }
 }
 
-const readStoredGuideLang = (): ChartGuideLang | null => {
-  if (typeof window === 'undefined') return null
-  try {
-    const raw = window.localStorage.getItem(GUIDE_LANG_STORAGE_KEY)
-    return raw === 'ru' || raw === 'en' ? raw : null
-  } catch {
-    return null
-  }
-}
-
 const guideOpen = ref<boolean>(readStoredGuideOpen())
-const guideLang = ref<ChartGuideLang>(readStoredGuideLang() ?? props.lang)
-
-watch(
-  () => props.lang,
-  (next) => {
-    if (readStoredGuideLang() === null) {
-      guideLang.value = next
-    }
-  },
-)
 
 const toggleGuidePanel = () => {
   guideOpen.value = !guideOpen.value
@@ -172,28 +151,14 @@ const toggleGuidePanel = () => {
   })
 }
 
-const setGuideLang = (next: ChartGuideLang) => {
-  guideLang.value = next
-  try {
-    window.localStorage.setItem(GUIDE_LANG_STORAGE_KEY, next)
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-const guideLangOptions = [
-  { value: 'en', label: 'EN' },
-  { value: 'ru', label: 'RU' },
-] as const
-
-const guideIsRu = computed(() => guideLang.value === 'ru')
+const guideIsRu = computed(() => props.lang === 'ru')
 
 const guideData = computed(() => {
   if (!props.chart) return null
   return buildChartGuide({
     chart: props.chart,
     chartIndex: props.chartIndex,
-    lang: guideLang.value,
+    lang: props.lang,
     reportDatasets: props.reportDatasets,
     siblingCharts: props.siblingCharts,
     matchedDiagnostics: props.matchedDiagnostics,
@@ -877,7 +842,7 @@ onBeforeUnmount(() => {
             :aria-label="guideIsRu ? 'Справка по графику и датасету' : 'Chart and dataset guide'"
             class="w-full lg:w-[372px] xl:w-[404px] shrink-0 border-t lg:border-t-0 lg:border-l border-hairline bg-elevated flex flex-col lg:min-h-0"
           >
-            <!-- Guide Panel Header with EN/RU Switch -->
+            <!-- Guide Panel Header -->
             <div
               class="shrink-0 px-4 py-2.5 border-b border-hairline bg-subtle/50 flex items-center justify-between gap-3"
             >
@@ -899,15 +864,6 @@ onBeforeUnmount(() => {
                   {{ guideIsRu ? 'Датасет, состав и чтение' : 'Dataset, composition & notes' }}
                 </span>
               </div>
-
-              <AppOptionGroup
-                class="shrink-0"
-                :model-value="guideLang"
-                :options="guideLangOptions"
-                size="xs"
-                :aria-label="guideIsRu ? 'Язык справки' : 'Guide language'"
-                @update:model-value="(val) => setGuideLang(val as ChartGuideLang)"
-              />
             </div>
 
             <!-- Scrollable Guide Sections -->

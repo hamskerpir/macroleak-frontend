@@ -5,6 +5,7 @@ import { isSovereignCountryCode, type SovereignCountryCode } from '@/api/playboo
 import MacroleakBrand from '@/components/brand/MacroleakBrand.vue'
 import { useAlgebraModal } from '@/composables/useAlgebraModal'
 import { useDossier } from '@/composables/useDossier'
+import { useLanguage } from '@/composables/useLanguage'
 import { useTheme } from '@/composables/useTheme'
 
 const FormulaEvalModal = defineAsyncComponent(
@@ -13,11 +14,11 @@ const FormulaEvalModal = defineAsyncComponent(
 
 const route = useRoute()
 const { isDark, toggleTheme } = useTheme()
+const { lang: globalLang, isRu: isGlobalRu, toggleLang } = useLanguage()
 const { dossierCount } = useDossier()
 const {
   algebraModalOpen,
   algebraContextCountry,
-  algebraContextLang,
   toggleAlgebraModal,
   closeAlgebraModal,
 } = useAlgebraModal()
@@ -255,6 +256,21 @@ onBeforeUnmount(() => {
           <span class="hidden sm:inline">Algebra</span>
         </button>
 
+        <!-- Global EN / RU Language Toggle -->
+        <button
+          type="button"
+          :aria-label="
+            isGlobalRu ? 'Переключить язык на английский (EN)' : 'Switch language to Russian (RU)'
+          "
+          :title="isGlobalRu ? 'Язык интерфейса: RU (нажмите для EN)' : 'Interface language: EN (click for RU)'"
+          @click="toggleLang"
+          class="h-7 px-2 border border-hairline bg-subtle hover:border-strong text-ink-secondary hover:text-ink-primary font-mono text-[10.5px] inline-flex items-center gap-1 transition-colors cursor-pointer select-none"
+        >
+          <span :class="!isGlobalRu ? 'text-accent-text font-semibold' : 'text-ink-muted'">EN</span>
+          <span aria-hidden="true" class="text-border-strong">/</span>
+          <span :class="isGlobalRu ? 'text-accent-text font-semibold' : 'text-ink-muted'">RU</span>
+        </button>
+
         <!-- Light / Dark Theme Toggle -->
         <button
           type="button"
@@ -338,7 +354,7 @@ onBeforeUnmount(() => {
       v-if="algebraModalOpen"
       :open="algebraModalOpen"
       :default-country="resolvedAlgebraCountry"
-      :lang="algebraContextLang"
+      :lang="globalLang"
       @close="closeAlgebraModal"
     />
   </div>

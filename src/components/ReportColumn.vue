@@ -147,7 +147,6 @@ const emit = defineEmits<{
   (e: 'report-updated', report: ReportDetail): void
   (e: 'update:columnCountry', country: SovereignCountryCode): void
   (e: 'update:columnHorizon', horizon: PlaybookHorizonCode): void
-  (e: 'update:lang', lang: PlaybookLanguage): void
   (e: 'select-report', reportId: string): void
   (e: 'column-drag-start', event: DragEvent): void
   (e: 'column-drag-end'): void
@@ -168,11 +167,6 @@ watch(
 )
 
 const mergedPlaybooksById = computed(() => mergePlaybooksMap(props.playbooks))
-
-const langOptions = [
-  { value: 'en', label: 'EN' },
-  { value: 'ru', label: 'RU' },
-] as const
 
 const horizonGroupOptions = computed(() =>
   PLAYBOOK_HORIZONS.map((h) => ({
@@ -2116,7 +2110,8 @@ onBeforeUnmount(() => {
   <article
     @mousedown="emit('activate')"
     :class="[
-      'h-full flex flex-col min-w-0 overflow-hidden bg-canvas border-r border-hairline transition-shadow',
+      'h-full flex flex-col min-w-0 overflow-hidden border-r border-hairline transition-shadow',
+      !report && !summary ? 'bg-transparent' : 'bg-canvas',
       isActive && columnCount > 1 ? 'ring-inset ring-1 ring-accent/35' : '',
     ]"
   >
@@ -2181,7 +2176,7 @@ onBeforeUnmount(() => {
       class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar px-5 py-6 sm:px-8"
     >
       <div class="w-full max-w-[760px] mx-auto flex flex-col gap-4">
-        <!-- State 1 Header & Inline Context Controls (Country | Horizon | EN/RU) -->
+        <!-- State 1 Header & Inline Context Controls (Country | Horizon) -->
         <AppCard ticks="top" class="p-4 flex flex-col gap-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h1 class="m-0 font-display font-semibold text-[18px] tracking-[-0.024em] text-ink-primary">
@@ -2195,14 +2190,6 @@ onBeforeUnmount(() => {
                     : 'Playbooks'
               }}
             </h1>
-
-            <AppOptionGroup
-              :model-value="lang"
-              :options="langOptions"
-              size="xs"
-              aria-label="Briefing language"
-              @update:model-value="(val) => emit('update:lang', val as PlaybookLanguage)"
-            />
           </div>
 
           <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-hairline">

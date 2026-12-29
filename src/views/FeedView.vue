@@ -4,7 +4,6 @@ import { RouterLink } from 'vue-router'
 import AppBadge from '@/components/AppBadge.vue'
 import AppButton from '@/components/AppButton.vue'
 import AppCard from '@/components/ui/AppCard.vue'
-import AppOptionGroup, { type AppOptionItem } from '@/components/ui/AppOptionGroup.vue'
 import AppPinButton from '@/components/ui/AppPinButton.vue'
 import AppUpdatingStage from '@/components/ui/AppUpdatingStage.vue'
 import {
@@ -17,6 +16,7 @@ import {
   type TranslatedFeedItem,
 } from '@/api/feed'
 import { useDossier } from '@/composables/useDossier'
+import { useLanguage } from '@/composables/useLanguage'
 import {
   resolveFeedItemEnrichment,
   type FeedItemEnrichment,
@@ -25,7 +25,6 @@ import {
 type SourceFilter = 'All' | FeedSourceCode
 type CategoryFilter = 'All' | FeedCategory
 type SovereignFilter = 'All' | 'EA' | 'US' | 'CZ' | 'PL' | 'UK' | 'CH' | 'DE' | 'JP'
-type FeedLanguage = 'EN' | 'RU'
 
 const sourceFilters: SourceFilter[] = [
   'All',
@@ -51,15 +50,10 @@ const sovereignFilters: SovereignFilter[] = [
   'JP',
 ]
 
-const languageOptions: ReadonlyArray<AppOptionItem> = [
-  { value: 'EN', label: 'EN', title: 'Original English wire' },
-  { value: 'RU', label: 'RU', title: 'Russian headline translation' },
-]
-
 const selectedSource = ref<SourceFilter>('All')
 const selectedCategory = ref<CategoryFilter>('All')
 const selectedSovereign = ref<SovereignFilter>('All')
-const language = ref<FeedLanguage>('EN')
+const { isRu } = useLanguage()
 
 const feedData = ref<FeedResponse | null>(null)
 const loading = ref(false)
@@ -116,7 +110,7 @@ const filteredFeed = computed<FeedItem[]>(() => {
 })
 
 const ensureRussianTranslations = async () => {
-  if (language.value !== 'RU') return
+  if (!isRu.value) return
   const missing = filteredFeed.value
     .slice(0, 20)
     .filter((item) => !translations.value[item.id])
@@ -149,17 +143,17 @@ const ensureRussianTranslations = async () => {
   }
 }
 
-watch([language, filteredFeed], () => {
-  if (language.value === 'RU') {
+watch([isRu, filteredFeed], () => {
+  if (isRu.value) {
     void ensureRussianTranslations()
   }
 })
 
 const displayTitle = (item: FeedItem): string =>
-  language.value === 'RU' ? translations.value[item.id]?.title_ru || item.title : item.title
+  isRu.value ? translations.value[item.id]?.title_ru || item.title : item.title
 
 const displaySummary = (item: FeedItem): string =>
-  language.value === 'RU' ? translations.value[item.id]?.summary_ru || item.summary : item.summary
+  isRu.value ? translations.value[item.id]?.summary_ru || item.summary : item.summary
 
 const handleTogglePin = (item: FeedItem) => {
   const enrichment = getEnrichment(item)
@@ -229,14 +223,6 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="flex items-center gap-2">
-          <AppOptionGroup
-            :model-value="language"
-            :options="languageOptions"
-            aria-label="Feed language"
-            size="xs"
-            @update:model-value="(val) => (language = val as FeedLanguage)"
-          />
-
           <button
             type="button"
             :disabled="loading"
