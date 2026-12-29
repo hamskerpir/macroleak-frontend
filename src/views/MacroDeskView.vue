@@ -93,7 +93,19 @@ const makeColumn = (
   executingPlaybookId: null,
 })
 
-const columns = ref<WorkspaceColumn[]>([makeColumn({ country: 'CZ', horizon: '15y' })])
+const LAST_COUNTRY_STORAGE_KEY = 'macroleak:last-country'
+const readStoredLastCountry = (): SovereignCountryCode => {
+  if (typeof window === 'undefined') return 'CZ'
+  try {
+    const raw = window.localStorage.getItem(LAST_COUNTRY_STORAGE_KEY)?.toUpperCase()
+    return raw && isSovereignCountryCode(raw) ? raw : 'CZ'
+  } catch {
+    return 'CZ'
+  }
+}
+const initialLastCountry = readStoredLastCountry()
+
+const columns = ref<WorkspaceColumn[]>([makeColumn({ country: initialLastCountry, horizon: '15y' })])
 const activeColumnId = ref<string>(columns.value[0]!.id)
 
 const syncCrosshair = ref<boolean>(true)
@@ -415,7 +427,7 @@ const M0_EA_CODES = new Set<string>([
 ])
 
 const playbooks = ref<PlaybookInfo[]>(FALLBACK_PLAYBOOKS)
-const selectedCountry = ref<SovereignCountryCode>('CZ')
+const selectedCountry = ref<SovereignCountryCode>(initialLastCountry)
 const selectedPlaybookHorizon = ref<PlaybookHorizonCode>('15y')
 const playbookLang = ref<PlaybookLanguage>('en')
 
@@ -423,6 +435,11 @@ watch(
   [selectedCountry, playbookLang],
   ([country, lang]) => {
     syncAlgebraContext({ country, lang })
+    try {
+      window.localStorage.setItem(LAST_COUNTRY_STORAGE_KEY, country)
+    } catch {
+      // Ignore storage errors
+    }
   },
   { immediate: true },
 )
@@ -1672,12 +1689,20 @@ onBeforeUnmount(() => {
           </div>
         </template>
 
-        <!-- 28px Right-Edge `+` Add Comparison Slide Strip -->
+        <!-- 28px Right-Edge `+` Add New Tab Strip (uses last selected country, defaults to CZ) -->
         <button
           type="button"
-          aria-label="Add comparison slide column"
-          title="Add side-by-side comparison column"
-          @click="addComparisonColumn()"
+          :aria-label="
+            playbookLang === 'ru'
+              ? `Открыть новую вкладку (${selectedCountry})`
+              : `Open new tab (${selectedCountry})`
+          "
+          :title="
+            playbookLang === 'ru'
+              ? `Новая вкладка (${selectedCountry})`
+              : `New tab (${selectedCountry})`
+          "
+          @click="addComparisonColumn({ country: selectedCountry })"
           class="w-7 shrink-0 h-full flex items-start justify-center pt-3 border-l border-hairline bg-subtle hover:bg-elevated text-ink-muted hover:text-ink-primary transition cursor-pointer select-none"
         >
           <svg
