@@ -75,8 +75,9 @@ function buildStationarityMemoryHint(
 export function buildHowToReadLines(
   chart: ChartPayload,
   matchedDiagnostics: SeriesDiagnosticSummary[] = [],
+  langOverride?: 'en' | 'ru',
 ): HowToReadLine[] {
-  const ru = isRussianChart(chart)
+  const ru = langOverride ? langOverride === 'ru' : isRussianChart(chart)
   const skill = (chart.generated_by_skill || '').toLowerCase()
   const pg = (chart.panel_group || '').toLowerCase()
   const title = (chart.title || '').toLowerCase()
@@ -371,6 +372,58 @@ export function buildHowToReadLines(
       signal = ru
         ? 'Снижение располагаемого Джини требует перекрёстной проверки с двумя следующими панелями — рыночным Джини до трансфертов и жилищной перегрузкой арендаторов.'
         : 'A falling disposable Gini should always be cross-checked against pre-transfer market Gini and tenant housing overburden in the panels below.'
+    }
+  } else if (matchesModule(skill, pg, 14)) {
+    if (pg === 'm14_htm_decomposition') {
+      essence = ru
+        ? 'Декомпозиция Hand-to-Mouth по OECD WDD (порог 3 или 6 мес. черты бедности): нижний столбец — бедные по чистому богатству (SH_NW_B), верхний — разрыв max(0, SH_LFA_B − SH_NW_B), дающий строгую нижнюю границу доли Wealthy Hand-to-Mouth.'
+        : 'OECD WDD Hand-to-Mouth decomposition (3- or 6-month poverty-line buffer): base bar = net-wealth poor (SH_NW_B); top segment = max(0, SH_LFA_B − SH_NW_B), a rigorous lower bound on asset-rich, liquid-poor (Wealthy HtM) households.'
+      anchor = ru
+        ? 'Полная высота столбца равна SH_LFA_B — общей доле населения без достаточной ликвидной подушки (депозиты/кэш).'
+        : 'Combined stack height equals SH_LFA_B — total share of population lacking the liquid financial buffer.'
+      signal = ru
+        ? 'Высокий верхний сегмент при низком нижнем характерен для стран с дорогим жильём в собственности и малым кэшем на руках: такие семьи чувствительны к ставкам и инфляции, как бедные.'
+        : 'A tall upper segment above a modest base indicates house-rich, cash-poor households with high MPC and acute sensitivity to rate or price shocks.'
+    } else if (pg === 'm14_liquid_coverage') {
+      essence = ru
+        ? 'Покрытие накопленного долга ликвидными активами (депозиты / долг, %): в ECB DWA и Fed DFA разбито по группам богатства; для Чехии и неевровых стран ЕС показан квартальный макроориентир nasq_10_f_bs (F2/F4, S14_S15).'
+        : 'Liquid cash coverage of total debt (Deposits / Debt, %): split by wealth tier in ECB DWA & Fed DFA; non-DWA EU sovereigns (e.g. CZ) show quarterly nasq_10_f_bs (F2/F4, S14_S15).'
+      anchor = ru
+        ? 'Пунктирная линия 100% — паритет 1:1 (кэш покрывает весь долг группы).'
+        : 'Dashed 100% line marks 1:1 parity where liquid cash covers total group debt.'
+      signal = ru
+        ? 'Падение ниже 100% у Bottom 50% и среднего класса (D6–D9 / 50–90%) показывает зависимость от текущего дохода при любом шоке занятости. Макроагрегат F2/F4 всегда оптимистичнее из-за концентрации депозитов в Top 10%.'
+        : 'Readings below 100% for Bottom 50% or middle wealth tiers expose cash-flow vulnerability; aggregate F2/F4 masks Top-10% deposit concentration.'
+    } else if (pg === 'm14_debt_stress_silc') {
+      essence = ru
+        ? 'Для ЕС — ежегодный EU-SILC: тяжёлая нагрузка выплат по долгу (ilc_mded05, условно среди заёмщиков) и неспособность оплатить внезапный расход (ilc_mdes04, все семьи) отдельно для не бедных (A_60) и бедных (B_60). Для США — доля дорогого потребкредита в долге (Fed DFA).'
+        : 'For EU sovereigns: annual EU-SILC heavy debt burden (ilc_mded05, conditional on indebted HHs) and unexpected expense vulnerability (ilc_mdes04, all HHs) split by A_60 vs. B_60. For US: high-rate consumer credit share of debt (Fed DFA).'
+      anchor = ru
+        ? 'A_60 (>60% медианы дохода) изолирует финансовый стресс именно среднего класса и работающих домохозяйств вне черты бедности.'
+        : 'A_60 (>60% of median income) isolates balance-sheet squeeze among non-poor working households.'
+      signal = ru
+        ? 'Рост тяжёлой нагрузки в A_60 или скачок неспособности покрыть внезапный расход подтверждают скрытое сжатие ликвидного буфера даже при стабильном Джини.'
+        : 'Elevated A_60 heavy repayment burden or unexpected-expense stress confirms hidden liquidity compression even when income Gini looks flat.'
+    } else if (pg === 'm14_arrears_tenure') {
+      essence = ru
+        ? 'Для ЕС — хвост реальных просрочек EU-SILC (любые ilc_mdes05, ипотека/аренда ilc_mdes06, потребкредиты ilc_mdes08) для B_60 и A_60. Для США — структура активов (неликвидное жильё против кэша и MMF).'
+        : 'For EU sovereigns: EU-SILC payment arrears tail (total, mortgage/rent, consumer loans) across B_60 vs. A_60. For US: asset liquidity mix (illiquid real estate vs. deposits+MMF).'
+      anchor = ru
+        ? 'Сопоставление A_60 и B_60 выявляет бимодальную природу дефолтного стресса.'
+        : 'Comparing A_60 vs. B_60 reveals bimodal repayment distress across income strata.'
+      signal = ru
+        ? 'Отрыв просрочек в B_60 по жилью и кредитам (в разы выше A_60) сигнализирует о кредитной ловушке и истощении сбережений в нижнем хвосте.'
+        : 'Sharp divergence of B_60 arrears above A_60 signals acute distress and liquidity exhaustion at the bottom of the distribution.'
+    } else {
+      essence = ru
+        ? 'Долговое плечо домохозяйств (долг / активы, %) по децилям богатства (ECB DWA: t₀ против t₁), группам Fed DFA для США либо волновой срез хвостов перекредитованности OECD WDD (DTA > 75%, DTI > 3×) для Чехии и неевровых стран.'
+        : 'Household debt-to-assets leverage (%) by wealth decile (ECB DWA: t₀ vs. t₁), Fed DFA tiers (US), or OECD WDD tail-risk benchmarks (% indebted, DTA > 75%, DTI > 3×) for non-DWA sovereigns.'
+      anchor = ru
+        ? '75% — порог высокого плеча OECD; 100% — граница отрицательного чистого капитала (долги превышают активы).'
+        : '75% marks the OECD high-leverage threshold; 100% marks negative net equity (liabilities exceed assets).'
+      signal = ru
+        ? 'Классическая асимметрия: у D1 плечо >100% из-за потребдолга без активов, у среднего класса пик ипотеки, а у D10 плечо минимально (~5%).'
+        : 'Classic asymmetry: D1 exceeds 100% (uncollateralized debt), middle tiers carry mortgage peaks, and D10 sits near ~5%.'
     }
   } else {
     // Generic deterministic fallback for custom / ad-hoc charts

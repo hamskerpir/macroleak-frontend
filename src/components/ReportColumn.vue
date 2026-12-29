@@ -568,6 +568,29 @@ const displayReportTitle = computed<string>(() =>
 
 const isRefreshingColumn = computed<boolean>(() => Boolean(props.executingPlaybookId))
 
+const CHART_GRID_STORAGE_KEY = 'macroleak:chart-grid-mode'
+const readStoredDualChartGrid = (): boolean => {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.localStorage.getItem(CHART_GRID_STORAGE_KEY) === 'dual'
+  } catch {
+    return false
+  }
+}
+
+const dualChartGrid = ref<boolean>(readStoredDualChartGrid())
+const toggleDualChartGrid = () => {
+  dualChartGrid.value = !dualChartGrid.value
+  try {
+    window.localStorage.setItem(CHART_GRID_STORAGE_KEY, dualChartGrid.value ? 'dual' : 'single')
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+  void nextTick(() => {
+    scheduleChartResizeKeys()
+  })
+}
+
 const openExportMenuKey = ref<string | null>(null)
 const pinnedInfoKey = ref<string | null>(null)
 const infoWrapperRefs = new Map<string, HTMLElement>()
@@ -1953,6 +1976,12 @@ const lightboxOption = computed<echarts.EChartsOption | null>(() => {
   return buildChartOptionForIndex(chart, idx, true)
 })
 
+const lightboxMatchedDiagnostics = computed<SeriesDiagnosticSummary[]>(() => {
+  const chart = lightboxChart.value
+  if (!chart) return []
+  return matchDiagnosticsToChart(chart, props.report?.diagnostics_summary ?? [])
+})
+
 const openChartLightbox = (idx: number) => {
   lightboxChartIndex.value = idx
 }
@@ -1970,6 +1999,12 @@ const goToNextLightboxChart = () => {
   const total = props.report?.charts?.length ?? 0
   if (lightboxChartIndex.value === null || lightboxChartIndex.value >= total - 1) return
   lightboxChartIndex.value += 1
+}
+
+const selectLightboxChart = (idx: number) => {
+  const total = props.report?.charts?.length ?? 0
+  if (idx < 0 || idx >= total) return
+  lightboxChartIndex.value = idx
 }
 
 const drawCharts = () => {
@@ -2587,7 +2622,7 @@ onBeforeUnmount(() => {
                     </div>
                     <div v-if="matchedPlaybook" class="flex items-center justify-between gap-2">
                       <span class="text-ink-muted">Context</span>
-                      <span class="text-ink-primary">{{ columnCountry }} · {{ columnHorizon.toUpperCase() }}</span>
+                      <span class="text-ink-primary">{{ columnCountry }} / {{ columnHorizon.toUpperCase() }}</span>
                     </div>
                     <div v-if="report.date" class="flex items-center justify-between gap-2">
                       <span class="text-ink-muted">Date</span>
@@ -2780,7 +2815,7 @@ onBeforeUnmount(() => {
                       :key="`peer-opt-${c.code}`"
                       :checked="isPeerDraftChecked(c.code)"
                       :disabled="isPeerDraftDisabled(c.code)"
-                      :label="`${c.code} · ${lang === 'ru' ? c.nameRu : c.nameEn}`"
+                      :label="`${c.code} — ${lang === 'ru' ? c.nameRu : c.nameEn}`"
                       class="!py-1 !px-2 !text-[11.5px]"
                       @update:checked="() => togglePeerInDraft(c.code)"
                     />
@@ -2849,7 +2884,7 @@ onBeforeUnmount(() => {
                   tone="accent"
                   class="!px-1.5 !py-0 !text-[9.5px]"
                 >
-                  · {{ modifiedAppliedParamCount }}
+                  {{ modifiedAppliedParamCount }}
                 </AppBadge>
                 <span aria-hidden="true" class="text-[10px] text-ink-muted leading-none">
                   {{ paramsStripOpen ? '▴' : '▾' }}
@@ -2986,8 +3021,8 @@ onBeforeUnmount(() => {
           </div>
         </header>
 
-        <!-- Vertical Chart Stack + ReportLineagePanel Below (S-01 Elevated Sheets on Canvas) -->
-        <div class="flex-1 w-full min-w-0 px-3.5 py-3.5 pb-10 flex flex-col gap-3.5 bg-canvas">
+        <!-- Vertical Chart Stack / Dual-Column Grid + ReportLineagePanel Below (S-01 Elevated Sheets on Canvas) -->
+        <div class="@container flex-1 w-full min-w-0 px-3.5 py-3.5 pb-10 flex flex-col gap-3.5 bg-canvas">
           <div
             v-if="detailError"
             role="alert"
@@ -2996,15 +3031,23 @@ onBeforeUnmount(() => {
             {{ detailError }}
           </div>
 
-          <!-- Vertical Stack of Architectural Corner-Tick Figure Cards -->
-          <section aria-label="Report charts" class="flex flex-col gap-3.5">
+          <!-- Architectural Corner-Tick Figure Cards (1-Column Stack or Dual-Column Grid) -->
+          <section
+            aria-label="Report charts"
+            :class="[
+              dualChartGrid
+                ? 'grid grid-cols-1 @[860px]:grid-cols-2 gap-3.5 items-stretch'
+                : 'flex flex-col gap-3.5',
+            ]"
+          >
             <AppCard
               v-for="(chart, origIdx) in report.charts"
               :key="chartDomKey(chart, origIdx)"
               as="figure"
               :ref="(el) => setFigureRef(chartDomKey(chart, origIdx), (el as { $el?: unknown })?.$el ?? el)"
               :class="[
-                'group/fig m-0 flex flex-col transition-shadow',
+                'group/fig m-0 flex flex-col min-w-0 transition-shadow',
+                dualChartGrid && isHeatmapChartPayload(chart) ? '@[860px]:col-span-2' : '',
                 highlightedChartKey === chartDomKey(chart, origIdx)
                   ? 'ring-1 ring-accent'
                   : '',
@@ -3050,8 +3093,59 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
 
-                  <!-- Quiet Top-Right Icon Actions: Pin, [i] Info, [↓] Export/Copy, [⤢] Expand -->
+                  <!-- Quiet Top-Right Icon Actions: [⊞] Grid, Pin, [i] Info, [↓] Export/Copy, [⤢] Expand -->
                   <div class="flex items-center gap-0.5 shrink-0">
+                    <!-- Toggle Dual-Column Chart Grid (visible when column is wide enough and has 2+ charts) -->
+                    <span
+                      v-if="report.charts.length >= 2"
+                      class="hidden @[860px]:inline-flex"
+                    >
+                      <button
+                        type="button"
+                        :aria-label="
+                          dualChartGrid
+                            ? lang === 'ru'
+                              ? 'Переключить в 1 колонку'
+                              : 'Switch to single-column chart layout'
+                            : lang === 'ru'
+                              ? 'Переключить в 2 колонки'
+                              : 'Switch to dual-column chart grid'
+                        "
+                        :aria-pressed="dualChartGrid"
+                        :title="
+                          dualChartGrid
+                            ? lang === 'ru'
+                              ? 'Режим 1 колонки'
+                              : 'Single-column layout'
+                            : lang === 'ru'
+                              ? 'Режим 2 колонок (2–4 графика на экране)'
+                              : 'Dual-column grid (2–4 charts on screen)'
+                        "
+                        @click.stop="toggleDualChartGrid"
+                        :class="[
+                          'ml-icon-btn w-6 h-6',
+                          dualChartGrid ? 'ml-icon-btn--active' : '',
+                        ]"
+                      >
+                        <svg
+                          aria-hidden="true"
+                          width="12"
+                          height="12"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.5"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <rect x="2" y="2" width="4.75" height="4.75" rx="0.5" />
+                          <rect x="9.25" y="2" width="4.75" height="4.75" rx="0.5" />
+                          <rect x="2" y="9.25" width="4.75" height="4.75" rx="0.5" />
+                          <rect x="9.25" y="9.25" width="4.75" height="4.75" rx="0.5" />
+                        </svg>
+                      </button>
+                    </span>
+
                     <!-- Pin to Research Dossier -->
                     <AppPinButton
                       :pinned="isFigurePinned(chart)"
@@ -3510,10 +3604,13 @@ onBeforeUnmount(() => {
               </figcaption>
 
               <!-- Chart Canvas + Compact Right-Side Controls Rail -->
-              <div class="px-3.5 pb-3 pt-1 flex items-stretch gap-2 min-w-0">
+              <div class="mt-auto px-3.5 pb-3 pt-1 flex items-stretch gap-2 min-w-0">
                 <div
                   v-if="getChartEngine(chart, origIdx) === 'plot'"
-                  class="ml-plot-stage flex-1 min-w-0 overflow-hidden h-[360px]"
+                  :class="[
+                    'ml-plot-stage flex-1 min-w-0 overflow-hidden',
+                    dualChartGrid ? 'h-[360px] @[860px]:h-[290px]' : 'h-[360px]',
+                  ]"
                 >
                   <ObservablePlotChart
                     :chart="getPreparedChart(chart, origIdx)"
@@ -3528,7 +3625,11 @@ onBeforeUnmount(() => {
                   :style="getChartCanvasStyle(chart)"
                   :class="[
                     'ml-plot-stage flex-1 min-w-0',
-                    isHeatmapChartPayload(chart) ? '' : 'h-[360px]',
+                    isHeatmapChartPayload(chart)
+                      ? ''
+                      : dualChartGrid
+                        ? 'h-[360px] @[860px]:h-[290px]'
+                        : 'h-[360px]',
                   ]"
                 ></div>
 
@@ -3658,6 +3759,9 @@ onBeforeUnmount(() => {
           ? getChartDiagnosticBadges(lightboxChart, lightboxChartIndex)
           : []
       "
+      :report-datasets="report?.datasets ?? []"
+      :sibling-charts="report?.charts ?? []"
+      :matched-diagnostics="lightboxMatchedDiagnostics"
       :lang="lang"
       :copied-export-token="copiedExportKey"
       :python-copied="
@@ -3669,6 +3773,7 @@ onBeforeUnmount(() => {
       @close="closeChartLightbox"
       @prev-chart="goToPrevLightboxChart"
       @next-chart="goToNextLightboxChart"
+      @select-chart="selectLightboxChart"
       @update:engine="
         (next) =>
           lightboxChart &&

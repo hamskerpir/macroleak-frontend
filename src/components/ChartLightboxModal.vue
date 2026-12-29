@@ -8,9 +8,10 @@ import AppCard from '@/components/ui/AppCard.vue'
 import AppOptionGroup from '@/components/ui/AppOptionGroup.vue'
 import AppPinButton from '@/components/ui/AppPinButton.vue'
 import { useTheme } from '@/composables/useTheme'
-import type { ChartPayload } from '@/api/reports'
+import type { ChartPayload, DatasetInfo, SeriesDiagnosticSummary } from '@/api/reports'
 import type { PlaybookLanguage } from '@/api/playbooks'
 import type { ChartHorizonPreset } from '@/charts/echarts/buildOption'
+import { buildChartGuide, type ChartGuideLang } from '@/charts/chartGuide'
 import type { HowToReadLine } from '@/charts/howToRead'
 import type { ChartRenderEngine } from '@/charts/plotCompat'
 
@@ -52,6 +53,9 @@ const props = withDefaults(
     pinnedToDossier?: boolean
     howToReadLines?: HowToReadLine[]
     diagnosticBadges?: ChartDiagnosticBadgeLite[]
+    reportDatasets?: DatasetInfo[]
+    siblingCharts?: ChartPayload[]
+    matchedDiagnostics?: SeriesDiagnosticSummary[]
     lang?: PlaybookLanguage
     copiedExportToken?: string | null
   }>(),
@@ -59,6 +63,9 @@ const props = withDefaults(
     totalCharts: 1,
     howToReadLines: () => [],
     diagnosticBadges: () => [],
+    reportDatasets: () => [],
+    siblingCharts: () => [],
+    matchedDiagnostics: () => [],
     lang: 'en',
     copiedExportToken: null,
   },
@@ -68,6 +75,7 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'prev-chart'): void
   (e: 'next-chart'): void
+  (e: 'select-chart', index: number): void
   (e: 'update:engine', next: ChartRenderEngine): void
   (e: 'update:horizon', next: ChartHorizonPreset): void
   (e: 'update:rebased', next: boolean): void
@@ -115,6 +123,83 @@ const isRu = computed(() => props.lang === 'ru')
 const howToReadHeading = computed(() => (isRu.value ? 'Как читать' : 'How to read'))
 const sourceHeading = computed(() => (isRu.value ? 'Источник' : 'Source'))
 const diagnosticsHeading = computed(() => (isRu.value ? 'Диагностика' : 'Diagnostics'))
+
+const GUIDE_OPEN_STORAGE_KEY = 'macroleak:lightbox-guide-open'
+const GUIDE_LANG_STORAGE_KEY = 'macroleak:lightbox-guide-lang'
+
+const readStoredGuideOpen = (): boolean => {
+  if (typeof window === 'undefined') return true
+  try {
+    const raw = window.localStorage.getItem(GUIDE_OPEN_STORAGE_KEY)
+    if (raw === null) return true
+    return raw === '1'
+  } catch {
+    return true
+  }
+}
+
+const readStoredGuideLang = (): ChartGuideLang | null => {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(GUIDE_LANG_STORAGE_KEY)
+    return raw === 'ru' || raw === 'en' ? raw : null
+  } catch {
+    return null
+  }
+}
+
+const guideOpen = ref<boolean>(readStoredGuideOpen())
+const guideLang = ref<ChartGuideLang>(readStoredGuideLang() ?? props.lang)
+
+watch(
+  () => props.lang,
+  (next) => {
+    if (readStoredGuideLang() === null) {
+      guideLang.value = next
+    }
+  },
+)
+
+const toggleGuidePanel = () => {
+  guideOpen.value = !guideOpen.value
+  try {
+    window.localStorage.setItem(GUIDE_OPEN_STORAGE_KEY, guideOpen.value ? '1' : '0')
+  } catch {
+    // Ignore storage errors
+  }
+  void nextTick(() => {
+    scheduleLightboxResize()
+  })
+}
+
+const setGuideLang = (next: ChartGuideLang) => {
+  guideLang.value = next
+  try {
+    window.localStorage.setItem(GUIDE_LANG_STORAGE_KEY, next)
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const guideLangOptions = [
+  { value: 'en', label: 'EN' },
+  { value: 'ru', label: 'RU' },
+] as const
+
+const guideIsRu = computed(() => guideLang.value === 'ru')
+
+const guideData = computed(() => {
+  if (!props.chart) return null
+  return buildChartGuide({
+    chart: props.chart,
+    chartIndex: props.chartIndex,
+    lang: guideLang.value,
+    reportDatasets: props.reportDatasets,
+    siblingCharts: props.siblingCharts,
+    matchedDiagnostics: props.matchedDiagnostics,
+    canRebase: props.canRebase,
+  })
+})
 
 const hasInfoContent = computed(() =>
   Boolean(
@@ -365,13 +450,13 @@ onBeforeUnmount(() => {
       class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6"
     >
       <AppCard
-        class="w-[min(96vw,1480px)] max-h-[94vh] shadow-2xl flex flex-col overflow-visible"
+        class="w-[min(97vw,1600px)] max-h-[94vh] h-[92vh] shadow-2xl flex flex-col overflow-visible"
       >
         <!-- Header -->
         <header
           class="relative z-40 px-5 py-3 border-b border-hairline bg-elevated flex flex-wrap items-start justify-between gap-3 shrink-0"
         >
-          <div class="flex flex-col gap-0.5 min-w-0">
+          <div class="flex flex-col gap-0.5 min-w-[220px] flex-1">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-accent-text">
                 FIG. {{ String(chartIndex + 1).padStart(2, '0') }}
@@ -529,9 +614,47 @@ onBeforeUnmount(() => {
               @toggle="emit('toggle-pin-dossier')"
             />
 
-            <!-- Chart Info (How to read, Diagnostics, Source) -->
+            <!-- Toggle Right-Side Chart Guide Sidebar -->
+            <button
+              type="button"
+              :aria-expanded="guideOpen"
+              :aria-pressed="guideOpen"
+              :aria-label="guideIsRu ? 'Справка по графику' : 'Toggle chart guide'"
+              :title="
+                guideOpen
+                  ? guideIsRu
+                    ? 'Скрыть справку справа'
+                    : 'Hide guide sidebar'
+                  : guideIsRu
+                    ? 'Показать справку о датасете и чтении графика'
+                    : 'Show dataset & reading guide sidebar'
+              "
+              @click.stop="toggleGuidePanel"
+              :class="[
+                'ml-icon-btn w-7 h-7 !border-hairline hover:!border-strong',
+                guideOpen ? 'ml-icon-btn--active' : '',
+              ]"
+            >
+              <svg
+                aria-hidden="true"
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.45"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="2" y="2.5" width="12" height="11" rx="0.5" />
+                <path d="M9.5 2.5v11" />
+                <path d="M11 6h1.5M11 8.25h1.5" />
+              </svg>
+            </button>
+
+            <!-- Chart Info Popover (compact fallback when guide sidebar is hidden) -->
             <div
-              v-if="hasInfoContent"
+              v-if="hasInfoContent && !guideOpen"
               ref="lightboxInfoWrapperEl"
               class="relative group"
               @click.stop
@@ -715,35 +838,413 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <!-- 16:9 High-Resolution ECharts / Observable Plot Stage -->
-        <div class="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 bg-canvas flex flex-col gap-2">
-          <div
-            v-if="activeEngine === 'plot'"
-            class="ml-plot-stage w-full aspect-video max-h-[68vh] min-h-[360px] overflow-hidden"
-          >
-            <ObservablePlotChart
-              :chart="preparedChart ?? chart"
-              :active-layer-ids="activeLayerIds"
-              :spread-fill="spreadFill"
-              is-lightbox
-            />
-          </div>
-          <div
-            v-else
-            ref="canvasEl"
-            class="ml-plot-stage w-full aspect-video max-h-[68vh] min-h-[360px]"
-          ></div>
+        <!-- Main Body: 16:9 Chart Stage + Collapsible Right-Side Beginner Guide -->
+        <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden bg-canvas">
+          <!-- 16:9 High-Resolution ECharts / Observable Plot Stage -->
+          <div class="flex-1 min-w-0 lg:min-h-0 lg:overflow-y-auto p-4 sm:p-5 flex flex-col gap-2">
+            <div
+              v-if="activeEngine === 'plot'"
+              class="ml-plot-stage w-full flex-1 min-h-[360px] lg:min-h-[420px] max-h-[72vh] overflow-hidden"
+            >
+              <ObservablePlotChart
+                :chart="preparedChart ?? chart"
+                :active-layer-ids="activeLayerIds"
+                :spread-fill="spreadFill"
+                is-lightbox
+              />
+            </div>
+            <div
+              v-else
+              ref="canvasEl"
+              class="ml-plot-stage w-full flex-1 min-h-[360px] lg:min-h-[420px] max-h-[72vh]"
+            ></div>
 
-          <footer
-            class="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-ink-muted px-0.5"
+            <footer
+              class="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-ink-muted px-0.5 shrink-0"
+            >
+              <span v-if="chart.source" class="font-mono text-[11px] select-text">
+                {{ chart.source }}
+              </span>
+              <span class="font-mono text-[10.5px] ml-auto">
+                {{ totalCharts > 1 ? '← / →   Esc' : 'Esc' }}
+              </span>
+            </footer>
+          </div>
+
+          <!-- Right-Side Dataset & Reading Guide Panel (EN / RU) -->
+          <aside
+            v-if="guideOpen && guideData"
+            :aria-label="guideIsRu ? 'Справка по графику и датасету' : 'Chart and dataset guide'"
+            class="w-full lg:w-[372px] xl:w-[404px] shrink-0 border-t lg:border-t-0 lg:border-l border-hairline bg-elevated flex flex-col lg:min-h-0"
           >
-            <span v-if="chart.source" class="font-mono text-[11px] select-text">
-              {{ chart.source }}
-            </span>
-            <span class="font-mono text-[10.5px] ml-auto">
-              {{ totalCharts > 1 ? '← / → · Esc' : 'Esc' }}
-            </span>
-          </footer>
+            <!-- Guide Panel Header with EN/RU Switch -->
+            <div
+              class="shrink-0 px-4 py-2.5 border-b border-hairline bg-subtle/50 flex items-center justify-between gap-3"
+            >
+              <div class="flex flex-col gap-0.5 min-w-0 flex-1">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span
+                    :class="[
+                      'font-mono text-[10px] font-semibold uppercase text-accent-text whitespace-nowrap',
+                      guideIsRu ? 'tracking-[0.03em]' : 'tracking-[0.06em]',
+                    ]"
+                  >
+                    {{ guideIsRu ? 'Справка' : 'Chart Guide' }}
+                  </span>
+                  <span class="font-mono text-[9.5px] text-ink-muted tabular-nums shrink-0">
+                    FIG. {{ String(chartIndex + 1).padStart(2, '0') }}
+                  </span>
+                </div>
+                <span class="text-[11px] leading-snug text-ink-muted truncate">
+                  {{ guideIsRu ? 'Датасет, состав и чтение' : 'Dataset, composition & notes' }}
+                </span>
+              </div>
+
+              <AppOptionGroup
+                class="shrink-0"
+                :model-value="guideLang"
+                :options="guideLangOptions"
+                size="xs"
+                :aria-label="guideIsRu ? 'Язык справки' : 'Guide language'"
+                @update:model-value="(val) => setGuideLang(val as ChartGuideLang)"
+              />
+            </div>
+
+            <!-- Scrollable Guide Sections -->
+            <div class="flex-1 lg:overflow-y-auto px-4 py-3.5 flex flex-col gap-4 select-text text-[12px] leading-[1.48] text-ink-secondary">
+              <!-- 1. How to read -->
+              <section v-if="guideData.howToRead.length > 0" class="flex flex-col gap-2">
+                <h3
+                  :class="[
+                    'm-0 font-mono text-[10px] font-semibold uppercase text-ink-primary',
+                    guideIsRu ? 'tracking-[0.03em]' : 'tracking-[0.06em]',
+                  ]"
+                >
+                  {{ guideIsRu ? '1. Как читать график' : '1. How to Read' }}
+                </h3>
+                <div class="flex flex-col gap-1.5">
+                  <div
+                    v-for="line in guideData.howToRead"
+                    :key="`guide-htr-${line.key}`"
+                    class="pl-2.5 border-l-2 border-hairline leading-[1.45]"
+                  >
+                    <span
+                      :class="[
+                        'font-mono text-[9.5px] uppercase font-semibold text-ink-primary mr-1.5',
+                        guideIsRu ? 'tracking-[0.02em]' : 'tracking-[0.04em]',
+                      ]"
+                    >{{ line.label }}:</span><span>{{ line.text }}</span>
+                  </div>
+                </div>
+
+                <div v-if="diagnosticBadges.length > 0" class="flex flex-wrap items-center gap-1 pt-0.5">
+                  <AppBadge
+                    v-for="badge in diagnosticBadges"
+                    :key="`guide-diag-${badge.key}`"
+                    :tone="mapDiagnosticTone(badge.tone)"
+                    :title="badge.tooltip"
+                  >
+                    {{ badge.label }}
+                  </AppBadge>
+                </div>
+              </section>
+
+              <!-- 2. Beginner Quick Note -->
+              <section
+                v-if="guideData.moduleBeginnerTip"
+                class="px-3 py-2.5 bg-subtle/65 border-l-2 border-accent flex flex-col gap-1"
+              >
+                <span
+                  :class="[
+                    'font-mono text-[9.5px] font-semibold uppercase text-accent-text',
+                    guideIsRu ? 'tracking-[0.03em]' : 'tracking-[0.06em]',
+                  ]"
+                >
+                  {{ guideIsRu ? 'Шпаргалка новичку' : 'Beginner Takeaway' }}
+                </span>
+                <p class="m-0 text-[11.5px] leading-[1.45] text-ink-primary">
+                  {{ guideData.moduleBeginnerTip }}
+                </p>
+              </section>
+
+              <!-- 3. Dataset & Source -->
+              <section class="pt-3 border-t border-hairline flex flex-col gap-2.5">
+                <h3
+                  :class="[
+                    'm-0 font-mono text-[10px] font-semibold uppercase text-ink-primary',
+                    guideIsRu ? 'tracking-[0.03em]' : 'tracking-[0.06em]',
+                  ]"
+                >
+                  {{ guideIsRu ? '2. Что это за датасет' : '2. Dataset & Source' }}
+                </h3>
+
+                <div
+                  v-for="primer in guideData.primers"
+                  :key="primer.id"
+                  class="flex flex-col gap-1 pb-2 border-b border-hairline/70 last:border-b-0 last:pb-0"
+                >
+                  <div class="font-sans text-[12px] font-semibold text-ink-primary leading-snug">
+                    {{ primer.name }}
+                  </div>
+                  <p class="m-0 text-[11.5px] leading-[1.45] text-ink-secondary">
+                    {{ primer.what }}
+                  </p>
+                  <span class="font-mono text-[10px] text-ink-muted">
+                    {{ primer.cadence }}
+                  </span>
+                </div>
+
+                <!-- Live Dataset Metadata from Report -->
+                <div
+                  v-if="guideData.datasets.length > 0"
+                  class="flex flex-col gap-2"
+                >
+                  <div
+                    v-for="ds in guideData.datasets"
+                    :key="ds.key"
+                    class="p-2.5 bg-subtle/50 border border-hairline flex flex-col gap-1 font-mono text-[10px]"
+                  >
+                    <div class="flex items-start justify-between gap-2">
+                      <span class="font-semibold text-ink-primary break-all">{{ ds.code }}</span>
+                      <a
+                        v-if="ds.sourceUrl"
+                        :href="ds.sourceUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="text-accent-text hover:underline shrink-0"
+                      >
+                        {{ guideIsRu ? 'источник' : 'source' }}
+                      </a>
+                    </div>
+                    <span v-if="ds.title !== ds.code" class="font-sans text-[11px] text-ink-secondary leading-snug">
+                      {{ ds.title }}
+                    </span>
+                    <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-ink-muted pt-0.5">
+                      <span v-if="ds.frequency">{{ ds.frequency }}</span>
+                      <span v-if="ds.coverage">{{ ds.coverage }}</span>
+                      <span v-if="ds.rowCount">{{ ds.rowCount }} {{ guideIsRu ? 'стр.' : 'rows' }}</span>
+                    </div>
+                    <div v-if="ds.argsSummary.length > 0" class="flex flex-wrap gap-1 pt-1">
+                      <span
+                        v-for="arg in ds.argsSummary"
+                        :key="`${ds.key}-${arg.key}`"
+                        class="px-1.5 py-0.5 bg-elevated border border-hairline text-[9.5px] text-ink-secondary"
+                      >
+                        {{ arg.key }}={{ arg.value }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div v-else-if="chart.source" class="font-mono text-[10.5px] text-ink-muted break-words">
+                  {{ chart.source }}
+                </div>
+              </section>
+
+              <!-- 4. Composition -->
+              <section class="pt-3 border-t border-hairline flex flex-col gap-2">
+                <h3
+                  :class="[
+                    'm-0 font-mono text-[10px] font-semibold uppercase text-ink-primary',
+                    guideIsRu ? 'tracking-[0.03em]' : 'tracking-[0.06em]',
+                  ]"
+                >
+                  {{ guideIsRu ? '3. Из чего состоит' : '3. Composition' }}
+                </h3>
+
+                <div class="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                  <AppBadge tone="neutral">{{ guideData.transformLabel }}</AppBadge>
+                  <AppBadge v-if="guideData.periodSpan" tone="neutral">
+                    {{ guideData.periodSpan }}
+                  </AppBadge>
+                  <span v-if="guideData.periodCount > 0" class="text-ink-muted">
+                    ({{ guideData.periodCount }} {{ guideIsRu ? 'набл.' : 'obs' }})
+                  </span>
+                </div>
+                <p class="m-0 text-[11.5px] text-ink-secondary leading-[1.42]">
+                  {{ guideData.transformDesc }}
+                </p>
+
+                <!-- Primary Left Axis Series -->
+                <div v-if="guideData.seriesGroups.primaryLeft.length > 0" class="flex flex-col gap-1 pt-0.5">
+                  <span
+                    v-if="chart.secondary_unit"
+                    :class="[
+                      'font-mono text-[9.5px] uppercase text-ink-muted',
+                      guideIsRu ? 'tracking-[0.02em]' : 'tracking-[0.05em]',
+                    ]"
+                  >
+                    {{ guideIsRu ? 'Левая ось' : 'Left Axis' }} ({{ chart.unit || '—' }})
+                  </span>
+                  <div
+                    v-for="s in guideData.seriesGroups.primaryLeft"
+                    :key="s.key"
+                    class="flex flex-col gap-0.5 py-1.5 border-b border-hairline/55 last:border-b-0"
+                  >
+                    <div class="flex items-start justify-between gap-2 text-[11px]">
+                      <span class="font-medium text-ink-primary leading-snug min-w-0 flex-1 break-words">{{ s.name }}</span>
+                      <span class="font-mono text-[9.5px] text-ink-muted shrink-0 text-right leading-snug max-w-[44%]">
+                        {{ s.typeLabel }}<template v-if="s.roleLabel !== 'primary' && s.roleLabel !== 'основной'">, {{ s.roleLabel }}</template>
+                      </span>
+                    </div>
+                    <code
+                      v-if="s.formula"
+                      class="font-mono text-[9.5px] leading-snug text-accent-text bg-subtle/60 px-1.5 py-0.5 self-start break-words max-w-full"
+                    >
+                      {{ s.formula }}
+                    </code>
+                    <p v-if="s.explain" class="m-0 text-[10.5px] leading-[1.38] text-ink-secondary">
+                      {{ s.explain }}
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Primary Right Axis Series -->
+                <div v-if="guideData.seriesGroups.primaryRight.length > 0" class="flex flex-col gap-1 pt-1">
+                  <span
+                    :class="[
+                      'font-mono text-[9.5px] uppercase text-ink-muted',
+                      guideIsRu ? 'tracking-[0.02em]' : 'tracking-[0.05em]',
+                    ]"
+                  >
+                    {{ guideIsRu ? 'Правая ось' : 'Right Axis' }} ({{ chart.secondary_unit || '—' }})
+                  </span>
+                  <div
+                    v-for="s in guideData.seriesGroups.primaryRight"
+                    :key="s.key"
+                    class="flex flex-col gap-0.5 py-1.5 border-b border-hairline/55 last:border-b-0"
+                  >
+                    <div class="flex items-start justify-between gap-2 text-[11px]">
+                      <span class="font-medium text-ink-primary leading-snug min-w-0 flex-1 break-words">{{ s.name }}</span>
+                      <span class="font-mono text-[9.5px] text-ink-muted shrink-0 text-right leading-snug max-w-[44%]">
+                        {{ s.typeLabel }}
+                      </span>
+                    </div>
+                    <code
+                      v-if="s.formula"
+                      class="font-mono text-[9.5px] leading-snug text-accent-text bg-subtle/60 px-1.5 py-0.5 self-start break-words max-w-full"
+                    >
+                      {{ s.formula }}
+                    </code>
+                    <p v-if="s.explain" class="m-0 text-[10.5px] leading-[1.38] text-ink-secondary">
+                      {{ s.explain }}
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Overlays / Bands -->
+                <div v-if="guideData.seriesGroups.overlaysAndBands.length > 0" class="flex flex-col gap-1 pt-1">
+                  <span
+                    :class="[
+                      'font-mono text-[9.5px] uppercase text-ink-muted',
+                      guideIsRu ? 'tracking-[0.02em]' : 'tracking-[0.05em]',
+                    ]"
+                  >
+                    {{ guideIsRu ? 'Слои и доверительные коридоры' : 'Bands & Diagnostic Overlays' }}
+                  </span>
+                  <div class="flex flex-wrap gap-1">
+                    <span
+                      v-for="s in guideData.seriesGroups.overlaysAndBands"
+                      :key="s.key"
+                      class="px-1.5 py-0.5 bg-subtle border border-hairline font-mono text-[9.5px] text-ink-secondary"
+                    >
+                      {{ s.name }}
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 5. Combine with Other Charts -->
+              <section
+                v-if="guideData.moduleCombine || guideData.siblings.length > 0"
+                class="pt-3 border-t border-hairline flex flex-col gap-2"
+              >
+                <h3
+                  :class="[
+                    'm-0 font-mono text-[10px] font-semibold uppercase text-ink-primary',
+                    guideIsRu ? 'tracking-[0.03em]' : 'tracking-[0.06em]',
+                  ]"
+                >
+                  {{ guideIsRu ? '4. С чем комбинировать' : '4. Combine With' }}
+                </h3>
+                <p v-if="guideData.moduleCombine" class="m-0 text-[11.5px] leading-[1.45] text-ink-secondary">
+                  {{ guideData.moduleCombine }}
+                </p>
+                <div v-if="guideData.siblings.length > 0" class="flex flex-col gap-1">
+                  <button
+                    v-for="sib in guideData.siblings"
+                    :key="`guide-sib-${sib.index}`"
+                    type="button"
+                    @click="emit('select-chart', sib.index)"
+                    class="w-full min-w-0 text-left px-2.5 py-1.5 bg-subtle/55 hover:bg-subtle border border-hairline hover:border-strong transition cursor-pointer flex items-center gap-2"
+                  >
+                    <span class="font-mono text-[9.5px] font-semibold text-accent-text shrink-0 tabular-nums">
+                      {{ sib.figLabel }}
+                    </span>
+                    <span class="text-[11px] text-ink-primary leading-snug truncate min-w-0 flex-1">
+                      {{ sib.title }}
+                    </span>
+                    <span v-if="sib.samePanelGroup" class="font-mono text-[9px] text-ink-muted shrink-0">
+                      {{ guideIsRu ? 'пара' : 'pair' }}
+                    </span>
+                  </button>
+                </div>
+              </section>
+
+              <!-- 6. Watch Out / Caveats -->
+              <section
+                v-if="guideData.watchOuts.length > 0"
+                class="pt-3 border-t border-hairline flex flex-col gap-2"
+              >
+                <h3
+                  :class="[
+                    'm-0 font-mono text-[10px] font-semibold uppercase text-ink-primary',
+                    guideIsRu ? 'tracking-[0.03em]' : 'tracking-[0.06em]',
+                  ]"
+                >
+                  {{ guideIsRu ? '5. На что обратить внимание' : '5. Watch Out For' }}
+                </h3>
+                <div class="flex flex-col gap-1.5 text-[11.5px] leading-[1.42] text-ink-secondary">
+                  <div
+                    v-for="(caveat, cIdx) in guideData.watchOuts"
+                    :key="`caveat-${cIdx}`"
+                    class="pl-2.5 border-l-2 border-hairline"
+                  >
+                    {{ caveat }}
+                  </div>
+                </div>
+              </section>
+
+              <!-- 7. Key Terms Glossary -->
+              <section
+                v-if="guideData.glossary.length > 0"
+                class="pt-3 border-t border-hairline flex flex-col gap-2"
+              >
+                <h3
+                  :class="[
+                    'm-0 font-mono text-[10px] font-semibold uppercase text-ink-primary',
+                    guideIsRu ? 'tracking-[0.03em]' : 'tracking-[0.06em]',
+                  ]"
+                >
+                  {{ guideIsRu ? '6. Термины простыми словами' : '6. Key Terms' }}
+                </h3>
+                <dl class="m-0 flex flex-col gap-2">
+                  <div
+                    v-for="item in guideData.glossary"
+                    :key="item.id"
+                    class="flex flex-col gap-0.5"
+                  >
+                    <dt class="font-mono text-[10.5px] font-semibold text-ink-primary">
+                      {{ item.term }}
+                    </dt>
+                    <dd class="m-0 text-[11px] leading-[1.42] text-ink-secondary">
+                      {{ item.def }}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+            </div>
+          </aside>
         </div>
       </AppCard>
     </div>
