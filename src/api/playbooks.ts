@@ -662,6 +662,81 @@ export const FALLBACK_PLAYBOOKS: PlaybookInfo[] = [
     theory_note_ru:
       'Строит эмпирические кривые Лоренца (децили и P100 эквивалентного располагаемого дохода Eurostat EU-SILC; квантили World Bank WDI/PIP), прямые L(X) и обратные L⁻¹(Y) квантильные запросы, коэффициент Палмы (Top 10% / Bottom 40% при устойчивой середине P40–P90), S80/S20 и Джини.',
   },
+  {
+    id: 'm14_household_debt_fragility',
+    module_code: 'M14',
+    title: 'Household Debt, Liquidity Buffers & Hand-to-Mouth Fragility',
+    title_ru: 'Задолженность населения, ликвидность и хрупкость «богатых от зарплаты до зарплаты»',
+    subtitle:
+      'Debt-to-assets leverage by wealth decile (DWA/DFA), OECD Wealthy Hand-to-Mouth bound, liquid-to-debt cushion & EU-SILC repayment stress',
+    subtitle_ru:
+      'Долговое плечо по децилям богатства (DWA/DFA), оценка Wealthy Hand-to-Mouth (OECD), покрытие долга кэшем и долговой стресс EU-SILC',
+    category: 'Labor & Distribution',
+    supported_countries: DEFAULT_SOVEREIGN_LIST,
+    default_country: 'CZ',
+    default_peers: ['DE'],
+    default_horizon: '15y',
+    requires_peers: false,
+    max_peers: 4,
+    parameter_specs: [
+      {
+        key: 'buffer_months',
+        label: 'Liquid Buffer Threshold',
+        label_ru: 'Порог ликвидного буфера',
+        kind: 'select',
+        default: '3',
+        options: ['3', '6'],
+        option_labels: {
+          '3': '3 months (PL_25)',
+          '6': '6 months (PL_50)',
+        },
+        option_labels_ru: {
+          '3': '3 мес. черты бедности (PL_25)',
+          '6': '6 мес. черты бедности (PL_50)',
+        },
+      },
+      {
+        key: 'income_group',
+        label: 'EU-SILC Income Group',
+        label_ru: 'Группа дохода EU-SILC',
+        kind: 'select',
+        default: 'both',
+        options: ['both', 'A_60', 'B_60'],
+        option_labels: {
+          both: 'Both (Non-poor & Poor)',
+          A_60: 'Above 60% Median (A_60)',
+          B_60: 'Below 60% Median (B_60)',
+        },
+        option_labels_ru: {
+          both: 'Обе (>60% и <60% медианы)',
+          A_60: 'Выше 60% медианы (A_60)',
+          B_60: 'Ниже 60% медианы (B_60)',
+        },
+      },
+      {
+        key: 'baseline_mode',
+        label: 'Baseline Period t₀ (DWA)',
+        label_ru: 'Базовый период t₀ (DWA)',
+        kind: 'select',
+        default: 'window_start',
+        options: ['window_start', 'pre_covid_2019', 'earliest'],
+        option_labels: {
+          window_start: 'Window Start (t₀)',
+          pre_covid_2019: 'Pre-COVID (2019)',
+          earliest: 'Earliest Available',
+        },
+        option_labels_ru: {
+          window_start: 'Начало окна (t₀)',
+          pre_covid_2019: 'Доковидный (2019)',
+          earliest: 'Ранний доступный период',
+        },
+      },
+    ],
+    theory_note:
+      'Combines ECB DWA (EA/HU/SK deciles), Fed DFA (US wealth tiers), OECD WDD/HFCS liquid- vs. net-wealth poverty (lower bound on Wealthy Hand-to-Mouth), Eurostat EU-SILC debt burden & arrears, and quarterly nasq_10_f_bs household Loans/Deposits.',
+    theory_note_ru:
+      'Объединяет ECB DWA (децили еврозоны/HU/SK), Fed DFA (группы богатства США), OECD WDD/HFCS (нижняя граница Wealthy Hand-to-Mouth), EU-SILC (нагрузка выплат и просрочки) и квартальный nasq_10_f_bs (депозиты/кредиты S14_S15).',
+  },
 ]
 
 const FALLBACK_BY_ID = new Map<string, PlaybookInfo>(

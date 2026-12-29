@@ -202,6 +202,7 @@ function isMeaningfulSpreadPair(
     [/output\s*gap|разрыв\s*выпуска/, /real\s*rate|реальн\S*\s*ставк|fisher|фишер/],
     [/gini|джини/, /overburden|перегрузк/],
     [/\birf\b|impulse|импульс/, /\bcum\b|cumulat|накоплен/],
+    [/heavy\s+debt|тяж\.\s*долг/, /unexpected|нет\s+резерва/],
   ]
   for (const [re1, re2] of incompatiblePairs) {
     if ((re1.test(nA) && re2.test(nB)) || (re2.test(nA) && re1.test(nB))) {

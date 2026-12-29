@@ -142,6 +142,10 @@ const PLAYBOOK_KEYWORD_RULES: ReadonlyArray<{
     playbookId: 'm13_income_inequality',
     pattern: /\b(inequality|gini|lorenz|palma|income\s+distribution|income\s+share|quintile|decile|income\s+gap|wealth\s+gap)\b/i,
   },
+  {
+    playbookId: 'm14_household_debt_fragility',
+    pattern: /\b(household\s+debt|hand[-\s]to[-\s]mouth|mortgage\s+arrears|debt\s+burden|over[-\s]indebted|dwa|hfcs|wealth\s+distribution)\b/i,
+  },
 ]
 
 const CATEGORY_DEFAULT_PLAYBOOKS: Record<FeedCategory, string[]> = {

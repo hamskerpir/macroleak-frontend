@@ -392,6 +392,48 @@ function detectDeterministicReadingCue(chart: ChartPayload): ResolvedVisualCue |
     }
   }
 
+  // M14: Household Debt, Liquidity Buffers & Hand-to-Mouth Fragility
+  if (matchesModule(skill, pg, 14)) {
+    if (pg === 'm14_htm_decomposition') {
+      return {
+        yPoleHigh: ru
+          ? '↑ Выше: больше доля людей без ликвидного кэш-буфера (HtM)'
+          : '↑ Higher: larger share lacking a liquid cash buffer (HtM)',
+        yPoleLow: ru
+          ? '↓ Нижний сегмент: бедные по чистому богатству (SH_NW_B)'
+          : '↓ Base segment: net-wealth poor (SH_NW_B)',
+      }
+    }
+    if (pg === 'm14_liquid_coverage') {
+      return {
+        yPoleHigh: ru
+          ? '↑ Выше 100%: депозиты перекрывают накопленный долг'
+          : '↑ Above 100%: liquid cash deposits exceed total debt',
+        yPoleLow: ru
+          ? '↓ Ниже 100%: кэша не хватает для погашения долга'
+          : '↓ Below 100%: cash deposits fall short of total debt',
+      }
+    }
+    if (pg === 'm14_debt_stress_silc' || pg === 'm14_arrears_tenure') {
+      return {
+        yPoleHigh: ru
+          ? '↑ Выше: острее долговое давление / неликвидность баланса'
+          : '↑ Higher: sharper repayment stress / asset illiquidity',
+        yPoleLow: ru
+          ? '↓ Ниже: устойчивый буфер и низкие просрочки'
+          : '↓ Lower: stronger buffer & muted arrears',
+      }
+    }
+    return {
+      yPoleHigh: ru
+        ? '↑ >75% / >100%: высокое плечо / отрицательный капитал'
+        : '↑ >75% / >100%: high leverage / negative net equity',
+      yPoleLow: ru
+        ? '↓ Ниже: консервативное долговое плечо'
+        : '↓ Lower: conservative balance-sheet leverage',
+    }
+  }
+
   // Generic Fallback Cues for Custom Reports (Spread Polarity, Z-Score, Zero-Crossing)
   if (chart.renderer_hint === 'plot_difference') {
     if (chart.spread_polarity === 'lower_good') {

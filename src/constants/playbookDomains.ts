@@ -149,6 +149,12 @@ export const PLAYBOOK_DOMAINS: readonly PlaybookDomainGroup[] = [
         shortEn: 'Income Inequality',
         shortRu: 'Расслоение доходов',
       },
+      {
+        playbookId: 'm14_household_debt_fragility',
+        code: 'M14',
+        shortEn: 'Household Debt & HtM',
+        shortRu: 'Долг и Wealthy HtM',
+      },
     ],
   },
 ]
